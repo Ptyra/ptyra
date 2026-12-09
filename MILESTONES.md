@@ -748,7 +748,7 @@ Ghostty 1.4.0, 100 MB, no load added: 0.83, 1.07, 1.64, 1.24 s (mean 1.20, in th
 | Under 4x load: 100 MB | under 600 s | 26, 37, 54 s | |
 | Under 4x load: key p99 | under 250 ms | 33, 44, 60 ms | |
 
-Later the same day the machine's load average rose to 190 to 250 from other work (several `node` processes, Chrome, FSEvents, and the user's own 5-day-old debug `ptyra` under herdr at 37% of a core, a build from before this milestone). Runs then failed on noise, so the test now waits for a load average under 4 per core and fails with "too busy to measure" otherwise. The current test (with the gate, 1,000 keys, best of three) ran once after the race fix, at load average 30 to 40: 100 MB 2.49 s (2.1x Ghostty), key p99 6.34 ms (p50 0.14), idle 0.1%; under 4x load 123 s and key p99 89 ms. Key p99 failed its 5 ms budget. It has not yet run on a quiet machine. Every check stays open until it passes there, and then T6 is done.
+Later the same day the machine's load average rose to 190 to 250 from other work (several `node` processes, Chrome, FSEvents, and the user's own 5-day-old debug `ptyra` under herdr at 37% of a core, a build from before this milestone). Runs then failed on noise, so the test now waits for a load average under 4 per core and fails with "too busy to measure" otherwise. The current test (with the gate, 1,000 keys, best of three) ran once after the race fix, at load average 30 to 40: 100 MB 2.49 s (2.1x Ghostty), key p99 6.34 ms (p50 0.14), idle 0.1%; under 4x load 123 s and key p99 89 ms. That run missed the 5 ms key budget. The three closing runs below passed, and those runs closed the checks.
 
 A race this milestone exposed, found by `tests/secret.rs` failing 1 run in 8 to 24 under load: the PTY reader appended output before feeding the emulator, so a pass could take the output, read a screen without it, and clear the pane's stale mark, and with no new output the screen was never read again. The old loop hid it by re-reading every screen every 16 ms. The reader now feeds the emulator first. After the fix: 0 failures in 40 runs under 4x load.
 
@@ -765,7 +765,7 @@ Closing runs, 2026-12-08, after the rename to ptyra: three runs of `cargo test -
 | Under 4x load: 100 MB | under 600 s | 31 s | 24 s | 24 s |
 | Under 4x load: key p99 | under 250 ms | 41 ms | 30 ms | 28 ms |
 
-The recorded values in the test (2.08 s, 3.57 ms, 0.2%) stand: every closing run is within 20% of them.
+The recorded values in the test stay 2.08 s, 3.57 ms, and 0.2%. The test fails a number that is over its budget or more than 20% worse than its recorded value, and every closing run passes. The faster key and idle samples stay off the pins: 3.57 ms is the worst of the shorter key test above, and the 6.34 ms run the same day is the noise those pins absorb.
 
 ## Complaint record
 
