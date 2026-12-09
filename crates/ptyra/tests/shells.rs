@@ -1,0 +1,481 @@
+//! M34: shell integration parity. Each shell found on the machine runs through a
+//! real server. An absent shell is skipped with a printed reason.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use ptyra::frame::{decode_all, ServerFrame};
+use serde_json::Value;
+
+const SHELLS: [&str; 5] = ["/bin/bash", "/bin/zsh", "fish", "nu", "elvish"];
+
+/// Every integrated shell reports the block, its exit code, its cwd from OSC 7, and
+/// a command line whose nonce matches, and a program it runs cannot see the nonce.
+#[test]
+fn every_shell_reports_blocks_cwd_and_a_verified_command() {
+    for name in SHELLS {
+        let Some(shell) = find(name) else {
+            eprintln!("skip {name}: not installed");
+            continue;
+        };
+        let server = Server::start(&format!("report-{}", base(name)), &shell, &[]);
+        let run = server.run("echo m34;echo two");
+        let block = &run["block"];
+        assert_eq!(block["exit_code"], 0, "{name}: {run}");
+        assert_eq!(
+            block["command_reported"], "echo m34;echo two",
+            "{name}: {run}"
+        );
+        assert_eq!(block["report_verified"], true, "{name}: {run}");
+        assert!(
+            block["cwd"].as_str().is_some_and(|cwd| !cwd.is_empty()),
+            "{name}: {run}"
+        );
+        // /usr/bin/printenv exits 1 when the variable is not set.
+        let hidden = server.run("/usr/bin/printenv PTYRA_NONCE");
+        assert_eq!(hidden["block"]["exit_code"], 1, "{name}: {hidden}");
+    }
+}
+
+/// bash 3.2 reports the command line through its DEBUG trap, not a bash 4 feature.
+#[test]
+fn macos_bash_3_2_is_integrated() {
+    let version = Command::new("/bin/bash").arg("--version").output().unwrap();
+    let text = String::from_utf8_lossy(&version.stdout);
+    if !text.contains("version 3.2") {
+        eprintln!(
+            "skip: /bin/bash is not 3.2: {}",
+            text.lines().next().unwrap_or("")
+        );
+        return;
+    }
+    let server = Server::start("bash32", Path::new("/bin/bash"), &[]);
+    let run = server.run("false");
+    assert_eq!(run["block"]["exit_code"], 1, "{run}");
+    assert_eq!(run["block"]["command_reported"], "false", "{run}");
+    assert_eq!(run["block"]["state"], "finished", "{run}");
+}
+
+/// A click on the prompt row moves the cursor there. While a command runs, it does not.
+#[test]
+fn click_to_move_works_only_at_the_prompt() {
+    let server = Server::start("click", Path::new("/bin/zsh"), &[]);
+    let me = server.attach("{}");
+    server.run("true");
+    // Typed text waits in the server's prompt editor. A right arrow, a no-op at the
+    // end of the line, hands it to the shell, as any non-editable key does.
+    server.rpc("view.input", r#"{"keys":"echo abcdef"}"#);
+    server.rpc("view.input", r#"{"keys":"\u001b[C"}"#);
+    let (row, col) = server.find_text(&me, "echo abcdef");
+    // Click on the `a`, then type there.
+    let click = server.rpc(
+        "view.click",
+        &format!(r#"{{"client":"{me}","row":{row},"col":{}}}"#, col + 5),
+    );
+    assert!(click.contains(r#""moved":6"#), "{click}");
+    server.rpc("view.input", r#"{"keys":"X\r"}"#);
+    server.find_text(&me, "Xabcdef");
+
+    // A running program: the click writes nothing.
+    server.rpc("view.input", r#"{"keys":"sleep 3\r"}"#);
+    thread::sleep(Duration::from_millis(800));
+    let click = server.rpc(
+        "view.click",
+        &format!(r#"{{"client":"{me}","row":{row},"col":0}}"#),
+    );
+    assert!(click.contains(r#""moved":0"#), "{click}");
+}
+
+/// A jump moves only that client's scroll, by block, and writes nothing.
+#[test]
+fn prompt_jumps_move_one_clients_scroll_by_block() {
+    let server = Server::start("jump", Path::new("/bin/zsh"), &[]);
+    let me = server.attach("{}");
+    let other = server.attach("{}");
+    for word in ["one", "two", "three"] {
+        server.run(&format!("echo {word}"));
+    }
+    let first = server.rpc(
+        "view.jump",
+        &format!(r#"{{"client":"{me}","to":"previous"}}"#),
+    );
+    let second = server.rpc(
+        "view.jump",
+        &format!(r#"{{"client":"{me}","to":"previous"}}"#),
+    );
+    let (first, second) = (scroll_of(&first), scroll_of(&second));
+    assert!(first > 0 && second < first, "{first} then {second}");
+    let back = server.rpc("view.jump", &format!(r#"{{"client":"{me}","to":"next"}}"#));
+    assert_eq!(scroll_of(&back), first);
+    let frame = server.rpc("view.frame", &format!(r#"{{"client":"{other}"}}"#));
+    assert!(frame.contains(r#""scroll":0"#), "{frame}");
+}
+
+/// A split or a new pane without `cwd` starts where the source pane's shell is.
+#[test]
+fn new_panes_start_in_the_source_panes_directory() {
+    let dir = fs::canonicalize(std::env::temp_dir())
+        .unwrap()
+        .join(format!("m34-cwd-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let server = Server::start("cwd", Path::new("/bin/zsh"), &[]);
+    server.run(&format!("cd {}", dir.display()));
+    let split = server.rpc("pane.split", r#"{"direction":"right"}"#);
+    let created = server.rpc("pane.create", "{}");
+    for reply in [split, created] {
+        let pane = json(&reply)["result"]["id"]
+            .as_str()
+            .expect("pane id")
+            .to_string();
+        let run = server.run_on(&pane, "pwd");
+        assert_eq!(run["block"]["cwd"], dir.display().to_string(), "{run}");
+    }
+}
+
+/// A resize at the prompt reaches the PTY and the emulator, leaves one prompt, and
+/// mints no block. Only the size owner resizes. bash with a two-line prompt is the
+/// hard case: it redraws only the last line, so the emulator clears the rest.
+#[test]
+fn a_resize_at_the_prompt_leaves_one_prompt() {
+    let two_lines = "m34-top-line\\n\\$ ";
+    for (shell, env) in [
+        ("/bin/zsh", vec![]),
+        ("/bin/bash", vec![("PS1", two_lines)]),
+    ] {
+        let server = Server::start(&format!("resize-{}", base(shell)), Path::new(shell), &env);
+        let mut owner = server.grid();
+        let mut other = server.grid();
+        server.run("true");
+        let before = server.blocks();
+        // Typed text waits in the server's editor; a right arrow hands it to the shell.
+        server.rpc("view.input", r#"{"keys":"echo resize-marker-0123456789"}"#);
+        server.rpc("view.input", r#"{"keys":"\u001b[C"}"#);
+        thread::sleep(Duration::from_millis(500));
+        send(&mut other, r#"{"resize":{"rows":20,"cols":33}}"#);
+        thread::sleep(Duration::from_millis(500));
+        assert_ne!(
+            last_width(&mut owner),
+            33,
+            "{shell}: a client that is not the owner resized"
+        );
+        // bash redraws only the cursor's row, so its input must not wrap at either width:
+        // a wrapped bash line leaves its upper rows behind, in Ghostty too.
+        let widths: &[u16] = if shell.ends_with("bash") {
+            &[60, 90, 45, 90]
+        } else {
+            &[20, 90, 15, 90]
+        };
+        for cols in widths {
+            send(
+                &mut owner,
+                &format!(r#"{{"resize":{{"rows":20,"cols":{cols}}}}}"#),
+            );
+            thread::sleep(Duration::from_millis(400));
+        }
+        let rows = last_screen(&mut owner);
+        assert_eq!(rows.first().map_or(0, |row| row.1), 90, "{shell}: {rows:?}");
+        let text: Vec<&str> = rows
+            .iter()
+            .map(|row| row.0.trim_end())
+            .filter(|row| !row.is_empty())
+            .collect();
+        let count = |needle: &str| text.iter().filter(|row| row.contains(needle)).count();
+        assert_eq!(count("resize-marker"), 1, "{shell}: {text:#?}");
+        if shell.ends_with("bash") {
+            assert_eq!(
+                count("m34-top-line"),
+                2,
+                "{shell}: one for `true`, one now: {text:#?}"
+            );
+        }
+        assert_eq!(server.blocks(), before, "{shell}: no block was minted");
+    }
+}
+
+/// `PTYRA_SUDO=1` wraps sudo to keep TERM. Without it, sudo is the plain command.
+#[test]
+fn the_sudo_wrapper_is_opt_in() {
+    let bin = scratch("fake-sudo");
+    let log = bin.join("args");
+    fs::write(
+        bin.join("sudo"),
+        format!("#!/bin/sh\necho \"$@\" > {}\n", log.display()),
+    )
+    .unwrap();
+    Command::new("chmod")
+        .arg("+x")
+        .arg(bin.join("sudo"))
+        .status()
+        .unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    for (opt_in, name) in [
+        (true, "/bin/zsh"),
+        (true, "/bin/bash"),
+        (true, "fish"),
+        (false, "/bin/zsh"),
+    ] {
+        let Some(shell) = find(name) else {
+            eprintln!("skip {name}: not installed");
+            continue;
+        };
+        let _ = fs::remove_file(&log);
+        let mut env = vec![("PATH", path.as_str())];
+        if opt_in {
+            env.push(("PTYRA_SUDO", "1"));
+        }
+        let server = Server::start(&format!("sudo-{}-{opt_in}", base(name)), &shell, &env);
+        server.run("sudo id");
+        let args = fs::read_to_string(&log).unwrap_or_default();
+        assert_eq!(
+            args.contains("--preserve-env=TERM"),
+            opt_in,
+            "{name}: {args}"
+        );
+        assert!(args.trim_end().ends_with("id"), "{name}: {args}");
+    }
+}
+
+fn find(name: &str) -> Option<PathBuf> {
+    if name.starts_with('/') {
+        return Path::new(name).exists().then(|| PathBuf::from(name));
+    }
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg(format!("command -v {name}"))
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+fn base(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ptyra-m34-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch");
+    dir
+}
+
+fn json(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|_| panic!("{text}"))
+}
+
+fn scroll_of(reply: &str) -> u64 {
+    json(reply)["result"]["scroll"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{reply}"))
+}
+
+struct Server {
+    child: Child,
+    socket: String,
+}
+
+impl Server {
+    fn start(name: &str, shell: &Path, env: &[(&str, &str)]) -> Self {
+        let state = scratch(name).join("state");
+        let socket = format!("/tmp/ptyra-m34-{name}-{}.sock", std::process::id());
+        let _ = fs::remove_file(&socket);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ptyra"));
+        command
+            .arg("serve")
+            .env("SHELL", shell)
+            .env("PTYRA_SKIP_USER_RC", "1")
+            .env("PTYRA_SOCKET", &socket)
+            .env("PTYRA_STATE", &state)
+            .env_remove("PTYRA_SUDO")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let mut child = command.spawn().expect("serve");
+        let mut first = String::new();
+        BufReader::new(child.stderr.take().unwrap())
+            .read_line(&mut first)
+            .unwrap();
+        wait_until(|| Path::new(&socket).exists(), "control socket", 15);
+        Self { child, socket }
+    }
+
+    fn rpc(&self, method: &str, params: &str) -> String {
+        let stream = UnixStream::connect(&self.socket).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .expect("timeout");
+        let mut writer = stream.try_clone().expect("clone");
+        writeln!(
+            writer,
+            r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#
+        )
+        .expect("write");
+        let mut line = String::new();
+        let _ = BufReader::new(stream).read_line(&mut line);
+        line
+    }
+
+    fn attach(&self, params: &str) -> String {
+        json(&self.rpc("view.attach", params))["result"]["id"]
+            .as_str()
+            .expect("client id")
+            .to_string()
+    }
+
+    fn run(&self, command: &str) -> Value {
+        self.run_params(serde_json::json!({"command": command, "wait": true, "timeout": 20000}))
+    }
+
+    fn run_on(&self, pane: &str, command: &str) -> Value {
+        self.run_params(
+            serde_json::json!({"pane": pane, "command": command, "wait": true, "timeout": 20000}),
+        )
+    }
+
+    /// `block.run` once the shell is ready, then gives the lease back.
+    fn run_params(&self, params: Value) -> Value {
+        let mut ran = String::new();
+        wait_until(
+            || {
+                ran = self.rpc("block.run", &params.to_string());
+                ran.contains("\"result\"")
+            },
+            &format!("block.run {params}"),
+            30,
+        );
+        let release = params
+            .get("pane")
+            .map(|pane| serde_json::json!({ "pane": pane }).to_string());
+        self.rpc("input.release", release.as_deref().unwrap_or("{}"));
+        json(&ran)["result"].clone()
+    }
+
+    fn blocks(&self) -> Vec<Value> {
+        json(&self.rpc("block.list", "{}"))["result"]["blocks"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The row and column where `needle` shows in `view.frame` text.
+    fn find_text(&self, client: &str, needle: &str) -> (usize, usize) {
+        let mut found = None;
+        wait_until(
+            || {
+                let frame = json(&self.rpc("view.frame", &format!(r#"{{"client":"{client}"}}"#)));
+                let text = frame["result"]["text"].as_str().unwrap_or("").to_string();
+                found = text.split('\n').enumerate().find_map(|(row, line)| {
+                    line.find(needle)
+                        .map(|col| (row, line[..col].chars().count()))
+                });
+                found.is_some()
+            },
+            &format!("{needle} on screen"),
+            10,
+        );
+        found.unwrap()
+    }
+
+    fn grid(&self) -> UnixStream {
+        let path = format!("/tmp/ptyra-{}.grid.sock", self.child.id());
+        wait_until(|| Path::new(&path).exists(), "grid socket", 15);
+        let mut client = UnixStream::connect(&path).expect("grid connect");
+        writeln!(client, r#"{{"proto":1,"caps":[]}}"#).unwrap();
+        let mut byte = [0u8; 1];
+        loop {
+            client.read_exact(&mut byte).expect("welcome");
+            if byte[0] == b'\n' {
+                break;
+            }
+        }
+        client
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn send(stream: &mut UnixStream, line: &str) {
+    writeln!(stream, "{line}").expect("grid write");
+}
+
+/// Reads grid frames for a moment, acking each. Returns the last screen as
+/// (text, width in cells) per row.
+fn last_screen(stream: &mut UnixStream) -> Vec<(String, usize)> {
+    let mut screen = Vec::new();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(2) {
+        let mut len = [0u8; 4];
+        if stream.read_exact(&mut len).is_err() {
+            continue;
+        }
+        let mut rest = vec![0u8; u32::from_le_bytes(len) as usize];
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream.read_exact(&mut rest).expect("frame");
+        stream
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let mut raw = len.to_vec();
+        raw.extend(rest);
+        for frame in decode_all(&raw).unwrap_or_default() {
+            let (seq, rows) = match frame {
+                ServerFrame::Snapshot(snap) => (snap.seq, snap.rows),
+                ServerFrame::GridDiff(diff) => (
+                    diff.seq,
+                    diff.rows.into_iter().map(|span| span.cells).collect(),
+                ),
+                _ => continue,
+            };
+            screen = rows
+                .iter()
+                .map(|row| {
+                    let text: String = row
+                        .iter()
+                        .map(|cell| {
+                            if cell.text.is_empty() && cell.width > 0 {
+                                " "
+                            } else {
+                                cell.text.as_str()
+                            }
+                        })
+                        .collect();
+                    (text, row.len())
+                })
+                .collect();
+            let _ = writeln!(stream, r#"{{"ack":{seq}}}"#);
+        }
+    }
+    screen
+}
+
+fn last_width(stream: &mut UnixStream) -> usize {
+    last_screen(stream).first().map_or(0, |row| row.1)
+}
+
+fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(secs) {
+        if ready() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    panic!("{message}");
+}

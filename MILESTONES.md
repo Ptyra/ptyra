@@ -1,0 +1,815 @@
+# Milestones
+
+Status of the work in [PRD.md](PRD.md). Update this file in the same change that starts or finishes a milestone. Allowed values: `not started`, `in progress`, `done`, `blocked`.
+
+A milestone is `done` only when every check under it passes. Partial checks stay unchecked.
+
+| Milestone | Status | What it proves |
+| --- | --- | --- |
+| M0 Spec | done | The contract and the agent rules exist. |
+| M1 Server proof | done | A pane can run, diff, and record a command while a slow client waits. PRD section 16. |
+| M2 Durability | done | Logs and blocks survive a server restart. Live processes do not. |
+| M3 Asks and occupants | done | A named agent can be waited on, and a human can answer it without typing into the pane. |
+| M4 Native client | done | A person can see the grid, scroll, select, and detach. |
+| M5 Prompt and chrome | done | The editor yields, and the session is readable by a person. |
+| M6 Identity and layout | done | Workspaces, tabs, and panes have durable ids, and the server owns layout. |
+| M7 Input lease | done | One writer and one size owner. Other clients do not resize or type. |
+| M8 Block record | done | A block stores both command texts, its output range, and who submitted it. |
+| M9 Storage index | done | The section 12 tables match the logs, and recovery keeps ids. |
+| M10 Agent control API | done | Every section 13 method has the section 8 behavior. |
+| M11 Grid protocol | done | Handshake, cell model, and per-client diffs match section 10. |
+| M12 Human client | done | A person sees the tree, the block history, and asks without the pane taking the keyboard. |
+| M13 Failure | done | Disconnect, close, crash, and flood behave as section 14. |
+| M14 Later | done | Search index, images, asciicast, and async meta. |
+| M15 Detach | done | The server keeps the panes after the view exits, and a new view attaches to them. |
+| M16 Live panes | done | Create, split, move, zoom, and new tab start and place real shells. |
+| M17 Grid session | done | The grid socket accepts clients, and a slow client gets a snapshot. |
+| M18 Native view | done | The attached client shows the tree, history, scroll, copy, search, and asks. |
+| M19 Window | done | A window shows the same session and detaches when it closes. |
+| M20 Live durability | done | The running server writes the log and the index, and a restart keeps finished blocks. |
+| M21 Notices | done | A human client hears asks, failures, and unseen occupant done. |
+| M22 Model | done | An explicit model call rides the command bus and does not take the keyboard. |
+| M23 Account | done | Attach requires an account, and that account is the principal. |
+| M24 Telemetry | done | Export is off until the account opts in, and output is not exported. |
+| M25 Task board | done | Tasks live on the server and can name a pane. |
+| M26 Subagents | done | A sidebar lists subagents an occupant registered. |
+| M27 Resurrection | done | The next start brings the saved panes' processes back. |
+| M28 Approval keys | done | An approval client writes its choice into the pane. |
+| M29 Remote integration | done | An ssh the server starts emits shell integration. |
+| M30 Image protocol | done | The server speaks one image encoding and the client draws it. |
+| M31 Secret input | done | A password typed into a pane never reaches disk. Run ahead of M28 by decision on 2026-12-07. |
+| M32 Emulator re-spike | done | The emulator core is chosen again against a modern VT fixture set. |
+| M33 Modern VT | done | Synchronized output, grapheme clusters, color and mode reports, and the kitty keyboard protocol. |
+| M34 Shell integration parity | done | Every common shell gets blocks, prompt jumps, and click-to-move without an rc edit. |
+| M35 Native window quality | in progress | The window is GPU drawn, shapes fonts, follows light and dark, and has a quick terminal and a palette. |
+| M36 Performance budgets | in progress | Throughput, latency, and idle cost have numbers, and a regression fails a test. |
+
+## How to read this
+
+A check is proved by the test named on its `Proof:` line passing under `cargo test` on a clean checkout. A check whose test fails is unchecked again, and its milestone goes back to `in progress`, even if it was closed before. Code existing is not proof.
+
+A check in a closed milestone covers only what that heading says. It does not cover the rest of the PRD section it came from.
+
+`cargo run -p ptyra` starts a server process and a view on the current terminal. Its control socket is the M10 command bus. `tests/live.rs` and `tests/launch.rs` drive that running binary end to end, across M5, M10, and M12.
+
+The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
+
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31.
+
+M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That is the one exception to the order rule.
+
+## Open regressions
+
+Each row is a closed check whose proof fails today. Fix it before starting new work.
+
+| Found | Milestone | Test | Failure |
+| --- | --- | --- | --- |
+| none | | | |
+
+Resolved:
+
+| Found | Fixed | Milestone | Cause and fix |
+| --- | --- | --- | --- |
+| 2026-12-07 | 2026-12-07 | M17 | (a) The server bound the control socket before writing `{socket}.pid`, so a client that saw the socket could miss the pid file. The pid file is now written first. (b) Lag was counted only in frames (`seq - last_sent > 30`). With one unacked frame in flight, a client got nothing until 30 more frames, which under load (load average 200) took longer than the test window. An unacked frame older than 500 ms (`ACK_WAIT_MS`) is now lag and becomes a snapshot. `tests/grid.rs` checks it directly. |
+| 2026-12-07 | 2026-12-07 | M1 | `tests/pty.rs` gave the child 2 s to push 200 KB through a PTY. Under load it took 9 to 12 s. The budget is now 30 s, the ceiling for "the reader stalled and the child never exits". |
+| 2026-12-07 | 2026-12-07 | M22 | `model.complete` ran `curl` synchronously on the main loop, so a slow model froze every pane for up to 20 s. `Bus::model_job` now returns the call as a closure, and the main loop runs it on its own thread. `tests/model.rs::a_slow_model_does_not_stall_the_server_or_show_the_key` fails with the old loop. |
+| 2026-12-07 | 2026-12-07 | M22 | The API key and the prompt were on curl's argv, visible to `ps`. They now go to `curl --config -` on stdin. The same test checks `ps`. |
+| 2026-12-07 | 2026-12-07 | M22 | Flaky `tests/model.rs`. On macOS an accepted socket inherits the listener's non-blocking mode, so the fake model server sometimes read nothing and captured an empty request. The accepted stream is now set to blocking. |
+| 2026-12-07 | 2026-12-07 | M13 | Flaky `tests/failure.rs::stop_hangs_up_the_child_and_the_next_start_does_not_respawn_it`, 13 of 30 alone. The script wrote `ready` before starting a foreground `sleep`. A hangup in that gap missed `sleep`, and POSIX defers a trap until the foreground command ends, so the trap waited 60 s. The script now runs `sleep 60 &` and `wait`, which a trapped signal interrupts. The 2 s waits are 30 s, the ceiling for "never" under load. 0 of 40 after. |
+
+## M0 Spec
+
+Status: done. 2026-12-02.
+
+- [x] [PRD.md](PRD.md) is the contract.
+- [x] [AGENTS.md](AGENTS.md) tells the next agent how to work.
+- [x] This file is the status list.
+
+## M1 Server proof
+
+Status: done. 2026-12-02.
+
+Proof: `cargo test -p emu-spike`, `tests/pty.rs`, `tests/frame.rs`, `tests/blocks.rs`, `tests/submit.rs`, `tests/rpc.rs`, `tests/screen.rs`.
+
+Prove the server, not the GUI. Do these in order. Each check is the test named in PRD section 17 where one exists.
+
+- [x] Emulator spike. Chose `vt100` 0.18.1. `vte` 0.15.0 only parses. `alacritty_terminal` 0.26.0 passed the same fixtures and also pulls a PTY event loop, and its cell is one scalar plus a zerowidth list. `wezterm-term` is still not on crates.io (upstream issues 6663 and 8289). `vt100` passed CJK, emoji, the spacer cell, carriage-return overwrite, alternate-screen enter and leave, and left OSC 133 out of the cells. The raw log is our tee, in `ptyra`. Re-run with `cargo test -p emu-spike`.
+- [x] PTY reader stays live while a client writer is blocked. The next frame that client receives is a snapshot. The child keeps producing output.
+- [x] Grid framing. Little-endian length and type, unknown types skipped, unknown fields kept. Snapshot and GridDiff round-trip, including a width-2 cell and its spacer. Every snapshot and diff names `primary` or `alt`.
+- [x] Shell integration. Fixtures for empty Enter, `D` without `C`, an `A` redraw while input, and a nested host change. A redraw does not mint a child block. A pane with no integration gets no blocks.
+- [x] One block row is inserted when the prompt starts and closed when the command finishes. `command_typed` is the text Submit wrote.
+- [x] Submit returns `Busy` on a dirty line and on an open ask, and writes nothing.
+- [x] JSON-RPC `block.run` and `block.get` work on that pane. A JSON-RPC resize and a focus call do not change the PTY size or the native keyboard.
+
+## M2 Durability
+
+Status: done. 2026-12-02.
+
+Proof: `tests/durability.rs`, `tests/derived.rs`.
+
+- [x] `pty_out` and `pty_in` are chunked append-only logs. Block offsets are uncompressed `pty_out` offsets.
+- [x] Block ids are written into the durable stream, not only into SQLite. The id is a line in `records.jsonl` next to the chunk files.
+- [x] Killing the server and starting it marks leftover `running` blocks `aborted`. Finished blocks and their bytes remain. The old idempotency key does not write again.
+- [x] Retention drops chunks by size and age. A pin copies that range out. Neighbors in the same chunk are not kept just because one block is pinned.
+- [x] Derived block text is logical lines, with carriage-return rewrites collapsed and soft wrap removed. Fullscreen blocks are not decoded.
+
+## M3 Asks and occupants
+
+Status: done. 2026-12-02.
+
+Proof: `tests/agents.rs`.
+
+- [x] An occupant name is unique, matches `[a-z][a-z0-9_-]{0,31}`, and clears when that process exits.
+- [x] `blocked` means that occupant has an open ask. `working`, `idle`, and `done` are whatever the agent client reported. Anything else stays `unknown`.
+- [x] A wait on a block completes on that block's finish marker or on the agent client's acknowledgement of that id. Text on the screen does not complete it. A timeout leaves the command running.
+- [x] A click or a key delivered to the live grid does not answer an ask. `pane.send_keys` returns `Busy` while that ask is open and writes nothing.
+- [x] The human can answer the ask from a client that is not focused on the pane. The answer is not injected as keystrokes.
+- [x] API splits and occupant starts do not move the keyboard. Seen and failed badges are per client.
+
+## M4 Native client
+
+Status: done. 2026-12-02.
+
+Proof: `tests/client.rs`.
+
+- [x] A native client attaches, renders the grid, and keeps its own scroll position. Scrollback is pulled by uncompressed offset.
+- [x] Mouse selection is a client gesture. Mouse reporting still reaches the program when the program asked for it.
+- [x] Copy-on-select is off. OSC 52 is delivered only to the focused native client.
+- [x] Detach leaves the pane running. Reattach shows the current frame and the block history.
+- [x] The local client has no tmux-style prefix. Actions are visible.
+- [x] `TERM` is a name a remote host can be given. The terminfo install does not wrap the remote shell.
+
+## M5 Prompt and chrome
+
+Status: done. 2026-12-02.
+
+Proof: `tests/prompt.rs`, `tests/live.rs`.
+
+- [x] The editor is on screen only when the shell is at a prompt, the alternate screen is off, and mouse tracking is off. Tab, history, and vi-mode stay with the shell.
+- [x] With no OSC 133, or with mouse tracking on, the editor is absent and keys reach the PTY.
+- [x] Selecting a block does not take the keyboard. Re-run uses `command_typed` and that block's cwd.
+- [x] `pending_input` shows the dirty line to API clients.
+- [x] The workspace tree lists panes and occupants. Failure is marked from the exit code.
+- [x] Default notifications are an opened ask, a failed block, and an occupant `done` the client has not seen.
+
+## M6 Identity and layout
+
+Status: done. 2026-12-02. PRD sections 3.1, 6, and the layout ops in section 10.
+
+Proof: `tests/layout.rs`.
+
+- [x] A workspace, tab, and pane get server-assigned ids. A closed id is never reused. A pane keeps its id for the life of that PTY.
+- [x] The server sets `PTYRA_WORKSPACE_ID`, `PTYRA_TAB_ID`, `PTYRA_PANE_ID`, and `PTYRA_SOCKET` on the process it starts. The spawn env is not a security boundary.
+- [x] Pane context tracks `cwd`, `host`, `shell`, and `integration` from OSC 7 and the launch argv. `repo_root` is set when it can be discovered from `cwd`.
+- [x] A client addresses a pane by id. No method means "whatever pane some other client has focused."
+- [x] Layout ops are Split, Close, Move, Zoom, NewTab, and NewWorkspace. The server applies the op and broadcasts `LayoutState`. `focus` defaults to false. Clients do not predict the tree.
+- [x] `pane.close` aborts live blocks, cancels open asks, clears the occupant name, and wakes waiters.
+
+## M7 Input lease
+
+Status: done. 2026-12-02. PRD invariant 4 and the input rules in section 10.
+
+Proof: `tests/lease.rs`.
+
+- [x] A pane has one input lease. A viewer that does not hold it cannot write.
+- [x] `Input` returns `Busy` unless the caller holds the lease, or the pane has no lease and the caller is the attached size owner.
+- [x] A control client takes the lease with `AcquireInput` or by Submit. `ReleaseInput` gives it back.
+- [x] The PTY size changes only from the native client that last focused the pane and is still attached. A newly attached or smaller client does not become the size owner just by attaching, so a phone-sized client does not reflow the PTY. A JSON-RPC resize returns `Rejected` and does not change the size.
+- [x] An API focus call moves that client's view or returns an error. It does not move every keyboard, and it does not return success when the view stayed put. A notification helper follows the same rule.
+- [x] A protocol mismatch errors that connection and disables actions it cannot name. There is no answer that stops other panes or restarts the server.
+- [x] There is no prefix chord, and no escape-time delay inserted to detect one.
+- [x] Paste is logical text. The server applies bracketed paste when the emulator mode is on, including a multiline paste. The server does not split that paste into commands. Submit rejects a command over the pane's line limit before writing.
+- [x] Client disconnect drops that client's writer, lease, and size ownership. The PTY size stays at the last value. The pane keeps running.
+
+## M8 Block record
+
+Status: done. 2026-12-02. PRD section 11 beyond the M1 transition table and the M2 log.
+
+Proof: `tests/record.rs`.
+
+- [x] `command_typed` is the text Submit wrote, or the keystrokes the server routed between B and C. It closes at C.
+- [x] OSC `633 ; E` stores `command_reported`. A matching nonce sets `report_verified`. A report without the nonce is stored with `report_verified` clear.
+- [x] Alternate screen during `running` sets `fullscreen`. Fullscreen blocks are not decoded. `snapshot_ref` may stay null. The server does not invent a block by decoding an alternate-screen transcript. Searchable agent text exists only when that agent client records a block.
+- [x] A remote shell gets no integration wrapper and no injected rc. If no markers arrive, the pane stays raw. The product may show a one-liner the user can run. It does not write to the remote machine. SSH inside the pane stays a raw tty.
+- [x] Bytes that arrive after D stay in the pane log and are absent from `block.get`.
+- [x] A pane with no integration has no blocks. `block.run` returns `NoIntegration` unless the caller passed an explicit `wait_for`.
+- [x] `via` is `client` or `api`. `principal` is the label of who connected.
+- [x] A replayed `idempotency_key` returns the existing block and does not write to the PTY. The key survives a restart.
+
+## M9 Storage index
+
+Status: done. 2026-12-02. PRD section 12. M2's chunk files and `records.jsonl` stay the byte log.
+
+Proof: `tests/index.rs`.
+
+- [x] SQLite has the tables in section 12: `chunks`, `workspaces`, `tabs`, `panes`, `blocks`, `occupants`, and `asks`, with those columns.
+- [x] Block ids are in the durable stream and in the index. A recovery pass rebuilds blocks from markers in the log and keeps existing ids.
+- [x] Lookup inside a pane is `(pane_id, out_start)`. `block.list` can use `(pane_id, started_at)`, `(workspace_id, started_at)`, and `(run_id)`.
+- [x] Derived text is cached beside the block. A later resize does not change it. Carriage-return rewrites are collapsed and soft wrap is removed.
+- [x] Dropping a chunk sets `output_available` clear and clears offsets on blocks whose bytes lived only there. A pin copies that range out and does not keep a neighbor.
+
+## M10 Agent control API
+
+Status: done. 2026-12-02. PRD sections 8 and 13. One command bus. JSON-RPC maps onto it and does not grow a second behavior.
+
+Proof: `tests/control.rs`, `tests/live.rs`.
+
+- [x] `workspace.list` and `workspace.create`.
+- [x] `pane.list`, `pane.create`, `pane.close`, and `pane.split`. Split takes `direction` and an optional `cwd`. `focus` defaults to false and does not move the keyboard.
+- [x] `pane.read` target `live` is the screen the program is painting, unwrapped. It is not another client's scroll position.
+- [x] `pane.read` target `block` is that block's logical text. `output` accepts `head`, `tail`, `range`, and `collapsed`, with a `max_bytes` budget. The server does not count tokens or summarize.
+- [x] `pane.read` target `scrollback` requires an explicit offset. There is no implicit "what the human is looking at."
+- [x] `pane.pending_input` returns the dirty editor line.
+- [x] `pane.wait_for` `until: block` requires `block_id`. It completes on that block's finish marker or on the agent client's ack of that id. Screen text does not complete it. A timeout leaves the command running and does not kill it.
+- [x] `pane.wait_for` also accepts `prompt`, `exit`, `idle_ms`, and `regex`. `idle_ms` is a quiet period on the output log and is not occupant idle. `regex` runs on derived text with a linear-time matcher, never on raw ANSI.
+- [x] `pane.send_keys` writes the bytes or returns `Busy` while that occupant has an open ask. Success does not mean the application submitted, and it does not complete a wait.
+- [x] `block.run` is Submit. It returns `Busy` and writes nothing on a dirty line, a held lease, or an open ask on that occupant. `wait: true` waits on that block id. A timeout returns the block still `running`.
+- [x] `block.get` honors the output modes. Bytes after D are not part of the block.
+- [x] `block.list` accepts `pane`, `workspace`, `since`, and `filter`.
+- [x] `block.rerun` submits `command_typed` in that block's cwd. It does not rebuild the shell environment.
+- [x] `occupant.list` and `occupant.report_state`. A report of `working`, `idle`, or `done` is stored. Anything else, including a client saying `blocked`, is `unknown`. `blocked` is shown only while that occupant has an open ask.
+- [x] `occupant.start` runs only when the pane is at a shell prompt with no foreground command. It returns when that occupant has reported a state, or on timeout. Timeout does not mean the process is absent. The caller lists occupants before starting a second one. Start does not create layout and does not move the keyboard.
+- [x] `ask.list` and `ask.answer`. The answer is stored on the ask. The server does not write it into the PTY.
+- [x] An ask freezes that occupant's submit path and no other pane. A notification, a helper, or a focus call cannot answer it or inject the choice as keys.
+- [x] `unknown` is not idle. It does not complete a wait, and it is not a reason to type into the pane.
+- [x] `events.subscribe` filters are `blocks`, `occupants`, `asks`, and `notifications`. There is no `approvals` alias. The server sends a snapshot, then a tail that resumes from a monotonic event id.
+
+## M11 Grid protocol
+
+Status: done. 2026-12-02. PRD section 10 beyond the M1 frame codec.
+
+Proof: `tests/grid.rs`.
+
+- [x] Handshake is `Hello` then `Welcome`. `proto` is a major version. A major mismatch closes that connection with an error and does not restart the server.
+- [x] A direct connection records the peer uid. `token` is required when the server cannot read a peer credential. Welcome does not include the workspace list.
+- [x] Capabilities gate image frames and the kitty keyboard protocol only. Every client gets the same cell model. Hyperlinks, underline styles, and truecolor are always present.
+- [x] Every mutating client message carries `req_id`. Errors include `Busy`, `NoIntegration`, `Rejected`, `UnknownPane`, and `ProtocolMismatch`.
+- [x] `BlockEvent`, `AgentState`, `AskEvent`, and `Notify` carry `grid_seq`. A client holds them until it has applied that sequence.
+- [x] Per client the server stores the last acked seq and one dirty frame. Diffs merge and flush at about 60 Hz. At most one diff is in flight. A lag, a reconnect, or an oversized diff becomes a snapshot, and the PTY thread does not block.
+- [x] Scrollback is pull by uncompressed `raw_off`. The server does not stream history to keep a slow client current.
+- [x] A cell carries the emulator's text and width, colors, attributes, underline style, and an optional link. A run does not split a wide glyph. Unicode width follows the emulator, with a legacy `wcwidth` mode for applications that hard-code the old widths. The server owns the palette. There is no client-side echo prediction.
+- [x] Both sockets are mode `0600` and owned by the user. A debug dump of either encoding is JSON. serde does not deny unknown fields.
+
+## M12 Human client
+
+Status: done. 2026-12-02. PRD section 7 beyond the M4 grid proofs and the M5 editor proofs.
+
+Proof: `tests/human.rs`.
+
+- [x] The native client shows the workspace tree, the panes, and occupant names. `unknown` is labeled unknown, not idle.
+- [x] New tab, rename, resize, and copy are on-screen actions. None is a prefix chord, and none requires a config file or a plugin. The local client has no second keymap.
+- [x] Block history shows command, cwd, exit, duration, `via`, and principal. Failure is marked from the exit code. The history is a view beside the grid. It is not inserted into the scrollback, a keystroke does not jump that client's scroll position, and a long-running command does not pin an input box in the middle of the history.
+- [x] Clicking a block selects it and does not focus it. The next key and the next paste still go to the prompt. The click does not resize the pane. Up-arrow and custom widgets stay the shell's history, not the block list. Re-run uses `command_typed` and that block's cwd.
+- [x] Asks are shown on the occupant and in a list the human can open without focusing the pane, including when that pane accepts no input. The prompt stays until the ask is answered or cancelled. Scrolling the pane does not dismiss it. A detached client sees the same open asks on attach.
+- [x] The editor shows the shell's completion candidates, or it shows no completion UI. Tab, history, vi-mode, fish widgets, and bindkey stay with the shell.
+- [x] Search on the primary screen searches that client's scrollback and the block index. It does not search alternate-screen redraws, and it does not search the raw PTY log.
+- [x] Default notifications are an opened ask, a failed block, and an occupant `done` the client has not seen. Not every output line. A notification does not focus a pane and does not consume the next key.
+- [x] Copy is explicit. Releasing the mouse does not copy, and there is no copy mode to enter or exit. Copy of a block uses the block text, so a later redraw does not erase it. A cleared selection does not write an empty clipboard. OSC 52 reaches only the focused native client.
+- [x] `TERM` is `xterm-256color`. A private TERM name is a bug. The terminfo install adds what remote hosts lack and does not wrap the remote shell.
+
+## M13 Failure
+
+Status: done. 2026-12-02. PRD section 14. Checks already closed in M1, M2, and M7 are not repeated here.
+
+Proof: `tests/failure.rs`.
+
+- [x] Pane close aborts live blocks, cancels open asks, clears the occupant, and wakes waiters.
+- [x] Server stop or crash delivers SIGHUP to the children. The next start marks leftover `running` blocks `aborted`. The saved layout and finished blocks are readable.
+- [x] One client's disconnect or crash does not close other panes and does not deliver SIGHUP.
+- [x] A Submit retry after a crash returns the durable idempotency row and does not write again.
+- [x] An OSC flood or a large `cat` coalesces frames. Raw bytes go to the capped log. Derived text for a non-fullscreen block is capped.
+
+## M14 Later
+
+Status: done. 2026-12-02. PRD sections 11, 12, and 16.
+
+Proof: `tests/later.rs`.
+
+- [x] FTS over `command_typed` plus a capped decoded prefix. Skip fullscreen blocks. The index is not a contentless table pointed at a missing column.
+- [x] Image frames are their own message type, with a size cap. They are not stored in cells. A v1 client skips that type. This is not a sixel-versus-Kitty unification, and not a protocol the server invents.
+- [x] Asciicast export is a tool over the output log. The on-disk format stays the chunk table.
+- [x] Async `meta` enrichment updates a block after it is `finished` or `aborted`. Enrichment cannot delay D.
+
+## M15 Detach
+
+Status: done. 2026-12-02. PRD goal 1.
+
+Proof: `tests/detach.rs`.
+
+- [x] The view and the server are separate processes. Closing the view does not send SIGHUP and does not drop the panes.
+- [x] A new view attaches to the running server and sees the same shells, the same layout, and the block history.
+- [x] Stopping the server still sends SIGHUP. A start that does not load the same state directory does not revive that child.
+
+## M16 Live panes
+
+Status: done. 2026-12-02. PRD sections 6 and 13.
+
+Proof: `tests/panes.rs`.
+
+- [x] `pane.create` and `pane.split` each start a shell on a new PTY. The returned id is that pane.
+- [x] The attached view can show any of those panes. Output from one pane does not paint another.
+- [x] Move, zoom, and new tab are server operations and broadcast `LayoutState`. `focus` defaults to false.
+- [x] A new pane does not move the keyboard unless the call set `focus` true.
+
+## M17 Grid session
+
+Status: done. 2026-12-02. Reopened and closed again 2026-12-07. PRD sections 9 and 10.
+
+Proof: `tests/grid_session.rs`, `tests/grid.rs`.
+
+- [x] The grid socket accepts a connection. `Hello` at proto 1 gets `Welcome`. A mismatched proto closes that connection and leaves every pane running.
+- [x] The client receives a snapshot, then diffs. Scrollback is pulled by uncompressed offset.
+- [x] A client whose writer is blocked does not stall the PTY reader. The next frame that client receives is a snapshot. An unacked frame older than 500 ms is lag.
+- [x] The pid file exists before the control socket accepts a connection.
+
+## M18 Native view
+
+Status: done. 2026-12-03. PRD section 7.
+
+Proof: `tests/native.rs`.
+
+- [x] The attached client shows the workspace tree, occupant state, and block history. `unknown` is labeled unknown.
+- [x] Scroll position and selection belong to that client. Copy is explicit. OSC 52 reaches only the focused client.
+- [x] Search reads that client's primary scrollback and the block index. It skips the alternate screen.
+- [x] Open asks are listed. Answering one calls `ask.answer`. A click or a key on the live grid does not answer it.
+
+## M19 Window
+
+Status: done. 2026-12-03. PRD section 1.
+
+Proof: `tests/window.rs`.
+
+- [x] A native window attaches to the same server as the terminal view.
+- [x] The window and the terminal view show the same panes, the same history, and the same open asks.
+- [x] Closing the window detaches. The server and the shells keep running.
+
+## M20 Live durability
+
+Status: done. 2026-12-03. PRD sections 12 and 14.
+
+Proof: `tests/durable.rs`.
+
+- [x] The running server appends `pty_out`, `pty_in`, and `records.jsonl`, and updates the index from them.
+- [x] After a restart, finished blocks and their bytes remain. Leftover `running` blocks are `aborted`. The idempotency key does not write again.
+- [x] Search finds `command_typed` from that session. Fullscreen blocks are still skipped.
+- [x] The processes that were running at the stop are dead. Finished blocks from that session stay readable.
+
+## M21 Notices
+
+Status: done. 2026-12-03. PRD section 7.
+
+Proof: `tests/notices.rs`.
+
+- [x] A subscribed human client receives an opened ask, a failed block, and an occupant `done` it has not seen.
+- [x] A line of pane output is not a notice.
+- [x] Seen and failed badges are per connection. Looking at the pane clears that client's badge only.
+- [x] A client that attaches finds the same open asks.
+
+## M22 Model
+
+Status: done. 2026-12-03. Reopened and closed again 2026-12-07. Reverses the old non-goal of no built-in model.
+
+Proof: `tests/model.rs`.
+
+- [x] The server can send one explicit prompt to a configured model and return the reply on the command bus.
+- [x] Shell input is not sent to the model. There is no natural-language autodetect.
+- [x] The reply does not take the keyboard and does not write to a PTY unless a later `block.run` or `pane.send_keys` does.
+- [x] A pending `model.complete` does not block the main loop. Other panes keep painting and other control calls keep answering while the model is slow. The test uses a fake model that waits 5 s.
+- [x] The API key and the prompt are not on any process's argv.
+
+## M23 Account
+
+Status: done. 2026-12-03. Reverses the old non-goal of no account.
+
+Proof: `tests/account.rs`.
+
+- [x] The server stores an account. A grid or control attach without it is rejected.
+- [x] A submit from an attached client records that account as the principal.
+- [x] Both sockets stay mode 0600. The account is a label inside that socket, not a second trust domain.
+
+## M24 Telemetry
+
+Status: done. 2026-12-03. Reverses the old non-goal of no telemetry.
+
+Proof: `tests/telemetry.rs`.
+
+- [x] The server can export a fixed set of product events.
+- [x] Export stays off until the account opts in. Opting out exports nothing.
+- [x] Exported events do not include pane output, command text, or ask text.
+
+## M25 Task board
+
+Status: done. 2026-12-03. Reverses the old non-goal of no task board.
+
+Proof: `tests/tasks.rs`.
+
+- [x] The server stores tasks with ids. A client can create a task, list tasks, and move a task.
+- [x] A task can name a pane id. The board does not invent tasks from the screen or the title.
+- [x] Roles, budgets, and retries are not part of a task.
+
+## M26 Subagents
+
+Status: done. 2026-12-03. Reverses the old non-goal of no subagent sidebar.
+
+Proof: `tests/subagents.rs`.
+
+- [x] An occupant can register a named subagent. The sidebar lists that name and the state the occupant reported.
+- [x] Registering a subagent writes nothing to the parent PTY.
+- [x] The subagent name clears when the parent occupant exits. Unreported state stays `unknown`.
+
+## M27 Resurrection
+
+Status: done. 2026-12-03. Reverses the M13 rule that a restart does not bring processes back.
+
+Proof: `tests/resurrect.rs`.
+
+- [x] The next start after a server stop spawns a process for each saved pane.
+- [x] The new process keeps that pane's id, cwd, and shell. A closed id is still never reused.
+- [x] A pane that fails to spawn stays `aborted` and does not take another pane down.
+- [x] Finished blocks from before the stop remain readable.
+
+## M28 Approval keys
+
+Status: done. 2026-12-07. PRD invariant 2 and section 13. Reverses the rule that an ask answer never enters the PTY.
+
+Decided 2026-12-07, recorded in PRD section 13:
+
+- The bytes for each choice are declared by whoever opens the ask: `ask.open` carries `choices: [{"label", "keys"}]`. The server never guesses bytes from the screen or the label.
+- The answer write ignores the input lease. Every control connection shares one lease identity (`api`), so a lease cannot tell the asking agent from anyone else, and an open ask already returns `Busy` for every other submit path on that pane.
+
+Proof: `tests/approval.rs` (six unit checks on `Live` and one end-to-end run where a real program in the pane reads the keys), plus `tests/agents.rs`, `tests/control.rs`, and `tests/live.rs` still passing.
+
+Tasks, in order. Each one is checked off when its check passes.
+
+- [x] T1. PRD section 13 lists `ask.open` with `choices` and says `ask.answer` writes the chosen keys. Check: the PRD text.
+- [x] T2. `tests/approval.rs` exists and fails: unit checks on `Live` and one end-to-end run with a real program reading the keys. Check: `cargo test --test approval` fails for the missing behavior, not for a typo.
+- [x] T3. `Ask` stores choices. `ask.open` validates them: each label and its keys are non-empty, labels are unique, and keys are at most the pane's line limit. Otherwise `Rejected`. Check: the unit tests for validation pass.
+- [x] T4. `ask.answer` with a declared label returns those keys as the bytes for that pane, then marks the ask answered. An undeclared label is `Rejected` and leaves the ask open. Check: the unit tests pass.
+- [x] T5. `ask.list` and `view.frame` show the choice labels, not the keys. Check: unit test.
+- [x] T6. End to end: the program in the pane receives exactly the keys, another pane receives nothing, and `pty_in` holds the keys. Check: `tests/approval.rs` passes, and the whole suite passes.
+
+Acceptance:
+
+- [x] An approval client answers through `ask.answer` (or `view.answer`) with a declared choice. The server writes that choice's bytes into the pane that owns the ask, once, then marks the ask answered. There is no second answer method.
+- [x] The bytes written are exactly the declared bytes. No other pane receives them. They go through the same input path as every other write, so `pty_in` records them, and M31 redaction still applies.
+- [x] An ask opened without declared choices is answered as it is today and writes nothing.
+- [x] An answer to a cancelled, answered, or unknown ask, or with an undeclared label, returns `Rejected` and writes nothing. A second answer to the same ask gets `Rejected`.
+- [x] After `pane.close`, an answer to that pane's ask returns `Rejected` and writes nothing. The ask stays cancelled.
+- [x] A click or a key on the live grid still does not answer the ask. `pane.send_keys` still returns `Busy` while that ask is open.
+- [x] Answering does not move any keyboard.
+- [x] Telemetry stays the fixed `submit` and `ask` kinds. The choice text and the bytes are not exported.
+
+Notes from the build:
+
+- `view.answer` used to go through `view_call`, which returns no bytes, so the keys were dropped. It now goes through `Bus::call` like `ask.answer`. The end-to-end test caught this.
+- The view shows labels, not keys. An agent could label keys misleadingly. That is not a new power, because the same client can already write any bytes with `pane.send_keys` when no ask is open (PRD invariant 9, single-user trust).
+
+## M29 Remote integration
+
+Status: done. 2026-12-07. PRD invariant 8 and section 11, "Local versus remote integration". Reverses the rule that SSH stays a raw tty.
+
+Decided 2026-12-07, recorded in the PRD:
+
+- `pane.create` and `pane.split` take `ssh: [ssh options..., destination]`, with no remote command. The args are saved in `layout.json`, so M27 reconnects on the next start. `~/.ssh/config` still applies.
+- The integration is a base64 POSIX sh bootstrap on the remote command. It makes a private temporary directory on the remote host, starts zsh or bash with the local hooks plus OSC 7 as a login shell would, and deletes the directory when the shell exits. Any other shell is `$SHELL -l` and stays raw.
+- The end-to-end test runs a private, unprivileged `sshd` on 127.0.0.1 at a random port, with throwaway keys in a temporary directory. Without `/usr/sbin/sshd` the test prints why and skips.
+- The `633;E` nonce check moved to M34. Local shells do not send `633;E` yet either, and M34 adds the nonce report for every shell.
+
+Proof: `tests/remote.rs` (the bootstrap under zsh, bash, and `/bin/sh` in a local PTY with a fake HOME and TMPDIR; `ssh` validation and save; one session through a private `sshd` that runs a block, checks the host, runs a full-screen program, and drops the connection), plus `tests/record.rs::a_remote_shell_is_not_wrapped` still passing for a user-typed ssh.
+
+Tasks, in order:
+
+- [x] T1. PRD invariant 8, section 11, and section 13 describe the server-started ssh. Check: the PRD text.
+- [x] T2. `tests/remote.rs` fails for the missing behavior. It runs the bootstrap locally in a PTY under zsh, bash, and an unsupported shell, and runs one session through a private `sshd`.
+- [x] T3. `integrate::remote_command` builds the bootstrap. Check: the local bootstrap tests pass, and no temporary directory is left after the shell exits.
+- [x] T4. The layout stores `ssh` per pane, saves and loads it, and `pane.create` and `pane.split` accept it. A malformed `ssh` is `Rejected`. Check: unit test.
+- [x] T5. `bring_up` starts `ssh -t <args> <bootstrap>` for a pane with `ssh`. Check: the end-to-end session runs a block on the remote shell.
+- [x] T6. When a pane's process exits, its live block is `aborted`. `block_json` carries `host` and `cwd`. Check: the end-to-end test kills the ssh client and sees `aborted`, and sees the remote host on the block.
+
+Acceptance:
+
+- [x] An `ssh` the server starts emits OSC 133 from the remote shell, and those markers open and close blocks. `host` comes from the remote OSC 7.
+- [x] The integration is on the session the server started. The user's remote rc files are sourced, not edited, and no file is left after the session ends. A local shell still gets integration from the argv the server already controls.
+- [x] An `ssh` the user types in a local pane gets no integration and stays a raw tty.
+- [x] A remote shell the integration does not support stays a raw tty and produces no blocks. It does not retry or loop.
+- [x] An ssh drop marks the live block `aborted`.
+- [x] vim and any other full-screen program on that ssh session still own the screen. The editor stays yielded. Nested tmux on the remote stays a raw tty.
+
+Notes from the build:
+
+- A non-primary pane never had its alternate screen or mouse flags read. `Bus::screen_flags` returned `(false, false)` and only the primary could mark a block `fullscreen`, so M8's fullscreen check held only for the first pane. The bus now stores flags per pane. The full-screen check over ssh caught it.
+- A non-primary pane whose process exited left its live block `running` forever. Now any pane's exit (a shell `exit` or an ssh drop) aborts that pane's live block, as the PRD section 11 table says. `PtyPane::try_exited` does not join the reader, so a background process holding the PTY open cannot block the server loop.
+- `block.run` holds the lease until `input.release`. A client runs a second block after releasing it.
+- Splitting an ssh pane without `ssh` starts a local shell. The ssh args may include options such as `ProxyCommand`. That is no new power: the same client can already run any command with `block.run`.
+
+## M30 Image protocol
+
+Status: done. 2026-12-07. PRD sections 10 and 11. Reverses the M14 rule that the server does not define an image encoding.
+
+Decided 2026-12-07, recorded in PRD section 10:
+
+- Kitty graphics. Sixel is not implemented. Ghostty, kitty, and WezTerm implement Kitty graphics, and the Ghostty docs do not mention sixel.
+- Direct transmission (`t=d`) only. The server never opens a path a program names (`t=f`, `t=t`, `t=s`). It does not answer `a=q` queries, so a tool that waits for a reply falls back to text.
+- The image keeps the cursor cell where it was placed. The emulator's scroll callback moves the anchor. An image leaves the side table when its anchor row scrolls off the grid.
+- Caps: 1 MiB per decoded image (`frame::IMAGE_CAP`), 8 MiB per pane, oldest dropped first.
+- `view.attach { caps: ["images"] }` is the control-socket form of the grid `images` capability. `view.image` returns one image's bytes.
+- The window draws the newest listed image with `NSImage`, so formats `NSImage` reads (PNG, `f=100`). The terminal view passes images through to its host terminal only when that host speaks Kitty graphics (`TERM=xterm-kitty`, `KITTY_WINDOW_ID`, or `TERM_PROGRAM` of `ghostty` or `WezTerm`).
+
+Proof: `tests/image.rs` (six screen-level tests for cells, chunks split at every byte, the per-image and per-pane caps, clear, scroll, delete, refused file transmission, and sixel; one end-to-end test against a running server for grid type 3 frames with and without `images`, `view.frame`, `view.image`, block text, the index, the window, the terminal view on a Kitty and a plain host, clear, and pane close), plus `tests/later.rs::an_image_is_its_own_capped_frame_and_a_v1_client_skips_it` still passing.
+
+Tasks, in order:
+
+- [x] T1. PRD section 10 names Kitty graphics and the rules above. Check: the PRD text.
+- [x] T2. `tests/image.rs` fails for the missing behavior.
+- [x] T3. `kitty.rs` reads `APC G` from a byte stream across chunk boundaries, joins `m=1` chunks, decodes base64, and keeps the capped side table. `Screen` feeds it with the cursor and the scroll count. Check: the screen-level tests (cells, chunks, cap, clear, scroll, delete, sixel, block text).
+- [x] T4. `view.attach` caps, `view.frame` images, `view.image`, and the grid type 3 frame for a client with `images`. Check: the end-to-end test against a running server.
+- [x] T5. The window and the terminal view render an image. Check: the window prints the decoded size, and the terminal view writes a Kitty command to a Kitty host.
+
+Acceptance:
+
+- [x] The server parses Kitty graphics from `pty_out` into type 3 frames. A client that accepted the `images` capability renders a frame of it in the native view and in the window.
+- [x] The payload is a frame in a capped side table. It is not stored in cells. An image over the cap is dropped, and the grid is unchanged.
+- [x] Clearing the screen, scrolling the image out of the capped range, or closing the pane frees its side-table entry. The PRD section 10 memory bound holds.
+- [x] A client that did not accept the capability skips the frame. Sixel bytes do not corrupt cells.
+- [x] Image bytes are not decoded into block text and are not in the search index.
+
+Notes from the build:
+
+- `vt100` already ignores APC and DCS strings, so the scanner takes Kitty commands out before the emulator and sixel needs no code. The emulator's `on_scroll` callback fires even with no scrollback, which gives the anchor an exact scroll count.
+- The running server never fills `derived_text` in `index.sqlite`. Block text is `block.get` output, which goes through the emulator, so it has no image bytes. The index holds the command and nothing from the image.
+- The grid hub serves only the primary pane, so type 3 frames come from the primary pane's table. `view.frame` lists every open pane.
+- The terminal view redraws the host's images with `a=d` then `a=T,C=1,q=2` at each image's cell, so the host never answers and the cursor does not move.
+- A byte-at-a-time scanner took 14 s in debug for the cap test. Copying runs up to the next ESC brought it to 1.5 s.
+
+## M31 Secret input
+
+Status: done. 2026-12-07. Changes PRD section 12, where `pty_in` is the audit trail of who wrote what. Before this, every byte the bus wrote to a pane was appended to `pty_in`, including a password typed at an echo-off prompt. `tests/secret.rs` reproduced that before the fix.
+
+Proof: `tests/secret.rs`. It turns echo off in a pane, types one secret through `view.input` and one through `pane.send_keys` under a held lease, then searches every file in the state directory, including `index.sqlite`, for both. A line typed after echo comes back on must be found, so the search is known to work.
+
+- [x] While the pane's terminal has ECHO off and ICANON on, which the server reads with `tcgetattr` on the PTY master, input reaches the PTY and is not appended to `pty_in`. `records.jsonl` gets a `redacted` record naming the pane, with no bytes and no length.
+- [x] Those bytes are in no file in the state directory: not `pty_in`, `command_typed`, derived text, or the search index. Asciicast export reads `pty_out`, and an echo-off program does not echo them.
+- [x] `pane.send_keys` from a control client to a pane with echo off is redacted the same way. Every write goes through one `send_input` path in the server loop.
+- [x] `view.frame` carries `secret` for the keyboard pane. The terminal view's status line and the window both show `[echo off: input not logged]`.
+- [x] Echo off is a fact read from the PTY. The server does not guess a password prompt from screen text. A raw-mode program (an editor, zle, a local ssh client) has ICANON off and is not counted.
+
+Known limit: a password typed into a remote `sudo` inside `ssh` is not caught, because the local ssh client holds the PTY in raw mode. The bytes go to `pty_in` like any other raw-mode input. M29 can carry the remote echo state.
+
+## M32 Emulator re-spike
+
+Status: done. 2026-12-07. The choice is `libghostty-vt`, and M33 swaps it in. PRD section 15, "Re-running the emulator choice (M32)". Re-runs the M1 choice of `vt100` 0.18.1 before M33 builds on it.
+
+Decided 2026-12-07, recorded in the PRD before any measurement: the candidates, the `pass`/`fail`/`none` grading, the cell and side fixture groups, and the four-step decision rule. `libghostty-vt` is `vt-1.0.2`. Its header now says the C ABI is stable from 1.0, which replaces the "API still in flux" note this milestone had. It builds with Homebrew's Zig 0.17.1 (minimum 0.17.0).
+
+Proof: `crates/emu-spike/tests/fixtures.rs` and the release-build throughput run, with the table of results below.
+
+Tasks, in order:
+
+- [x] T1. PRD section 15 has the candidates, the grading, and the decision rule. Check: the PRD text.
+- [x] T2. The fixture suite in `crates/emu-spike` runs against `vt100` and `alacritty_terminal`. `crates/emu-spike/src/probe.rs` has one `Probe` per engine and one grading function, so every engine is graded by the same code.
+- [x] T3. `libghostty-vt` builds from `vt-1.0.2`, links into `emu-spike` through `ghostty/shim.c`, and runs the same suite: `GHOSTTY_VT_DIR=<prefix> cargo test -p emu-spike --features ghostty`. Without the feature the workspace needs no Zig. Build cost: Zig 0.17.0, about 212 s of CPU and 28 minutes of wall time at a load average over 100, 12.1 MB `libghostty-vt.a`. How it got built, as a record for M33:
+  1. Homebrew Zig 0.17.1, full build: Zig segfaulted after 214 s at `0xaaaaaaaaaaaaaaaa`, no stack trace.
+  2. Second build: `HttpConnectionClosing` on the lazy `highway` dependency. curl fetched the same URL in 1.4 s.
+  3. Tarballs fetched with curl and added with `zig fetch <file>`: the build still re-fetched and reported deterministic `hash mismatch` on packages `libghostty-vt` does not use (glslang, sentry, spirv-cross, breakpad). `zig fetch` of the curl copy gives the manifest hash, and Zig 0.17.0 fails the same way, so neither the files nor the Zig patch version was the cause. Ghostty's `fetch-zig-cache.sh` explains it: since Zig 0.17, `zig fetch` saves only a compressed archive and the build cannot read it, and the full build on macOS also pulls the xcframework's packages.
+  4. What worked: Zig 0.17.0 (the version Ghostty CI installs) unpacked in a scratch directory; the five packages in `deps/libghostty-vt.txt` downloaded with curl and unpacked by `zig build --fetch=needed --pkg-dir` from `file://` URLs, the same trick as `fetch-zig-cache.sh`; then `zig build --system <pkg-dir> -Demit-lib-vt -Demit-xcframework=false -Doptimize=ReleaseFast` with a fresh cache.
+- [x] T4. Release-build throughput per candidate over 100 MB of mixed text and SGR: `cargo run --release -p emu-spike --features ghostty --bin throughput`.
+- [x] T5. Apply the rule. Record the table and the choice in PRD section 15 and here.
+
+Acceptance:
+
+- [x] A fixture suite covers the M1 fixtures plus every M33 check: mode 2026, ZWJ emoji, flags, skin tones, mode 2027, OSC 8, OSC 9;4, OSC 10 to 12 queries, mode 2031, SGR 58 and 59, OSC 22, and the kitty keyboard flags.
+- [x] The suite runs against `vt100`, `alacritty_terminal`, and `libghostty-vt`. The Zig build cost is recorded.
+- [x] A release-build throughput number per candidate: 100 MB of mixed text and SGR through the parser.
+- [x] The choice and the reasons are in PRD section 15. If the choice changes, M33 includes the swap, and every earlier test still passes.
+
+Results, 2026-12-07:
+
+| Fixture | Group | vt100 0.18.1 | alacritty_terminal 0.26.0 | libghostty-vt vt-1.0.2 |
+| --- | --- | --- | --- | --- |
+| carriage return, alternate screen, OSC 133, wide glyph | M1 | pass | pass | pass |
+| ZWJ emoji, mode 2027 off | Cell | fail | fail | fail |
+| flag, mode 2027 off | Cell | fail | fail | fail |
+| skin tone, mode 2027 off | Cell | fail | fail | fail |
+| mode 2027 on: all three clusters one cell | Cell | none | none | pass |
+| OSC 8 link | Cell | none | pass | pass |
+| SGR 58 | Cell | none | pass | pass |
+| SGR 59 | Cell | none | pass | pass |
+| mode 2026 | Side | none | pass | pass |
+| OSC 9;4 | Side | none | none | pass |
+| OSC 10 to 12 queries | Side | none | pass | pass |
+| mode 2031 and DSR 996 | Side | none | none | pass |
+| OSC 22 | Side | none | none | pass |
+| kitty keyboard flags | Side | none | pass | pass |
+
+Throughput, three release runs at a load average of 30 to 130: `vt100` 58.9, 52.1, 44.7 MB/s; `alacritty_terminal` 111.1, 103.4, 97.5; `libghostty-vt` 100.1, 88.9, 186.3. An earlier run at a load average of 112 to 164 gave about a tenth of these for the first two, so only the ratios mean anything here.
+
+The rule picks `libghostty-vt`. PRD section 15 has the reasoning, the rule 4 check (a tracked grid reference stands in for the scroll callback), and the note that the mode 2027 fixture was corrected after the first `libghostty-vt` run without changing the outcome.
+
+## M33 Modern VT
+
+Status: done. 2026-12-07. PRD sections 10 and 11. Ghostty parity for the sequences programs now send.
+
+Proof: a new `tests/vt.rs` using the M32 fixtures through a real pane and the grid socket.
+
+M32 chose `libghostty-vt` (PRD section 15), so this milestone starts by swapping it in for `vt100`, and every earlier test still passes after the swap. Decided 2026-12-07, recorded in PRD section 10, "Modern VT (M33)": the library comes from `scripts/libghostty-vt.sh` (pinned Zig 0.17.0, pinned source and packages, SHA-256 checked, curl only, Ghostty's offline route), and `build.rs` only links. The other decisions are the replies path, mode 2027 on at pane start, link passthrough, appearance reports, and the kitty flag mirror.
+
+Tasks, in order:
+
+- [x] T1. PRD section 10 has the M33 rules. Check: the PRD text.
+- [x] T2. `scripts/libghostty-vt.sh` builds the library from pinned sources. `crates/ptyra/build.rs` links it through `ghostty/shim.c`. Check: a clean run of the script, then `cargo build`. Done 2026-12-07: a clean run took 274 s (179 s of CPU), a second run does nothing. `build.rs` links from a copy of the archive in `OUT_DIR`, because macOS `ld` picks `libghostty-vt.dylib` over the `.a` in the same directory, and the lib test binary then failed to start (SIGABRT from dyld).
+- [x] T3. `Screen` runs on `libghostty-vt`. Image anchors use tracked cells. Replies reach the PTY from the main loop. Check: every earlier test passes. Done 2026-12-07: `vt100` is gone from `ptyra`; all 48 test binaries pass. The scroll count behind M30 image anchors comes from a tracked bottom-row cell per fed chunk. `tests/vt.rs` has a program read its DSR 6 reply through a real pane; it times out with the reply path removed. `pty_in` gets a `terminal` record for each reply.
+- [x] T4. `tests/vt.rs` fails for the M33 checks. Done 2026-12-07: 8 of the first 10 failed, each for its missing feature; the reply check and the unknown-appearance check already held.
+- [x] T5. Synchronized output holds frames, capped at 150 ms. The grid socket now carries the primary pane's real cells (it carried one cell with the last line before), so the hold is visible there. The hold is checked and the snapshot built under one screen lock, from the time the emulator saw mode 2026. A first version checked and built under separate locks; `tests/vt.rs` caught a half frame in 1 of 17 runs, and 25 runs after the fix were clean.
+- [x] T6. Grapheme clusters, mode 2027, and the `wcwidth` mode. Mode 2027 is fed to the emulator at pane start; no bytes go to the program.
+- [x] T7. SGR 58 and 59 and OSC 8 in the cell, link spans in `view.frame`, OSC 8 passthrough in the terminal view. The native view model `Desk` opens a link only on `click_cell` with a modifier. The Cocoa window still draws a summary, not cells, so it has no link to click.
+- [x] T8. OSC 9;4 in the tree, OSC 22 to the focused client. This found a bug from before M33: the marker scanner in `blocks.rs` ended an OSC at the first BEL even after an ST, so an ST-terminated OSC printed just before the prompt swallowed `133;D` and the block stayed `running`. Both that scanner and the OSC 52 one now end at the first BEL or ST.
+- [x] T9. OSC 10 to 12 answers, appearance reports, mode 2031, DSR 996. The size owner is the focused view.
+- [x] T10. Kitty keyboard flags for `kitty` clients. The terminal view attaches with `kitty` on a kitty-protocol host, pushes, sets, and pops the host's flags to match, and pops them on exit.
+
+Acceptance:
+
+- [x] Synchronized output (mode 2026). Between set and reset the server holds the grid diff for that pane, capped at 150 ms. A client never receives a half-painted frame. The PTY reader still does not wait.
+- [x] A grapheme cluster (ZWJ emoji, a flag, a skin tone) is one cell of width 2 with its spacer. Mode 2027 switches to cluster widths. The M11 legacy `wcwidth` mode still works.
+- [x] OSC 8 links reach the cell link and the native view opens them only on an explicit click with a modifier.
+- [x] OSC 9;4 progress shows on that pane in the tree. It is pane state, not a notice.
+- [x] OSC 10, 11, and 12 queries are answered from the server palette. Mode 2031 and DSR 996 report light or dark from the attached size owner's appearance.
+- [x] SGR 58 and 59 underline colors are in the cell.
+- [x] OSC 22 pointer shape reaches only the focused native client.
+- [x] With the `kitty` capability, the program's kitty keyboard flags (push, pop, set, and the `CSI ? u` query) are honored for that client's input. A client without the capability gets legacy encoding.
+
+Proof, 2026-12-07: `cargo test -p ptyra --test vt`, 13 tests, each check through a real pane, the grid socket, `view.frame`, or `ptyra attach`. Every earlier test still passes: 48 test binaries. clippy and fmt are clean.
+
+## M34 Shell integration parity
+
+Status: done. Started 2026-12-07, done 2026-12-08. PRD section 11 and invariant 1. The local half of what Ghostty auto-injects. The remote half stays M29.
+
+Proof: a new `tests/shells.rs` that runs each shell found on the machine and skips, with a printed reason, the ones that are absent.
+
+The PRD amendment is section 11, "Integration per shell (M34)". The resize check needs a resize path, and none existed: no running code resized a PTY. The amendment adds the grid socket's `resize` from the size owner, which section 10 already listed. nushell 0.117.0 and elvish 0.21.0 were installed with Homebrew on 2026-12-07 so the proof runs all five shells.
+
+Tasks, in order:
+
+- [x] T1. PRD section 11 has the M34 rules.
+- [x] T2. `tests/shells.rs` fails for the M34 checks.
+- [x] T3. Hooks for zsh, bash 3.2, fish, nushell, and elvish, with OSC 7 and `633;E`. The remote bootstrap uses the same hooks.
+- [x] T4. The nonce: a fresh one per shell start, set on the pane's block machine, hidden from child programs. `133;A` options are parsed and `633;E` is decoded.
+- [x] T5. `pane.split` and `pane.create` inherit the source pane's OSC 7 directory.
+- [x] T6. `view.click` click-to-move.
+- [x] T7. `view.jump` prompt jumps.
+- [x] T8. Grid `resize` from the size owner, PTY and emulator together.
+- [x] T9. The opt-in `sudo` wrapper.
+
+Acceptance:
+
+- [x] bash (including macOS `/bin/bash` 3.2), zsh, fish, nushell, and elvish get OSC 133, OSC 7, and the nonce report (`633;E` with a per-session nonce, so `report_verified` means something) through the argv the server controls. This includes the remote shells M29 starts. No rc file is edited. A shell without support stays a raw tty.
+- [x] Click-to-move at the prompt (`133;A` with `click_events=1`) moves the cursor only while the shell says it is waiting and the editor rules of invariant 1 hold.
+- [x] Jump to the previous or next prompt moves that client's scroll position by block. It does not move the keyboard or another client's view.
+- [x] `pane.split` and `pane.create` without `cwd` start in the source pane's last OSC 7 directory.
+- [x] A resize at the prompt leaves one prompt in the scrollback, not a stack of redraws. No child block is minted.
+- [x] An opt-in `sudo` wrapper keeps `TERM` usable for root. It is off by default.
+
+Notes: `tests/shells.rs` runs all five shells, 7 tests, 8 clean loops together with `remote.rs` and `vt.rs`. `view.click` flushes text still in the server's prompt editor to the shell with the arrows, and does not follow a prompt line that wraps. A wrapped bash input line survives a resize as stale rows, as in Ghostty (PRD section 11).
+
+## M35 Native window quality
+
+Status: in progress. Started 2026-12-08. PRD sections 1 and 7. Every check passes except the p99 budget, which is not met reliably on the reference machine while it is loaded (below).
+
+Proof: a new `tests/window_quality.rs` for behavior, and a benchmark script whose numbers are recorded under this heading.
+
+The PRD amendment is section 7, "Native window (M35)". The inspector reads `view.inspect` on the control bus, not a grid socket dump: the grid socket sends only binary frames, and the bus is the one behavior. Rename needs `tab.rename`, which did not exist. The tests that press the hotkey, press palette rows, and read the accessibility tree need Accessibility permission for the process running `cargo test`. The user chose to grant it on 2026-12-08. Without it those tests print why and skip, and the checks stay open.
+
+Tasks, in order:
+
+- [x] T1. PRD section 7 has the M35 rules.
+- [x] T2. `tests/window_quality.rs` fails for the M35 checks.
+- [x] T3. Server: `view.frame` `cursor` and `colors`, the light palette, `view.inspect` with the sequence ring, `tab.rename`.
+- [x] T4. Core Text shaping in the library: font, features, variations, fallback, ligature columns.
+- [x] T5. The window as a grid client drawn with Metal: keys, mouse, Edit menu, resize as owner.
+- [x] T6. Appearance follows the system.
+- [x] T7. The quick terminal hotkey.
+- [x] T8. The command palette.
+- [x] T9. The inspector.
+- [x] T10. Accessibility for the grid, history, and asks.
+- [x] T11. Secure event input.
+- [x] T12. `--bench`, `scripts/window-bench.sh`, and the numbers here.
+
+- [ ] The window draws with Metal on macOS. A full 200x60 redraw is under 8 ms at p99 on the reference machine named here.
+- [x] Fonts are shaped in the client: ligatures, font features, variable axes, and fallback for CJK and emoji. The server does not shape (PRD non-goal).
+- [x] The window follows system light and dark appearance, switching between a dark and a light server palette. Programs see the change through M33's mode 2031.
+- [x] A quick terminal: a global hotkey shows and hides a window attached to the same server. Only the human's hotkey shows it. No API call does.
+- [x] A command palette lists the on-screen actions: new tab, rename, resize, copy, search, and answer an ask. It is another visible path to them, not a keymap, and needs no config file.
+- [x] An inspector shows the cell under the pointer and the last control sequences for that pane, from `view.inspect` on the control bus (see the note above).
+- [x] VoiceOver reads the primary screen, the block list, and open asks.
+- [x] Once the window takes keystrokes, it turns on macOS secure event input while it is focused and the focused pane has `secret` set, and turns it off when either changes. Moved here from M31, because today's window does not take keys.
+
+Benchmark, 2026-12-08, `scripts/window-bench.sh` (1,000 frames, release build), MacBookPro17,1, Apple M1, macOS 26.6.2. The machine was loaded by other processes the whole time (load average 16 to 20 on 8 cores: VS Code's renderer near 80% CPU, Spotlight indexing). p50 was 3.29 to 3.38 ms in every run. p99 over 23 runs: 20 were 4.11 to 6.77 ms, and 3 were over budget (10.12, 8.83, 9.53 ms). The last 12 runs set the shaping threads and the bench thread to user-interactive QoS, as an app's main thread is, and had one of the three. The p99 check stays open until the script meets it on a machine without that background load.
+
+Other notes. The window is `objc2` now, and the `cocoa` dependency is gone. `view.frame` lists an ask's choices by label, and the window reads them that way. Opening a panel forces one redraw, since nothing on the grid changed. A key event posted without a pause between down and up does not reach the Carbon hotkey; `tests/window_quality.rs` posts with 20 ms between them, as a keyboard does.
+
+## M36 Performance budgets
+
+Status: in progress. Started 2026-12-08, while M35 waits on its bench (see the status note above). Waiting on a run of `cargo test --release --test budgets` on a quiet machine. PRD goal 6 and section 9, "Performance (M36)". The debugging on 2026-12-07 found the server's main loop taking 40 to 350 ms per pass under load, and the PTY reader encoding a full snapshot on every read.
+
+Proof: `cargo test --release --test budgets`, with the numbers recorded in a table under this heading. A number that gets worse by more than 20% fails the test.
+
+- [ ] The main loop never waits on the network or on a child process. `model.complete` and every other slow call run off the loop.
+- [ ] The PTY reader builds a snapshot only when a client lags, not on every read.
+- [ ] Throughput: 100 MB through one pane on the release build, compared with Ghostty on the same machine.
+- [ ] Latency: a key from `view.input` to the PTY write, p99.
+- [ ] Idle: a server with 10 idle panes and one attached client stays under 1% of one core. The loop does not poll at 60 Hz when nothing changed.
+- [ ] A slow client, a flood, and the budgets above all hold at load average 4x the core count.
+
+Tasks, in order:
+
+- [x] T1. PRD section 9 has "Performance (M36)".
+- [x] T2. `tests/budgets.rs` fails against the budgets.
+- [x] T3. The PTY reader builds no snapshot.
+- [x] T4. The main loop sleeps until a wake or its earliest deadline, and never waits on a child.
+- [x] T5. A pass works only on what changed.
+- [ ] T6. The numbers, Ghostty's included, recorded here, from a passing run of the current test.
+
+Baseline, 2026-12-08, release build, MacBookPro17,1, load average 16 to 20 from other processes. Idle with 10 panes: 10.8% of a core alone, 11.2% with a `ptyra attach` view. `view.input`: p50 13.9 ms, p99 26.7 ms. 100 MB through one pane: 52 s (1.9 MB/s). Ghostty 1.4.0 (installed by Homebrew cask for this comparison, by the user's choice): 0.83 s (121 MB/s). A profile of the 100 MB run had most busy samples in CBOR encoding of `WireCell`: the snapshot the reader built on every 4 KB read.
+
+Progress, 2026-12-08. Done: the reader builds no snapshot; a `Wake` (pty.rs) wakes the loop on PTY reads, child exits, control lines, grid events, and SIGTERM (self-pipe), and the loop sleeps otherwise; screens are re-read at most every 16 ms per pane, and at once when a call is waiting; `layout.json` is written only on change; blocks are synced only for touched panes; `primary_log` compares only the last screen and is capped at 4 MiB (it grew without bound and was searched every pass, quadratic in a flood); log files keep their append handles; the server's hot threads are user-interactive QoS. The full suite passes (250).
+
+Then, 2026-12-08: `view.frame` carries a `version` and holds a call with `after` until the frame changes or 1 s passes, and the terminal view waits on frames and keys instead of polling every 16 ms. Idle with a view went from 2.1% to 0.1% of a core. A 64 KB reader buffer was tried and changed nothing, so it stays 4 KB.
+
+Under 4x load the server's own work is small (under 1 ms per key, about 5 s of CPU per 100 MB). The rest is waiting for the CPU among 32 busy processes. Three ways to raise priority were tried and none had a measurable effect: the foreground role (`PRIO_DARWIN_ROLE` UI-focal) on every process of the pane's tty (22 to 24 s with and without); user-interactive QoS on the server's threads, which `ps -M` still shows at priority 31, from this environment and from a Ghostty window alike; and neither role nor QoS is inherited by a child. The `interactive()` calls stay, as the declared intent, with no measured effect. By the user's decision on 2026-12-08, the budgets are measured with no load added, and the 4x load checks only that nothing stalls (PRD section 9).
+
+Ghostty 1.4.0, 100 MB, no load added: 0.83, 1.07, 1.64, 1.24 s (mean 1.20, in the test). Under 4x load at nice 0: 1.35, 1.36 s. A bare PTY (`script`) under the same load: 8 s.
+
+`tests/budgets.rs`, three runs at load average 30 to 118 from the machine's own work, all passing (before the test took 1,000 keys and best of three rounds):
+
+| Measure | Budget | Runs | Recorded |
+| --- | --- | --- | --- |
+| 100 MB, best of 3 | 3.6 s (3x Ghostty) | 2.00, 1.93, 2.08 s | 2.08 s |
+| Key p99 | 5 ms | 1.31, 3.57, 3.48 ms | 3.57 ms |
+| Idle, 10 panes and a view | 1% | 0.0, 0.2, 0.1% | 0.2% |
+| Under 4x load: 100 MB | under 600 s | 26, 37, 54 s | |
+| Under 4x load: key p99 | under 250 ms | 33, 44, 60 ms | |
+
+Later the same day the machine's load average rose to 190 to 250 from other work (several `node` processes, Chrome, FSEvents, and the user's own 5-day-old debug `ptyra` under herdr at 37% of a core, a build from before this milestone). Runs then failed on noise, so the test now waits for a load average under 4 per core and fails with "too busy to measure" otherwise. The current test (with the gate, 1,000 keys, best of three) ran once after the race fix, at load average 30 to 40: 100 MB 2.49 s (2.1x Ghostty), key p99 6.34 ms (p50 0.14), idle 0.1%; under 4x load 123 s and key p99 89 ms. Key p99 failed its 5 ms budget. It has not yet run on a quiet machine. Every check stays open until it passes there, and then T6 is done.
+
+A race this milestone exposed, found by `tests/secret.rs` failing 1 run in 8 to 24 under load: the PTY reader appended output before feeding the emulator, so a pass could take the output, read a screen without it, and clear the pane's stale mark, and with no new output the screen was never read again. The old loop hid it by re-reading every screen every 16 ms. The reader now feeds the emulator first. After the fix: 0 failures in 40 runs under 4x load.
+
+Measuring pitfall: zsh's `BG_NICE` runs anything started with `&` at nice 5. Use `setopt NO_BG_NICE` for manual runs.
+
+## Complaint record
+
+Source: [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md). Each row is the complaint people cite when they leave or stay, and the check that carries it. A closed milestone already holds the part that was proved. The rest is an open check above.
+
+| Complaint | Where it is checked |
+| --- | --- |
+| Prefix, hidden keys, and config as a project | M4 refused a prefix. M7 refuses an escape-time delay. M12 makes new tab, rename, resize, and copy on-screen actions with no config and no second keymap. Nested tmux inside a remote SSH session stays a raw tty on purpose. |
+| Copy, scrollback, and search owned by the wrong layer | M4 split selection from mouse reporting and turned copy-on-select off. M12 keeps per-client scroll, copies block text, and does not search the alt screen or the raw log. M8 refuses to invent a block by decoding an alt-screen transcript. |
+| Line editor and mandatory blocks | M5 yields the editor unless the shell is verifiably waiting. M12 keeps Tab, history, vi-mode, fish widgets, and bindkey in the shell, and a click on a block does not take the next key, the next paste, or a resize. |
+| Embedded agent, login, telemetry, credits | M22 is the model. M23 is the account. M24 is telemetry. Credits stay out. |
+| Accidental or missed approval | M3 keeps a live-screen click or key from answering. M10 freezes only that occupant's submit path. M12 keeps the ask visible. M28 lets an approval client write the choice into the pane. |
+| Who is blocked, and a send that reports success on a staged prompt | M3 defines `blocked` as an open ask and completes a wait only on that submit's acknowledgement. M10 keeps `unknown` from looking like idle, and `pane.send_keys` from meaning the application submitted. |
+| Color and TERM across SSH | M11 owns width, a legacy `wcwidth` mode, truecolor, and the palette. M12 sets `TERM` to `xterm-256color`. M29 adds shell integration to an ssh the server starts. |
+| Detach versus a dead server | M15 keeps the panes after the view exits. M20 keeps finished blocks across a server restart. M27 brings the saved processes back on the next start. |
+
+Still left out: natural-language autodetect, credits, roles, budgets, retries, a shared message board, tmux-style popups, a permanent cheat sheet, a shell-syntax tutor, and ligatures on the server. Key rebinding stays a client preference. Nested tmux inside a remote SSH session stays a raw tty.
+
+## Ghostty comparison
+
+Source: the Ghostty README, docs/features, docs/features/shell-integration, docs/vt/reference, docs/config/reference, and docs/about, read on 2026-12-07. Absence in those pages is not proof of absence, so the "Ghostty" column only claims what the docs state.
+
+Where this product is already ahead. The Ghostty docs read do not describe any of these:
+
+| Feature | Here |
+| --- | --- |
+| Server that outlives the window, with detach and attach | M15, M19 |
+| Saved panes restarted on the next start | M27 |
+| Several clients on one session, with per-client scroll and badges | M17, M18, M21 |
+| An agent command bus with waits, leases, and asks | M3, M7, M10 |
+| Durable, searchable command blocks | M8, M9, M14, M20 |
+
+Ghostty features carried by a milestone:
+
+| Ghostty feature | Milestone |
+| --- | --- |
+| Secure keyboard entry with password-prompt detection | M31, from the PTY echo flag, not the screen |
+| libghostty-vt as an embeddable core | M32 evaluates it |
+| Synchronized rendering, grapheme clustering, mode 2027, OSC 9;4, OSC 10 to 19, OSC 22, light and dark reports, kitty keyboard | M33 |
+| Kitty graphics | M30 (recommended encoding) |
+| Auto shell integration, jump to prompt, click to move, cwd inheritance, prompt redraw, sudo terminfo | M34 |
+| ssh terminfo and env | M12 (terminfo), M29 (integration) |
+| Metal renderer, font shaping and ligatures, quick terminal, auto light and dark themes, inspector | M35 |
+| Separate read, write, and render threads, speed as a feature | M36 |
+
+Ghostty features left out, and the rule that keeps each one out:
+
+| Ghostty feature | Why it stays out |
+| --- | --- |
+| Config file and keybind language with sequences and key tables | PRD: no config file is required, no prefix chord, and key rebinding stays a client preference. |
+| Program-sent desktop notifications (OSC 9, OSC 777) | PRD: notices are an opened ask, a failed block, and an unseen occupant `done`. A line of pane output is not a notice. |
+| Undo close pane | PRD: a closed id is never reused, and close aborts the pane's blocks. |
+| AppleScript and App Intents | One command bus. A second automation surface would grow a second behavior. |
+| Custom shaders, background images, blur | Cosmetic. No user need is recorded. |
+| Windows | v1 is one Unix user. |
+| Both sixel and Kitty graphics | PRD non-goal. |
+
+## Spec drift
+
+The PRD wins over this file. None is open. On 2026-12-07 PRD section 1 was updated to stop saying there is no model and no account, and section 12 now states the M31 redaction rule.

@@ -1,0 +1,1585 @@
+//! One command bus. JSON-RPC is a view of it, not a second behavior.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::layout::{Layout, Record};
+use crate::live::{rpc_error, rpc_ok, Live, PendingWait, Wait};
+
+struct Event {
+    id: u64,
+    kind: String,
+    body: Value,
+}
+
+struct View {
+    id: String,
+    scroll: u64,
+    selection: Option<String>,
+    clipboard: Option<String>,
+    focused: bool,
+    notices: Vec<Value>,
+    seen_names: Vec<String>,
+    badge_seen: bool,
+    badge_failed: bool,
+    /// The client passed `caps: ["images"]` to `view.attach` (M30).
+    images: bool,
+    /// The client passed `caps: ["kitty"]`: it encodes input with the pane's kitty flags (M33).
+    kitty: bool,
+    /// The client's reported appearance: `Some(true)` dark. `None` is unknown (M33).
+    appearance: Option<bool>,
+}
+
+/// Bytes of primary-screen text kept per pane for `view.search`.
+const PRIMARY_LOG_CAP: usize = 4 << 20;
+
+pub struct Bus {
+    layout: Layout,
+    lives: HashMap<String, Live>,
+    primary: String,
+    events: Vec<Event>,
+    next_event: u64,
+    staged_pane: Option<String>,
+    views: Vec<View>,
+    next_view: u64,
+    primary_log: HashMap<String, String>,
+    account: Option<String>,
+    /// Panes whose program has echo off for line input, read from the PTY each loop.
+    secret: HashSet<String>,
+    /// Each pane's (alternate screen, mouse tracking), read from its emulator each loop.
+    flags: HashMap<String, (bool, bool)>,
+    /// Each open pane's Kitty image side table, read from its emulator each loop.
+    images: HashMap<String, Vec<crate::kitty::Image>>,
+    vt: HashMap<String, crate::VtState>,
+    /// Each pane's emulator, for the cursor and `view.inspect` (M35).
+    screens: HashMap<String, std::sync::Arc<std::sync::Mutex<crate::Screen>>>,
+    /// The tree as last written to `layout.json`, so an unchanged tree is not rewritten.
+    saved_layout: String,
+}
+
+fn saved_primary(layout: &Layout) -> String {
+    if let Some(id) = layout.keyboard() {
+        if layout
+            .record(id)
+            .is_some_and(|record| !record.ended && !record.aborted)
+        {
+            return id.to_string();
+        }
+    }
+    layout
+        .pane_infos()
+        .into_iter()
+        .find(|pane| !pane.ended && !pane.aborted)
+        .or_else(|| layout.pane_infos().into_iter().find(|pane| !pane.ended))
+        .map(|pane| pane.id)
+        .unwrap_or_else(|| layout.pane().to_string())
+}
+
+impl Bus {
+    pub fn open() -> Self {
+        Self::new("zsh", "/tmp/ptyra-test.sock", None)
+    }
+
+    pub fn new(shell: &str, socket: &str, cwd: Option<PathBuf>) -> Self {
+        let layout = Layout::open(shell, socket, cwd, true);
+        Self::from_layout(layout)
+    }
+
+    /// Loads a saved tree when one exists. Otherwise starts a fresh workspace.
+    pub fn resume(shell: &str, socket: &str, cwd: Option<PathBuf>, saved: &Path) -> Self {
+        if let Ok(mut layout) = Layout::load(saved) {
+            if layout.pane_infos().iter().any(|pane| !pane.ended) {
+                layout.retarget(socket);
+                return Self::from_layout(layout);
+            }
+        }
+        Self::new(shell, socket, cwd)
+    }
+
+    fn from_layout(layout: Layout) -> Self {
+        let primary = saved_primary(&layout);
+        let mut lives = HashMap::new();
+        for pane in layout.pane_infos() {
+            if !pane.ended {
+                lives.insert(pane.id, Live::new());
+            }
+        }
+        if !lives.contains_key(&primary) {
+            lives.insert(primary.clone(), Live::new());
+        }
+        Self {
+            layout,
+            lives,
+            primary,
+            events: Vec::new(),
+            next_event: 0,
+            staged_pane: None,
+            views: Vec::new(),
+            next_view: 1,
+            primary_log: HashMap::new(),
+            saved_layout: String::new(),
+            account: None,
+            secret: HashSet::new(),
+            flags: HashMap::new(),
+            images: HashMap::new(),
+            vt: HashMap::new(),
+            screens: HashMap::new(),
+        }
+    }
+
+    pub fn process_exited(&mut self, pane: &str) {
+        if let Some(live) = self.lives.get_mut(pane) {
+            live.process_exited();
+        }
+    }
+
+    /// The emulator of a pane the main loop just started (M35).
+    pub fn note_emulator(
+        &mut self,
+        pane: &str,
+        screen: std::sync::Arc<std::sync::Mutex<crate::Screen>>,
+    ) {
+        self.screens.insert(pane.to_string(), screen);
+    }
+
+    /// The pane's M33 state, read from its emulator by the main loop.
+    pub fn note_vt(&mut self, pane: &str, state: crate::VtState) {
+        self.vt.insert(pane.to_string(), state);
+    }
+
+    /// `view.click { client, row, col }` on the text pane. At the prompt, with
+    /// `click_events=1`, it moves the shell's cursor along its row with arrow keys,
+    /// through the same path as a key, so invariant 1 and the lease apply (M34).
+    fn click_view(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        alt: bool,
+        mouse: bool,
+    ) -> (String, Vec<u8>) {
+        if self.view(params).is_none() {
+            return (rpc_error(id, "Rejected"), Vec::new());
+        }
+        let at = |key: &str| params.get(key).and_then(Value::as_u64);
+        let (Some(row), Some(col)) = (at("row"), at("col")) else {
+            return (rpc_error(id, "Rejected"), Vec::new());
+        };
+        let pane = self.primary.clone();
+        let (alt, mouse) = self.screen_flags(&pane, alt, mouse);
+        let state = self.vt.get(&pane).cloned().unwrap_or_default();
+        let Some(live) = self.lives.get(&pane) else {
+            return (rpc_error(id, "UnknownPane"), Vec::new());
+        };
+        let nothing = (rpc_ok(id, json!({"moved": 0})), Vec::new());
+        if !live.click_events() || !live.editor_open(alt, mouse) || row != u64::from(state.cursor.0)
+        {
+            return nothing;
+        }
+        // ponytail: text still in the editor is flushed to the shell with the arrows,
+        // so it counts as on one row after the cursor. A wrapped prompt line is not followed.
+        let from =
+            i64::from(state.cursor.1) + i64::try_from(live.pending().chars().count()).unwrap_or(0);
+        let delta = i64::try_from(col).unwrap_or(i64::MAX) - from;
+        if delta == 0 {
+            return nothing;
+        }
+        let lead = if state.app_cursor { "\x1bO" } else { "\x1b[" };
+        let arrow = format!("{lead}{}", if delta > 0 { 'C' } else { 'D' });
+        let keys = arrow.repeat(usize::try_from(delta.unsigned_abs()).unwrap_or(0));
+        let bytes = self.handle_key_on(&pane, &keys, alt, mouse);
+        if bytes.is_empty() {
+            return nothing;
+        }
+        self.staged_pane = Some(pane);
+        (rpc_ok(id, json!({"moved": delta.unsigned_abs()})), bytes)
+    }
+
+    /// A pane's last OSC 7 directory, for a new pane that names no `cwd` (M34).
+    fn last_cwd(&self, pane: &str) -> Option<PathBuf> {
+        self.lives
+            .get(pane)
+            .and_then(Live::cwd)
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_dir())
+    }
+
+    /// The appearance of the size owner: the focused native client (M33).
+    pub fn owner_appearance(&self) -> Option<bool> {
+        self.views
+            .iter()
+            .find(|view| view.focused)
+            .and_then(|view| view.appearance)
+    }
+
+    /// A closed pane passes an empty table, which frees its entries here too.
+    pub fn note_images(&mut self, pane: &str, images: Vec<crate::kitty::Image>) {
+        if images.is_empty() {
+            self.images.remove(pane);
+        } else {
+            self.images.insert(pane.to_string(), images);
+        }
+    }
+
+    pub fn note_secret(&mut self, pane: &str, on: bool) {
+        if on {
+            self.secret.insert(pane.to_string());
+        } else {
+            self.secret.remove(pane);
+        }
+    }
+
+    pub fn record(&self, id: &str) -> Option<Record> {
+        self.layout.record(id)
+    }
+
+    pub fn mark_aborted(&mut self, id: &str) {
+        self.layout.mark_aborted(id);
+    }
+
+    /// Writes `layout.json` when the tree changed since the last write (M36).
+    pub fn save_layout(&mut self, path: &Path) {
+        let body = self.layout.to_json();
+        if body != self.saved_layout && std::fs::write(path, &body).is_ok() {
+            self.saved_layout = body;
+        }
+    }
+
+    pub fn set_account(&mut self, account: &str) {
+        self.account = Some(account.to_string());
+        for live in self.lives.values_mut() {
+            live.set_account(account);
+        }
+    }
+
+    fn insert_live(&mut self, id: String) {
+        let mut live = Live::new();
+        if let Some(account) = self.account.clone() {
+            live.set_account(&account);
+        }
+        self.lives.insert(id, live);
+    }
+
+    pub fn primary(&self) -> &str {
+        &self.primary
+    }
+
+    /// A client left. Panes stay up and no child is signaled.
+    pub fn disconnect_client(&mut self) {
+        for live in self.lives.values_mut() {
+            live.drop_client();
+        }
+    }
+
+    pub fn workspace(&self) -> &str {
+        self.layout.workspace()
+    }
+
+    pub fn keyboard(&self) -> Option<&str> {
+        self.layout.keyboard()
+    }
+
+    pub fn spawn_env(&self) -> HashMap<String, String> {
+        self.layout.spawn_env(&self.primary)
+    }
+
+    /// The env for a shell start. Each start gets a fresh nonce for `633;E` (M34).
+    pub fn spawn_env_for(&mut self, pane: &str) -> HashMap<String, String> {
+        let mut env = self.layout.spawn_env(pane);
+        if let Some(nonce) = crate::random_hex(16) {
+            if let Some(live) = self.lives.get_mut(pane) {
+                live.set_nonce(&nonce);
+            }
+            env.insert("PTYRA_NONCE".to_string(), nonce);
+        }
+        env
+    }
+
+    pub fn open_ids(&self) -> Vec<String> {
+        self.layout
+            .pane_infos()
+            .into_iter()
+            .filter(|pane| !pane.ended)
+            .map(|pane| pane.id)
+            .collect()
+    }
+
+    pub fn write_target(&self) -> String {
+        self.staged_pane
+            .clone()
+            .unwrap_or_else(|| self.primary.clone())
+    }
+
+    pub fn feed(&mut self, pane: &str, bytes: &[u8]) {
+        if let Some(text) = crate::client::osc52_text(bytes) {
+            if let Some(view) = self.views.iter_mut().find(|view| view.focused) {
+                view.clipboard = Some(text);
+            }
+        }
+        let changed = {
+            let Some(live) = self.lives.get_mut(pane) else {
+                return;
+            };
+            let before = live.listed(None, None).unwrap_or_default();
+            live.feed(bytes);
+            let after = live.listed(None, None).unwrap_or_default();
+            after
+                .into_iter()
+                .filter(|row| !before.contains(row))
+                .collect::<Vec<_>>()
+        };
+        for row in changed {
+            let failed = row.get("state").and_then(|state| state.as_str()) == Some("finished")
+                && row
+                    .get("exit_code")
+                    .and_then(|code| code.as_i64())
+                    .is_some_and(|code| code != 0);
+            if failed {
+                self.note_failure();
+            }
+            self.push("blocks", row);
+        }
+    }
+
+    pub fn note_screen(&mut self, pane: &str, text: &str) {
+        if let Some(live) = self.lives.get_mut(pane) {
+            live.note_screen(text);
+        }
+    }
+
+    /// Primary-screen text for this pane. Alternate-screen redraws are not kept.
+    pub fn note_primary(&mut self, pane: &str, text: &str, alt: bool) {
+        if alt || text.trim().is_empty() {
+            return;
+        }
+        let log = self.primary_log.entry(pane.to_string()).or_default();
+        // Only the screen just added is compared: searching the whole log on every
+        // pass was quadratic in a flood (M36).
+        if log
+            .trim_end_matches('\n')
+            .ends_with(text.trim_end_matches('\n'))
+        {
+            return;
+        }
+        log.push_str(text);
+        if !text.ends_with('\n') {
+            log.push('\n');
+        }
+        // Capped like a scrollback: past the cap, the older half goes.
+        if log.len() > PRIMARY_LOG_CAP {
+            let mut cut = log.len() - PRIMARY_LOG_CAP / 2;
+            while !log.is_char_boundary(cut) {
+                cut += 1;
+            }
+            log.drain(..cut);
+        }
+    }
+
+    /// One pane's screen flags. An alternate screen while running marks its block fullscreen.
+    pub fn note_flags(&mut self, pane: &str, alt: bool, mouse: bool) {
+        self.flags.insert(pane.to_string(), (alt, mouse));
+        if let Some(live) = self.lives.get_mut(pane) {
+            live.note_fullscreen(alt);
+        }
+    }
+
+    pub fn handle_key(&mut self, text: &str, alt: bool, mouse: bool) -> Vec<u8> {
+        let primary = self.primary.clone();
+        self.handle_key_on(&primary, text, alt, mouse)
+    }
+
+    pub fn handle_key_on(&mut self, pane: &str, text: &str, alt: bool, mouse: bool) -> Vec<u8> {
+        self.lives
+            .get_mut(pane)
+            .map(|live| live.handle_key(text, alt, mouse))
+            .unwrap_or_default()
+    }
+
+    pub fn pending_on(&self, pane: &str) -> String {
+        self.lives
+            .get(pane)
+            .map(|live| live.pending().to_string())
+            .unwrap_or_default()
+    }
+
+    pub fn quiet_for(&mut self, pane: &str, age: Duration) {
+        if let Some(live) = self.lives.get_mut(pane) {
+            live.quiet_for(age);
+        }
+    }
+
+    pub fn status(&self, alt: bool, mouse: bool) -> String {
+        self.lives
+            .get(&self.primary)
+            .map(|live| live.status(alt, mouse))
+            .unwrap_or_else(|| "raw".to_string())
+    }
+
+    pub fn blocks(&self, pane: &str) -> Vec<Value> {
+        self.lives
+            .get(pane)
+            .and_then(|live| live.listed(None, None).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn history(&self, limit: usize) -> Vec<String> {
+        self.lives
+            .get(&self.primary)
+            .map(|live| live.history(limit))
+            .unwrap_or_default()
+    }
+
+    pub fn take_staged(&mut self) -> Vec<u8> {
+        let pane = self
+            .staged_pane
+            .clone()
+            .unwrap_or_else(|| self.primary.clone());
+        self.lives
+            .get_mut(&pane)
+            .map(|live| live.take_staged())
+            .unwrap_or_default()
+    }
+
+    fn view_call(&mut self, id: &Value, method: &str, params: &Value) -> Option<String> {
+        match method {
+            "view.attach" => Some(self.attach_view(id, params)),
+            "view.image" => Some(self.image_view(id, params)),
+            "view.scroll" => Some(self.scroll_view(id, params)),
+            "view.select" => Some(self.select_view(id, params)),
+            "view.copy" => Some(self.copy_view(id, params)),
+            "view.search" => Some(self.search_view(id, params)),
+            "view.look" => Some(self.look_view(id, params)),
+            "view.appearance" => Some(self.appearance_view(id, params)),
+            "view.jump" => Some(self.jump_view(id, params)),
+            "view.inspect" => Some(self.inspect_view(id, params)),
+            _ => None,
+        }
+    }
+
+    fn attach_view(&mut self, id: &Value, params: &Value) -> String {
+        let cap = |name: &str| {
+            params
+                .get("caps")
+                .and_then(|caps| caps.as_array())
+                .is_some_and(|caps| caps.iter().any(|cap| cap.as_str() == Some(name)))
+        };
+        let (images, kitty) = (cap("images"), cap("kitty"));
+        let appearance = match appearance_param(params) {
+            Ok(appearance) => appearance,
+            Err(message) => return rpc_error(id, message),
+        };
+        let name = format!("v{}", self.next_view);
+        self.next_view += 1;
+        let focused = !self.views.iter().any(|view| view.focused);
+        self.views.push(View {
+            id: name.clone(),
+            scroll: 0,
+            selection: None,
+            clipboard: None,
+            focused,
+            notices: Vec::new(),
+            seen_names: Vec::new(),
+            badge_seen: false,
+            badge_failed: false,
+            images,
+            kitty,
+            appearance,
+        });
+        let caps: Vec<&str> = [("images", images), ("kitty", kitty)]
+            .into_iter()
+            .filter_map(|(name, on)| on.then_some(name))
+            .collect();
+        rpc_ok(
+            id,
+            json!({"id": name, "focused": focused, "caps_accepted": caps}),
+        )
+    }
+
+    /// `view.inspect { client, row, col }`: the text pane's cell there and its last
+    /// control sequences (M35). It writes nothing.
+    fn inspect_view(&self, id: &Value, params: &Value) -> String {
+        let at = |key: &str| {
+            params
+                .get(key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+        };
+        let (Some(_), Some(row), Some(col)) = (self.view(params), at("row"), at("col")) else {
+            return rpc_error(id, "Rejected");
+        };
+        let Some(screen) = self.screens.get(&self.primary) else {
+            return rpc_error(id, "UnknownPane");
+        };
+        let screen = screen.lock().expect("screen");
+        let cell = screen.cell(row, col);
+        let color = |color: crate::frame::Color| match color {
+            crate::frame::Color::Default => "default".to_string(),
+            crate::frame::Color::Indexed(index) => format!("palette {index}"),
+            crate::frame::Color::Rgb(red, green, blue) => {
+                format!("#{red:02x}{green:02x}{blue:02x}")
+            }
+        };
+        let attrs = &cell.attrs;
+        rpc_ok(
+            id,
+            json!({
+                "cell": {
+                    "row": row, "col": col, "text": cell.text, "width": cell.width,
+                    "bold": attrs.bold, "dim": attrs.dim, "italic": attrs.italic,
+                    "strike": attrs.strike, "blink": attrs.blink, "inverse": attrs.inverse,
+                    "hidden": attrs.hidden, "underline": cell.underline,
+                    "underline_color": color(cell.underline_color),
+                    "fg": color(cell.fg), "bg": color(cell.bg), "link": cell.link,
+                },
+                "sequences": screen.sequences(),
+            }),
+        )
+    }
+
+    /// The server's default colors for the size owner's appearance (M35).
+    fn default_colors(&self) -> Value {
+        if self.owner_appearance() == Some(false) {
+            json!({"fg": "#1c1c1c", "bg": "#f7f7f7"})
+        } else {
+            json!({"fg": "#d8d8d8", "bg": "#1c1c1c"})
+        }
+    }
+
+    /// `view.jump { client, to }` moves that client's scroll to the previous or next
+    /// prompt of the text pane. Scroll 0 is the live screen. It writes nothing (M34).
+    // ponytail: a prompt at output offset 0 reads as the live screen.
+    fn jump_view(&mut self, id: &Value, params: &Value) -> String {
+        let to = params.get("to").and_then(Value::as_str).unwrap_or("");
+        let offsets = self
+            .lives
+            .get(&self.primary)
+            .map(Live::prompt_offsets)
+            .unwrap_or_default();
+        let Some(view) = self.view_mut(params) else {
+            return rpc_error(id, "Rejected");
+        };
+        let now = view.scroll;
+        let target = match to {
+            "previous" => offsets
+                .iter()
+                .rev()
+                .find(|offset| now == 0 || **offset < now)
+                .copied()
+                .unwrap_or(now),
+            "next" if now == 0 => 0,
+            "next" => offsets
+                .iter()
+                .find(|offset| **offset > now)
+                .copied()
+                .unwrap_or(0),
+            _ => return rpc_error(id, "Rejected"),
+        };
+        view.scroll = target;
+        let client = view.id.clone();
+        rpc_ok(id, json!({"client": client, "scroll": target}))
+    }
+
+    /// `view.appearance { client, appearance }`: `light` or `dark`.
+    fn appearance_view(&mut self, id: &Value, params: &Value) -> String {
+        let appearance = match appearance_param(params) {
+            Ok(Some(appearance)) => appearance,
+            Ok(None) => return rpc_error(id, "Rejected"),
+            Err(message) => return rpc_error(id, message),
+        };
+        let Some(view) = self.view_mut(params) else {
+            return rpc_error(id, "Rejected");
+        };
+        view.appearance = Some(appearance);
+        rpc_ok(
+            id,
+            json!({"appearance": if appearance { "dark" } else { "light" }}),
+        )
+    }
+
+    /// One image's bytes, for a client that accepted `images`.
+    fn image_view(&self, id: &Value, params: &Value) -> String {
+        let accepted = self.view(params).is_some_and(|view| view.images);
+        let wanted = params.get("id").and_then(|id| id.as_u64());
+        let pane = params.get("pane").and_then(|pane| pane.as_str());
+        let found = self
+            .images
+            .iter()
+            .filter(|(id, _)| pane.is_none_or(|pane| pane == id.as_str()))
+            .flat_map(|(pane, images)| images.iter().map(move |image| (pane, image)))
+            .find(|(_, image)| Some(u64::from(image.id)) == wanted);
+        match found {
+            Some((pane, image)) if accepted => rpc_ok(
+                id,
+                json!({
+                    "pane": pane,
+                    "id": image.id,
+                    "format": image.format,
+                    "bytes": crate::base64(&image.bytes),
+                }),
+            ),
+            _ => rpc_error(id, "Rejected"),
+        }
+    }
+
+    /// The image list for `view.frame`: metadata only, the bytes come from `view.image`.
+    fn image_list(&self) -> Vec<Value> {
+        let mut list: Vec<(&String, &crate::kitty::Image)> = self
+            .images
+            .iter()
+            .flat_map(|(pane, images)| images.iter().map(move |image| (pane, image)))
+            .collect();
+        list.sort_by_key(|(pane, image)| ((*pane).clone(), image.seq));
+        list.into_iter()
+            .map(|(pane, image)| {
+                json!({
+                    "pane": pane,
+                    "id": image.id,
+                    "seq": image.seq,
+                    "row": image.row,
+                    "col": image.col,
+                    "format": image.format,
+                    "width": image.width,
+                    "height": image.height,
+                    "len": image.bytes.len(),
+                })
+            })
+            .collect()
+    }
+
+    fn scroll_view(&mut self, id: &Value, params: &Value) -> String {
+        let Some(view) = self.view_mut(params) else {
+            return rpc_error(id, "Rejected");
+        };
+        let offset = params
+            .get("offset")
+            .and_then(|offset| offset.as_u64())
+            .unwrap_or(0);
+        view.scroll = offset;
+        let client = view.id.clone();
+        rpc_ok(id, json!({"client": client, "scroll": offset}))
+    }
+
+    fn select_view(&mut self, id: &Value, params: &Value) -> String {
+        let text = params
+            .get("text")
+            .and_then(|text| text.as_str())
+            .unwrap_or("")
+            .to_string();
+        let Some(view) = self.view_mut(params) else {
+            return rpc_error(id, "Rejected");
+        };
+        view.selection = if text.is_empty() { None } else { Some(text) };
+        rpc_ok(id, json!({"selected": view.selection.is_some()}))
+    }
+
+    fn copy_view(&mut self, id: &Value, params: &Value) -> String {
+        let Some(view) = self.view_mut(params) else {
+            return rpc_error(id, "Rejected");
+        };
+        if let Some(text) = view.selection.clone().filter(|text| !text.is_empty()) {
+            view.clipboard = Some(text);
+        }
+        let text = view.clipboard.clone();
+        rpc_ok(id, json!({"clipboard": text}))
+    }
+
+    fn search_view(&self, id: &Value, params: &Value) -> String {
+        let client = params
+            .get("client")
+            .and_then(|client| client.as_str())
+            .unwrap_or("");
+        let query = params
+            .get("query")
+            .and_then(|query| query.as_str())
+            .unwrap_or("");
+        if query.is_empty() || !self.views.iter().any(|view| view.id == client) {
+            return rpc_ok(id, json!({"hits": []}));
+        }
+        let pane = self
+            .layout
+            .keyboard()
+            .unwrap_or(self.primary.as_str())
+            .to_string();
+        let mut hits = Vec::new();
+        let primary = self
+            .primary_log
+            .get(&pane)
+            .or_else(|| self.primary_log.get(&self.primary))
+            .map(String::as_str)
+            .unwrap_or("");
+        if primary.contains(query) {
+            hits.push(json!({"source": "scrollback", "text": query}));
+        }
+        if let Some(live) = self.lives.get(&pane) {
+            if let Ok(blocks) = live.listed(None, None) {
+                for block in blocks {
+                    if block.get("fullscreen").and_then(|flag| flag.as_bool()) == Some(true) {
+                        continue;
+                    }
+                    let Some(command) = block.get("command_typed").and_then(|cmd| cmd.as_str())
+                    else {
+                        continue;
+                    };
+                    if command.contains(query) {
+                        hits.push(json!({"source": "block", "text": command}));
+                    }
+                }
+            }
+        }
+        rpc_ok(id, json!({"hits": hits}))
+    }
+
+    fn answer_view(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        alt: bool,
+        mouse: bool,
+    ) -> (String, Vec<u8>) {
+        let ask_id = params.get("id").cloned().unwrap_or(Value::Null);
+        let choice = params.get("choice").cloned().unwrap_or(Value::Null);
+        let request = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "ask.answer",
+            "params": {"id": ask_id, "choice": choice}
+        })
+        .to_string();
+        self.call(&request, alt, mouse)
+    }
+
+    fn look_view(&mut self, id: &Value, params: &Value) -> String {
+        let names = self.occupant_names();
+        let Some(view) = self.view_mut(params) else {
+            return rpc_error(id, "Rejected");
+        };
+        for name in names {
+            if !view.seen_names.iter().any(|seen| seen == &name) {
+                view.seen_names.push(name);
+            }
+        }
+        view.notices
+            .retain(|notice| notice.get("kind").and_then(|kind| kind.as_str()) != Some("done"));
+        view.badge_seen = true;
+        view.badge_failed = false;
+        rpc_ok(id, json!({"seen": true, "failed": false}))
+    }
+
+    fn note_failure(&mut self) {
+        for view in &mut self.views {
+            view.badge_seen = false;
+            view.badge_failed = true;
+            view.notices.push(json!({"kind": "failed"}));
+        }
+        self.push("notifications", json!({"kind": "failed"}));
+    }
+
+    fn note_ask(&mut self, prompt: &str) {
+        for view in &mut self.views {
+            view.notices.push(json!({"kind": "ask", "prompt": prompt}));
+        }
+    }
+
+    fn note_done(&mut self, name: &str) {
+        for view in &mut self.views {
+            if view.seen_names.iter().any(|seen| seen == name) {
+                continue;
+            }
+            view.notices.push(json!({"kind": "done", "name": name}));
+        }
+    }
+
+    fn occupant_names(&mut self) -> Vec<String> {
+        let ids: Vec<String> = self.lives.keys().cloned().collect();
+        let mut names = Vec::new();
+        for id in ids {
+            let Some(live) = self.lives.get_mut(&id) else {
+                continue;
+            };
+            let Value::Array(items) = live.occupants_json() else {
+                continue;
+            };
+            for item in items {
+                if let Some(name) = item.get("name").and_then(|name| name.as_str()) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        names
+    }
+
+    fn view(&self, params: &Value) -> Option<&View> {
+        let client = params.get("client").and_then(|client| client.as_str())?;
+        self.views.iter().find(|view| view.id == client)
+    }
+
+    fn view_mut(&mut self, params: &Value) -> Option<&mut View> {
+        let client = params.get("client").and_then(|client| client.as_str())?;
+        self.views.iter_mut().find(|view| view.id == client)
+    }
+
+    fn tree(&mut self) -> Value {
+        let infos: Vec<_> = self
+            .layout
+            .pane_infos()
+            .into_iter()
+            .filter(|pane| !pane.ended)
+            .collect();
+        let mut rows = Vec::new();
+        for info in infos {
+            let occupants = self
+                .lives
+                .get_mut(&info.id)
+                .map(|live| live.occupants_json())
+                .unwrap_or_else(|| Value::Array(Vec::new()));
+            let progress = self
+                .vt
+                .get(&info.id)
+                .and_then(|state| state.progress.clone())
+                .map(|(state, value)| json!({"state": state, "value": value}));
+            rows.push(json!({
+                "id": info.id,
+                "workspace": info.workspace,
+                "occupants": occupants,
+                "progress": progress,
+            }));
+        }
+        Value::Array(rows)
+    }
+
+    fn open_asks(&self) -> Value {
+        let mut rows = Vec::new();
+        for (pane, live) in &self.lives {
+            let Value::Array(items) = live.asks_json() else {
+                continue;
+            };
+            for item in items {
+                if item.get("state").and_then(|state| state.as_str()) != Some("open") {
+                    continue;
+                }
+                rows.push(json!({
+                    "id": item.get("id").cloned().unwrap_or(Value::Null),
+                    "pane": pane,
+                    "occupant": item.get("occupant").cloned().unwrap_or(Value::Null),
+                    "prompt": item.get("prompt").cloned().unwrap_or(Value::Null),
+                    "choices": item.get("choices").cloned().unwrap_or(Value::Null),
+                    "state": "open",
+                }));
+            }
+        }
+        Value::Array(rows)
+    }
+
+    /// `model.complete` as a job that needs no bus state, so the caller can run it
+    /// off the main loop. `None` for every other method.
+    pub fn model_job(request: &str) -> Option<Box<dyn FnOnce() -> String + Send>> {
+        let value: Value = serde_json::from_str(request).ok()?;
+        if value.get("method").and_then(|method| method.as_str()) != Some("model.complete") {
+            return None;
+        }
+        let id = value.get("id").cloned().unwrap_or(Value::Null);
+        let prompt = value
+            .get("params")
+            .and_then(|params| params.get("prompt"))
+            .and_then(|prompt| prompt.as_str())
+            .unwrap_or("")
+            .to_string();
+        Some(Box::new(move || {
+            if prompt.is_empty() {
+                return rpc_error(&id, "Rejected");
+            }
+            match crate::model::complete(&prompt) {
+                Ok(reply) => rpc_ok(&id, json!({"reply": reply})),
+                Err(()) => rpc_error(&id, "Rejected"),
+            }
+        }))
+    }
+
+    pub fn call(&mut self, request: &str, alt: bool, mouse: bool) -> (String, Vec<u8>) {
+        let value: Value = match serde_json::from_str(request) {
+            Ok(value) => value,
+            Err(_) => {
+                return (
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": null,
+                        "error": {"code": -32700, "message": "Parse error"}
+                    })
+                    .to_string(),
+                    Vec::new(),
+                );
+            }
+        };
+        let id = value.get("id").cloned().unwrap_or(Value::Null);
+        let method = value
+            .get("method")
+            .and_then(|method| method.as_str())
+            .unwrap_or("");
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        if method == "view.answer" {
+            // It returns the declared keys too, so it cannot go through `view_call`.
+            return self.answer_view(&id, &params, alt, mouse);
+        }
+        if let Some(response) = self.view_call(&id, method, &params) {
+            return (response, Vec::new());
+        }
+        if method == "view.click" {
+            let (response, bytes) = self.click_view(&id, &params, alt, mouse);
+            return (response, bytes);
+        }
+        if method == "view.input" {
+            let keys = params
+                .get("keys")
+                .and_then(|keys| keys.as_str())
+                .unwrap_or("");
+            let pane = self
+                .layout
+                .keyboard()
+                .unwrap_or(self.primary.as_str())
+                .to_string();
+            let bytes = self.handle_key_on(&pane, keys, alt, mouse);
+            self.staged_pane = Some(pane);
+            return (rpc_ok(&id, json!({"wrote": bytes.len()})), bytes);
+        }
+        if method == "view.frame" {
+            let client = params
+                .get("client")
+                .and_then(|client| client.as_str())
+                .unwrap_or("");
+            let view = self.views.iter().find(|view| view.id == client);
+            let scroll = view.map(|view| view.scroll).unwrap_or(0);
+            let selection = view.and_then(|view| view.selection.clone());
+            let clipboard = view.and_then(|view| view.clipboard.clone());
+            let notices = view
+                .map(|view| Value::Array(view.notices.clone()))
+                .unwrap_or_else(|| Value::Array(Vec::new()));
+            let badge = view
+                .map(|view| json!({"seen": view.badge_seen, "failed": view.badge_failed}))
+                .unwrap_or_else(|| json!({"seen": false, "failed": false}));
+            let images = if view.is_some_and(|view| view.images) {
+                self.image_list()
+            } else {
+                Vec::new()
+            };
+            let primary = self.primary.clone();
+            let keyboard = self.layout.keyboard().unwrap_or(primary.as_str());
+            let keyboard_vt = self.vt.get(keyboard);
+            let pointer = keyboard_vt
+                .filter(|_| view.is_some_and(|view| view.focused))
+                .and_then(|state| state.pointer.clone());
+            let kitty_flags = view
+                .filter(|view| view.kitty)
+                .map(|_| keyboard_vt.map_or(0, |state| state.kitty_flags));
+            let links: Vec<Value> = self
+                .vt
+                .get(&primary)
+                .map(|state| {
+                    state
+                        .links
+                        .iter()
+                        .map(|(row, start, end, url)| {
+                            json!({"row": row, "start": start, "end": end, "url": url})
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let text = self
+                .lives
+                .get(&primary)
+                .map(|live| live.screen().to_string())
+                .unwrap_or_default();
+            let cursor = self.screens.get(&primary).map(|screen| {
+                let (row, col, visible) = screen.lock().expect("screen").cursor();
+                json!({"row": row, "col": col, "visible": visible})
+            });
+            let panes: Vec<Value> = self
+                .layout
+                .pane_infos()
+                .into_iter()
+                .filter(|pane| !pane.ended)
+                .map(|pane| json!({"id": pane.id, "workspace": pane.workspace, "cwd": pane.cwd}))
+                .collect();
+            let mut frame = json!({
+                "text": text,
+                "text_pane": primary,
+                "status": self.status(alt, mouse),
+                "history": self.history(8),
+                "panes": panes,
+                "tree": self.tree(),
+                "asks": self.open_asks(),
+                "scroll": scroll,
+                "selection": selection,
+                "clipboard": clipboard,
+                "notices": notices,
+                "badge": badge,
+                "images": images,
+                "links": links,
+                "pointer": pointer,
+                "kitty_flags": kitty_flags,
+                "cursor": cursor,
+                "colors": self.default_colors(),
+                "layout": self.layout.tree(),
+                "secret": self.secret.contains(
+                    self.layout.keyboard().unwrap_or(self.primary.as_str())
+                ),
+            });
+            // The frame's version: equal versions are equal frames. `view.frame` with
+            // `after` set to the current version is held until it changes (M36).
+            let version = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                frame.to_string().hash(&mut hasher);
+                format!("{:016x}", hasher.finish())
+            };
+            frame["version"] = json!(version);
+            return (rpc_ok(&id, frame), Vec::new());
+        }
+        if let Some(job) = Self::model_job(request) {
+            return (job(), Vec::new());
+        }
+        if let Some(response) = self.layout_call(&id, method, &params) {
+            return (response, Vec::new());
+        }
+        let pane = match self.route(method, &params) {
+            Ok(pane) => pane,
+            Err(message) => return (rpc_error(&id, message), Vec::new()),
+        };
+        let (use_alt, use_mouse) = self.screen_flags(&pane, alt, mouse);
+        self.staged_pane = Some(pane.clone());
+        let Some(live) = self.lives.get_mut(&pane) else {
+            return (rpc_error(&id, "UnknownPane"), Vec::new());
+        };
+        let (response, bytes) = live.call(request, use_alt, use_mouse);
+        let _ = live;
+        self.note_call(method, &response);
+        (response, bytes)
+    }
+
+    pub fn start_wait(
+        &mut self,
+        request: &str,
+        alt: bool,
+        mouse: bool,
+    ) -> Option<Result<Wait, String>> {
+        let value: Value = serde_json::from_str(request).ok()?;
+        let method = value
+            .get("method")
+            .and_then(|method| method.as_str())
+            .unwrap_or("");
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let waits = method == "pane.wait_for"
+            || method == "occupant.start"
+            || (method == "block.run"
+                && params.get("wait").and_then(|wait| wait.as_bool()) == Some(true));
+        if !waits {
+            return None;
+        }
+        let id = value.get("id").cloned().unwrap_or(Value::Null);
+        let pane = match self.resolve(&params) {
+            Ok(pane) => pane,
+            Err(message) => return Some(Err(rpc_error(&id, message))),
+        };
+        let (use_alt, use_mouse) = self.screen_flags(&pane, alt, mouse);
+        let outcome = {
+            let live = self.lives.get_mut(&pane)?;
+            live.start_wait(request, use_alt, use_mouse)?
+        };
+        let mut outcome = outcome;
+        if let Ok(Wait::Pending(ref mut wait)) = outcome {
+            wait.pane = pane.clone();
+        }
+        self.staged_pane = Some(pane.clone());
+        if method == "occupant.start" && outcome.is_ok() {
+            let name = params
+                .get("name")
+                .and_then(|name| name.as_str())
+                .unwrap_or("");
+            if let Some(row) = self
+                .lives
+                .get(&pane)
+                .and_then(|live| live.occupant_row(name))
+            {
+                self.push("occupants", row);
+            }
+        }
+        Some(outcome)
+    }
+
+    pub fn poll_wait(&self, wait: &PendingWait, alt: bool, mouse: bool) -> Option<String> {
+        let pane = if wait.pane.is_empty() {
+            self.primary.as_str()
+        } else {
+            wait.pane.as_str()
+        };
+        let (alt, mouse) = self.screen_flags(pane, alt, mouse);
+        self.lives.get(pane)?.poll_wait(wait, alt, mouse)
+    }
+
+    pub fn timeout_reply(&self, wait: &PendingWait) -> String {
+        let pane = if wait.pane.is_empty() {
+            self.primary.as_str()
+        } else {
+            wait.pane.as_str()
+        };
+        self.lives
+            .get(pane)
+            .map(|live| live.timeout_reply(wait))
+            .unwrap_or_else(|| wait.timed_out())
+    }
+
+    fn screen_flags(&self, pane: &str, alt: bool, mouse: bool) -> (bool, bool) {
+        if pane == self.primary {
+            (alt, mouse)
+        } else {
+            self.flags.get(pane).copied().unwrap_or((false, false))
+        }
+    }
+
+    fn resolve(&self, params: &Value) -> Result<String, &'static str> {
+        match params.get("pane").and_then(|pane| pane.as_str()) {
+            Some(id) => {
+                let known = self.layout.record(id).is_some_and(|record| !record.ended)
+                    && self.lives.contains_key(id);
+                if known {
+                    Ok(id.to_string())
+                } else {
+                    Err("UnknownPane")
+                }
+            }
+            None => Ok(self.primary.clone()),
+        }
+    }
+
+    fn route(&self, method: &str, params: &Value) -> Result<String, &'static str> {
+        match method {
+            "block.get" | "block.rerun" | "block.ack" => {
+                let id = params.get("id").and_then(|id| id.as_str()).unwrap_or("");
+                self.pane_with_block(id).ok_or("Rejected")
+            }
+            "ask.answer" => {
+                let id = params.get("id").and_then(|id| id.as_str()).unwrap_or("");
+                self.pane_with_ask(id).ok_or("Rejected")
+            }
+            "occupant.report_state" => {
+                let name = params
+                    .get("name")
+                    .and_then(|name| name.as_str())
+                    .unwrap_or("");
+                Ok(self
+                    .pane_with_occupant(name)
+                    .unwrap_or_else(|| self.primary.clone()))
+            }
+            "occupant.list" | "ask.list" => Ok(self.primary.clone()),
+            _ => self.resolve(params),
+        }
+    }
+
+    fn layout_call(&mut self, id: &Value, method: &str, params: &Value) -> Option<String> {
+        let result = match method {
+            "workspace.list" => Ok(json!(self
+                .layout
+                .workspace_infos()
+                .into_iter()
+                .map(|(id, name)| json!({"id": id, "name": name}))
+                .collect::<Vec<_>>())),
+            "workspace.create" => {
+                let name = params
+                    .get("name")
+                    .and_then(|name| name.as_str())
+                    .unwrap_or("");
+                if name.is_empty() {
+                    Err("Rejected")
+                } else {
+                    let created = self.layout.new_workspace(name);
+                    Ok(json!({"id": created, "name": name}))
+                }
+            }
+            "pane.list" => Ok(json!(self
+                .layout
+                .pane_infos()
+                .into_iter()
+                .filter(|pane| !pane.ended)
+                .map(|pane| {
+                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "cwd": pane.cwd, "aborted": pane.aborted})
+                })
+                .collect::<Vec<_>>())),
+            "pane.create" => {
+                let source = self
+                    .layout
+                    .keyboard()
+                    .unwrap_or(self.primary.as_str())
+                    .to_string();
+                let cwd = params
+                    .get("cwd")
+                    .and_then(|cwd| cwd.as_str())
+                    .map(PathBuf::from)
+                    .or_else(|| self.last_cwd(&source));
+                match ssh_param(params) {
+                    Err(()) => Err("Rejected"),
+                    Ok(ssh) => match self.layout.create_pane(cwd) {
+                    Some(created) => {
+                        if let Some(args) = ssh {
+                            self.layout.set_ssh(&created, args);
+                        }
+                        self.insert_live(created.clone());
+                        if params.get("focus").and_then(|focus| focus.as_bool()) == Some(true) {
+                            self.layout.focus_pane(&created);
+                        }
+                        let layout = self.broadcast_layout();
+                        Ok(json!({"id": created, "layout": layout}))
+                    }
+                    None => Err("Rejected"),
+                    },
+                }
+            }
+            "pane.close" => {
+                let pane = params
+                    .get("pane")
+                    .and_then(|pane| pane.as_str())
+                    .unwrap_or("");
+                let open = self.layout.record(pane).is_some_and(|record| !record.ended);
+                if !open {
+                    Err("UnknownPane")
+                } else {
+                    self.layout.close(pane);
+                    if let Some(live) = self.lives.get_mut(pane) {
+                        live.close_pane();
+                    }
+                    Ok(json!({"id": pane, "closed": true}))
+                }
+            }
+            "pane.split" => {
+                let direction = params
+                    .get("direction")
+                    .and_then(|direction| direction.as_str())
+                    .unwrap_or("");
+                let ssh = ssh_param(params);
+                if direction.is_empty() || ssh.is_err() {
+                    Err("Rejected")
+                } else {
+                    match self.resolve(params) {
+                        Err(message) => Err(message),
+                        Ok(pane) => {
+                            let cwd = params
+                                .get("cwd")
+                                .and_then(|cwd| cwd.as_str())
+                                .map(PathBuf::from)
+                                .or_else(|| self.last_cwd(&pane));
+                            let focus = params
+                                .get("focus")
+                                .and_then(|focus| focus.as_bool())
+                                .unwrap_or(false);
+                            match self.layout.split_at(&pane, direction, focus, cwd) {
+                                Some(created) => {
+                                    if let Ok(Some(args)) = ssh {
+                                        self.layout.set_ssh(&created, args);
+                                    }
+                                    self.insert_live(created.clone());
+                                    let layout = self.broadcast_layout();
+                                    Ok(json!({
+                                        "id": created,
+                                        "direction": direction,
+                                        "layout": layout,
+                                    }))
+                                }
+                                None => Err("UnknownPane"),
+                            }
+                        }
+                    }
+                }
+            }
+            "pane.move" => {
+                let pane = params
+                    .get("pane")
+                    .and_then(|pane| pane.as_str())
+                    .unwrap_or("");
+                let tab = params.get("tab").and_then(|tab| tab.as_str()).unwrap_or("");
+                let focus = params.get("focus").and_then(|focus| focus.as_bool()) == Some(true);
+                if pane.is_empty() || tab.is_empty() {
+                    Err("Rejected")
+                } else {
+                    match self.layout.move_pane(pane, tab) {
+                        Some(()) => {
+                            if focus {
+                                self.layout.focus_pane(pane);
+                            }
+                            Ok(json!({"layout": self.broadcast_layout()}))
+                        }
+                        None => Err("UnknownPane"),
+                    }
+                }
+            }
+            "pane.zoom" => {
+                let pane = params
+                    .get("pane")
+                    .and_then(|pane| pane.as_str())
+                    .unwrap_or("");
+                let focus = params.get("focus").and_then(|focus| focus.as_bool()) == Some(true);
+                if pane.is_empty() {
+                    Err("Rejected")
+                } else {
+                    match self.layout.zoom(pane) {
+                        Some(()) => {
+                            if focus {
+                                self.layout.focus_pane(pane);
+                            }
+                            Ok(json!({"layout": self.broadcast_layout()}))
+                        }
+                        None => Err("UnknownPane"),
+                    }
+                }
+            }
+            "tab.create" => {
+                let named = params
+                    .get("workspace")
+                    .and_then(|workspace| workspace.as_str())
+                    .unwrap_or("");
+                let workspace = if named.is_empty() {
+                    self.layout.workspace().to_string()
+                } else {
+                    named.to_string()
+                };
+                match self.layout.new_tab(&workspace) {
+                    Some(id) => Ok(json!({"id": id, "layout": self.broadcast_layout()})),
+                    None => Err("Rejected"),
+                }
+            }
+            "tab.rename" => {
+                let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or("");
+                let (tab, title) = (text("tab"), text("title"));
+                if tab.is_empty() || title.is_empty() || !self.layout.rename_tab(tab, title) {
+                    Err("Rejected")
+                } else {
+                    Ok(json!({"id": tab, "layout": self.broadcast_layout()}))
+                }
+            }
+            "block.list" => self.list_blocks(params),
+            "occupant.list" => Ok(self.merged_occupants()),
+            "ask.list" => Ok(self.merged_asks()),
+            "events.subscribe" => self.subscribe(params),
+            _ => return None,
+        };
+        Some(match result {
+            Ok(result) => rpc_ok(id, result),
+            Err(message) => rpc_error(id, message),
+        })
+    }
+
+    fn list_blocks(&self, params: &Value) -> Result<Value, &'static str> {
+        let since = params.get("since").and_then(|since| since.as_u64());
+        let filter = params.get("filter").and_then(|filter| filter.as_str());
+        let pane = params.get("pane").and_then(|pane| pane.as_str());
+        let workspace = params
+            .get("workspace")
+            .and_then(|workspace| workspace.as_str());
+        if let Some(filter) = filter {
+            if !matches!(
+                filter,
+                "prompt" | "input" | "running" | "finished" | "aborted" | "failed"
+            ) {
+                return Err("Rejected");
+            }
+        }
+        let mut rows = Vec::new();
+        for info in self.layout.pane_infos() {
+            if let Some(pane) = pane {
+                if info.id != pane {
+                    continue;
+                }
+            }
+            if let Some(workspace) = workspace {
+                if info.workspace != workspace {
+                    continue;
+                }
+            }
+            let Some(live) = self.lives.get(&info.id) else {
+                continue;
+            };
+            rows.extend(live.listed(since, filter)?);
+        }
+        Ok(Value::Array(rows))
+    }
+
+    fn merged_occupants(&mut self) -> Value {
+        let ids: Vec<String> = self.lives.keys().cloned().collect();
+        let mut rows = Vec::new();
+        for id in ids {
+            if let Some(Value::Array(items)) =
+                self.lives.get_mut(&id).map(|live| live.occupants_json())
+            {
+                rows.extend(items);
+            }
+        }
+        Value::Array(rows)
+    }
+
+    fn merged_asks(&self) -> Value {
+        let mut rows = Vec::new();
+        for live in self.lives.values() {
+            if let Value::Array(items) = live.asks_json() {
+                rows.extend(items);
+            }
+        }
+        Value::Array(rows)
+    }
+
+    fn subscribe(&mut self, params: &Value) -> Result<Value, &'static str> {
+        let filter = params
+            .get("filter")
+            .and_then(|filter| filter.as_str())
+            .unwrap_or("");
+        if !matches!(
+            filter,
+            "blocks" | "occupants" | "asks" | "notifications" | "layout"
+        ) {
+            return Err("Rejected");
+        }
+        let cursor = self.events.last().map(|event| event.id).unwrap_or(0);
+        if let Some(since) = params.get("since").and_then(|since| since.as_u64()) {
+            let events: Vec<Value> = self
+                .events
+                .iter()
+                .filter(|event| event.id > since && event.kind == filter)
+                .map(|event| json!({"id": event.id, "kind": event.kind, "body": event.body}))
+                .collect();
+            return Ok(json!({"filter": filter, "cursor": cursor, "events": events}));
+        }
+        Ok(json!({
+            "filter": filter,
+            "cursor": cursor,
+            "snapshot": self.snapshot(filter),
+        }))
+    }
+
+    fn snapshot(&mut self, filter: &str) -> Value {
+        match filter {
+            "blocks" => self
+                .list_blocks(&Value::Null)
+                .unwrap_or(Value::Array(Vec::new())),
+            "occupants" => self.merged_occupants(),
+            "asks" => self.merged_asks(),
+            "layout" => self.layout.tree(),
+            "notifications" => Value::Array(
+                self.events
+                    .iter()
+                    .filter(|event| event.kind == "notifications")
+                    .map(|event| event.body.clone())
+                    .collect(),
+            ),
+            _ => Value::Array(Vec::new()),
+        }
+    }
+
+    fn note_call(&mut self, method: &str, response: &str) {
+        let Ok(value) = serde_json::from_str::<Value>(response) else {
+            return;
+        };
+        let Some(result) = value.get("result").cloned() else {
+            return;
+        };
+        match method {
+            "block.run" | "block.record" | "block.rerun" => self.push("blocks", result),
+            "ask.open" => {
+                let text = result
+                    .get("prompt")
+                    .and_then(|prompt| prompt.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                self.note_ask(&text);
+                self.push("asks", result);
+                self.push("notifications", json!({"text": text}));
+            }
+            "ask.answer" => self.push("asks", result),
+            "occupant.report_state" => {
+                let done = result.get("state").and_then(|state| state.as_str()) == Some("done");
+                let name = result.get("name").cloned().unwrap_or(Value::Null);
+                self.push("occupants", result);
+                if done {
+                    if let Some(name) = name.as_str() {
+                        self.note_done(name);
+                    }
+                    self.push(
+                        "notifications",
+                        json!({"text": "occupant done", "name": name}),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn broadcast_layout(&mut self) -> Value {
+        let state = self.layout.tree();
+        self.push("layout", state.clone());
+        state
+    }
+
+    fn push(&mut self, kind: &str, body: Value) {
+        self.next_event += 1;
+        self.events.push(Event {
+            id: self.next_event,
+            kind: kind.to_string(),
+            body,
+        });
+    }
+
+    fn pane_with_block(&self, id: &str) -> Option<String> {
+        self.lives.iter().find_map(|(pane, live)| {
+            let rows = live.listed(None, None).ok()?;
+            rows.iter()
+                .any(|row| row.get("id").and_then(|value| value.as_str()) == Some(id))
+                .then(|| pane.clone())
+        })
+    }
+
+    fn pane_with_ask(&self, id: &str) -> Option<String> {
+        self.lives.iter().find_map(|(pane, live)| {
+            let Value::Array(rows) = live.asks_json() else {
+                return None;
+            };
+            rows.iter()
+                .any(|row| row.get("id").and_then(|value| value.as_str()) == Some(id))
+                .then(|| pane.clone())
+        })
+    }
+
+    fn pane_with_occupant(&self, name: &str) -> Option<String> {
+        self.lives
+            .iter()
+            .find_map(|(pane, live)| live.occupant_row(name).map(|_| pane.clone()))
+    }
+}
+
+/// `ssh` on `pane.create` or `pane.split`: absent, or a non-empty list of non-empty
+/// strings, the ssh options then the destination.
+fn ssh_param(params: &Value) -> Result<Option<Vec<String>>, ()> {
+    let Some(value) = params.get("ssh").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let items = value
+        .as_array()
+        .filter(|items| !items.is_empty())
+        .ok_or(())?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .filter(|arg| !arg.is_empty())
+                .map(str::to_string)
+                .ok_or(())
+        })
+        .collect::<Result<Vec<_>, ()>>()
+        .map(Some)
+}
+
+/// `appearance`: absent is `None`, `dark` and `light` are known, anything else is an error.
+fn appearance_param(params: &Value) -> Result<Option<bool>, &'static str> {
+    match params.get("appearance").and_then(|value| value.as_str()) {
+        None => Ok(None),
+        Some("dark") => Ok(Some(true)),
+        Some("light") => Ok(Some(false)),
+        Some(_) => Err("Rejected"),
+    }
+}

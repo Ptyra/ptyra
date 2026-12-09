@@ -1,0 +1,593 @@
+//! Server library. The emulator is `libghostty-vt` (M33). See PRD section 15 for why.
+
+mod agents;
+pub mod blocks;
+mod bus;
+mod chrome;
+mod client;
+pub mod frame;
+mod gate;
+mod ghostty;
+mod grid;
+pub mod index;
+pub mod integrate;
+pub mod kitty;
+mod layout;
+mod live;
+mod log;
+mod model;
+mod pty;
+mod session;
+#[cfg(target_os = "macos")]
+pub mod shape;
+
+pub use bus::Bus;
+pub use chrome::{AskRow, Notice, TreePane, Workspace};
+pub use client::{Desk, HistoryRow, SearchHit};
+pub use gate::{Gate, Kind};
+pub use grid::{bind_user_socket, dump_rpc, glyph_width, Fault, Flushed, Grid, WidthMode};
+pub use index::Index;
+pub use layout::Layout;
+pub use live::{Live, PendingWait, Wait};
+pub use log::{KeyResult, Log, Stream};
+pub use pty::{interactive, PtyPane, Wake};
+pub use session::{Busy, Session};
+
+/// Block text for search. A fullscreen block is skipped.
+const DERIVED_CAP: usize = 4096;
+
+pub fn derived_text(bytes: &[u8], cols: u16, fullscreen: bool) -> Option<String> {
+    if fullscreen {
+        return None;
+    }
+    let bytes = if bytes.len() > DERIVED_CAP {
+        &bytes[..DERIVED_CAP]
+    } else {
+        bytes
+    };
+    let mut screen = Screen::new(24, cols);
+    screen.feed(bytes);
+    Some(screen.logical_text())
+}
+
+/// `bytes` random bytes from the OS as lowercase hex, or `None` if it cannot read them.
+pub fn random_hex(bytes: usize) -> Option<String> {
+    use std::io::Read;
+    let mut buf = vec![0u8; bytes];
+    std::fs::File::open("/dev/urandom")
+        .ok()?
+        .read_exact(&mut buf)
+        .ok()?;
+    Some(buf.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Standard base64 with padding. Its alphabet is safe inside single quotes in any shell.
+pub fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Standard base64. Padding is optional, as Kitty chunks may split it.
+pub fn base64_decode(text: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut acc = 0u32;
+    let mut bits = 0;
+    for &byte in text {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// One emulator grid plus the bytes that produced it.
+pub struct Screen {
+    term: ghostty::Terminal,
+    /// Primary-screen scrolls so far, so an image anchor follows its row.
+    scrolls: u64,
+    rows: u16,
+    cols: u16,
+    raw: Vec<u8>,
+    graphics: kitty::Graphics,
+    /// The size owner's appearance: `Some(true)` dark. `None` is unknown.
+    appearance: Option<bool>,
+    /// When the emulator first saw the current mode 2026 update.
+    sync_since: Option<std::time::Instant>,
+    /// The last control sequences, for the inspector (M35).
+    sequences: Sequences,
+}
+
+/// The pane's last 32 control sequences, escaped, for `view.inspect` (M35). A
+/// sequence split across reads is joined. An OSC, DCS, APC, PM, or SOS body over 64
+/// bytes is cut and its length noted.
+#[derive(Default)]
+struct Sequences {
+    ring: std::collections::VecDeque<String>,
+    state: SeqState,
+    /// The sequence so far, raw, capped at its introducer plus 64 body bytes.
+    current: Vec<u8>,
+    body: usize,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum SeqState {
+    #[default]
+    Ground,
+    Escape,
+    Csi,
+    /// A string sequence. `true` once an ESC was seen inside it.
+    Text(bool),
+}
+
+const SEQ_RING: usize = 32;
+const SEQ_BODY: usize = 64;
+
+impl Sequences {
+    fn feed(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.step(byte);
+        }
+    }
+
+    fn step(&mut self, byte: u8) {
+        match self.state {
+            SeqState::Ground => {
+                if byte == 0x1b {
+                    self.begin();
+                }
+            }
+            SeqState::Escape => {
+                self.current.push(byte);
+                match byte {
+                    b'[' => self.state = SeqState::Csi,
+                    b']' | b'P' | b'_' | b'^' | b'X' => self.state = SeqState::Text(false),
+                    0x1b => self.begin(),
+                    0x20..=0x2f => {}
+                    _ => self.finish(),
+                }
+            }
+            SeqState::Csi => {
+                if byte == 0x1b {
+                    self.finish();
+                    self.begin();
+                    return;
+                }
+                self.current.push(byte);
+                if (0x40..=0x7e).contains(&byte) {
+                    self.finish();
+                }
+            }
+            SeqState::Text(escaped) => {
+                if escaped {
+                    if byte == b'\\' {
+                        self.current.extend_from_slice(b"\x1b\\");
+                        self.finish();
+                    } else {
+                        self.finish();
+                        self.begin();
+                        self.step(byte);
+                    }
+                } else if byte == 0x1b {
+                    self.state = SeqState::Text(true);
+                } else if byte == 0x07 {
+                    self.current.push(byte);
+                    self.finish();
+                } else {
+                    self.body += 1;
+                    if self.body <= SEQ_BODY {
+                        self.current.push(byte);
+                    }
+                }
+            }
+        }
+    }
+
+    fn begin(&mut self) {
+        self.current.clear();
+        self.current.push(0x1b);
+        self.body = 0;
+        self.state = SeqState::Escape;
+    }
+
+    fn finish(&mut self) {
+        let mut text = Vec::new();
+        for &byte in &self.current {
+            match byte {
+                0x1b => text.extend_from_slice(b"\\e"),
+                0x07 => text.extend_from_slice(b"\\a"),
+                0x00..=0x1f | 0x7f => text.extend_from_slice(format!("\\x{byte:02x}").as_bytes()),
+                _ => text.push(byte),
+            }
+        }
+        let mut text = String::from_utf8_lossy(&text).into_owned();
+        if self.body > SEQ_BODY {
+            text.push_str(&format!(" ({} bytes)", self.body));
+        }
+        if self.ring.len() == SEQ_RING {
+            self.ring.pop_front();
+        }
+        self.ring.push_back(text);
+        self.current.clear();
+        self.state = SeqState::Ground;
+    }
+}
+
+/// How long a mode 2026 update may hold grid frames (M33).
+pub const SYNC_CAP: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Pane state the emulator keeps beside the cells (M33).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VtState {
+    /// OSC 9;4: the state name and the percent, or -1 when the program gave none.
+    pub progress: Option<(String, i32)>,
+    /// OSC 22, by its CSS name. `None` is the default shape.
+    pub pointer: Option<String>,
+    pub kitty_flags: u8,
+    /// Mode 2026 is set.
+    pub sync: bool,
+    /// OSC 8 spans: row, start and end as char offsets into `row(row)`, and the URL.
+    pub links: Vec<(u16, usize, usize, String)>,
+    /// The cursor's row and column (M34 click-to-move).
+    pub cursor: (u16, u16),
+    /// Mode 1 (DECCKM): arrow keys are `ESC O` rather than `ESC [`.
+    pub app_cursor: bool,
+}
+
+/// `GhosttyMouseShape` order.
+const POINTER_SHAPES: [&str; 34] = [
+    "default",
+    "context-menu",
+    "help",
+    "pointer",
+    "progress",
+    "wait",
+    "cell",
+    "crosshair",
+    "text",
+    "vertical-text",
+    "alias",
+    "copy",
+    "move",
+    "no-drop",
+    "not-allowed",
+    "grab",
+    "grabbing",
+    "all-scroll",
+    "col-resize",
+    "row-resize",
+    "n-resize",
+    "e-resize",
+    "s-resize",
+    "w-resize",
+    "ne-resize",
+    "nw-resize",
+    "se-resize",
+    "sw-resize",
+    "ew-resize",
+    "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
+    "zoom-in",
+    "zoom-out",
+];
+
+/// What one column holds. Width 0 is the spacer after a width-2 glyph.
+pub struct Cell {
+    pub text: String,
+    pub width: u8,
+    pub attrs: frame::Attrs,
+    pub underline: String,
+    /// Palette colors are resolved to RGB. `Default` is the server's default color.
+    pub fg: frame::Color,
+    pub bg: frame::Color,
+    pub underline_color: frame::Color,
+    pub link: Option<String>,
+}
+
+impl Screen {
+    /// # Panics
+    ///
+    /// Panics if `rows` or `cols` is 0. A pane always has a real size.
+    pub fn new(rows: u16, cols: u16) -> Self {
+        assert!(rows > 0 && cols > 0, "a pane always has a real size");
+        Self {
+            term: ghostty::Terminal::new(rows, cols),
+            scrolls: 0,
+            rows,
+            cols,
+            raw: Vec::new(),
+            graphics: kitty::Graphics::default(),
+            appearance: None,
+            sync_since: None,
+            sequences: Sequences::default(),
+        }
+    }
+
+    pub fn snapshot(&self, pane: &str, seq: u64) -> frame::Snapshot {
+        let buffer = if self.alternate_screen() {
+            frame::Buffer::Alt
+        } else {
+            frame::Buffer::Primary
+        };
+        let palette = self.term.palette();
+        let mut rows = Vec::with_capacity(usize::from(self.rows));
+        for y in 0..self.rows {
+            let mut row = Vec::with_capacity(usize::from(self.cols));
+            for x in 0..self.cols {
+                let cell = self.cell_in(palette.as_ref(), y, x);
+                let mut wire = frame::WireCell::new(&cell.text, cell.width);
+                wire.attrs = cell.attrs;
+                wire.underline.style = cell.underline;
+                wire.underline.color = cell.underline_color;
+                wire.link = cell.link;
+                wire.fg = cell.fg;
+                wire.bg = cell.bg;
+                row.push(wire);
+            }
+            rows.push(row);
+        }
+        frame::Snapshot {
+            pane: pane.to_string(),
+            seq,
+            buffer,
+            rows,
+            palette: Vec::new(),
+        }
+    }
+
+    /// A new size for the emulator. Zero rows or columns is ignored.
+    pub fn resize(&mut self, rows: u16, cols: u16) {
+        if rows > 0 && cols > 0 && self.term.resize(rows, cols) {
+            self.rows = rows;
+            self.cols = cols;
+            self.sync_since = None;
+        }
+    }
+
+    /// Kitty graphics commands go to the side table. Everything else goes to the emulator.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.raw.extend_from_slice(bytes);
+        self.sequences.feed(bytes);
+        for part in self.graphics.scan(bytes) {
+            match part {
+                kitty::Part::Text(text) => {
+                    // ponytail: scrolls are counted by a tracked bottom-row cell, so a chunk that
+                    // scrolls a full screen or more counts as `rows`, which already puts every
+                    // older anchor off the grid. A chunk that starts on the alternate screen
+                    // counts none, as vt100's callback did.
+                    if self.term.alternate() {
+                        self.term.feed(&text);
+                    } else {
+                        let moved = self.term.feed_tracking(self.rows - 1, &text);
+                        self.scrolls += u64::from(moved.unwrap_or(self.rows));
+                    }
+                    self.graphics.note_text(&text, self.scrolls, self.rows);
+                }
+                kitty::Part::Command(command) => {
+                    let (row, col) = self.term.cursor();
+                    self.graphics.apply(&command, row, col, self.scrolls);
+                }
+            }
+        }
+        // ponytail: sampled once per feed, so a set and reset inside one chunk never holds.
+        self.sync_since = if self.sync() {
+            self.sync_since.or_else(|| Some(std::time::Instant::now()))
+        } else {
+            None
+        };
+    }
+
+    pub fn images(&self) -> Vec<kitty::Image> {
+        self.graphics.images(self.scrolls, self.rows)
+    }
+
+    /// Progress, pointer shape, kitty keyboard flags, mode 2026, and link spans (M33).
+    pub fn vt_state(&self) -> VtState {
+        let (state, value) = self.term.progress();
+        let progress = match state {
+            1 => Some("set"),
+            2 => Some("error"),
+            3 => Some("indeterminate"),
+            4 => Some("pause"),
+            _ => None,
+        }
+        .map(|name| (name.to_string(), value));
+        let pointer = self
+            .term
+            .mouse_shape()
+            .filter(|shape| *shape > 0)
+            .and_then(|shape| POINTER_SHAPES.get(usize::try_from(shape).ok()?))
+            .map(|name| (*name).to_string());
+        VtState {
+            progress,
+            pointer,
+            kitty_flags: self.term.kitty_flags(),
+            sync: self.sync(),
+            links: self.links(),
+            cursor: self.term.cursor(),
+            app_cursor: self.term.mode(1) == Some(true),
+        }
+    }
+
+    pub fn sync(&self) -> bool {
+        self.term.mode(2026) == Some(true)
+    }
+
+    /// A mode 2026 update is open and younger than `SYNC_CAP`.
+    pub fn held(&self) -> bool {
+        self.sync_since
+            .is_some_and(|since| since.elapsed() < SYNC_CAP)
+    }
+
+    /// Spans of cells that share one OSC 8 URL, in `row` text offsets.
+    fn links(&self) -> Vec<(u16, usize, usize, String)> {
+        let mut spans = Vec::new();
+        for row in 0..self.rows {
+            let mut at = 0usize;
+            let mut open: Option<(usize, String)> = None;
+            for col in 0..self.cols {
+                let Some(cell) = self.term.cell(row, col) else {
+                    break;
+                };
+                if cell.width == 0 {
+                    continue;
+                }
+                if open.as_ref().map(|(_, url)| url) != cell.link.as_ref() {
+                    if let Some((start, url)) = open.take() {
+                        spans.push((row, start, at, url));
+                    }
+                    open = cell.link.map(|url| (at, url));
+                }
+                at += cell.text.chars().count().max(1);
+            }
+            if let Some((start, url)) = open {
+                spans.push((row, start, at, url));
+            }
+        }
+        spans
+    }
+
+    /// Sets the size owner's appearance. Returns the mode 2031 report the program
+    /// asked for, if it changed and the program set 2031. The caller writes it.
+    pub fn set_appearance(&mut self, dark: Option<bool>) -> Vec<u8> {
+        if dark == self.appearance {
+            return Vec::new();
+        }
+        self.appearance = dark;
+        self.term.set_appearance(dark);
+        match dark {
+            Some(dark) if self.term.mode(2031) == Some(true) => {
+                format!("\x1b[?997;{}n", if dark { 1 } else { 2 }).into_bytes()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The last control sequences the program sent, oldest first, escaped (M35).
+    pub fn sequences(&self) -> Vec<String> {
+        self.sequences.ring.iter().cloned().collect()
+    }
+
+    /// The cursor's row and column, and whether it is shown (DECTCEM).
+    pub fn cursor(&self) -> (u16, u16, bool) {
+        let (row, col) = self.term.cursor();
+        (row, col, self.term.mode(25) != Some(false))
+    }
+
+    /// The emulator's answers to the program's queries since the last take (M33).
+    pub fn take_replies(&mut self) -> Vec<u8> {
+        self.term.take_replies()
+    }
+
+    pub fn raw(&self) -> &[u8] {
+        &self.raw
+    }
+
+    pub fn row(&self, row: u16) -> String {
+        let mut text = String::new();
+        for col in 0..self.cols {
+            match self.term.cell(row, col) {
+                Some(cell) if cell.width == 0 => {}
+                Some(cell) if cell.text.is_empty() => text.push(' '),
+                Some(cell) => text.push_str(&cell.text),
+                None => break,
+            }
+        }
+        text.trim_end().to_string()
+    }
+
+    pub fn alternate_screen(&self) -> bool {
+        self.term.alternate()
+    }
+
+    pub fn mouse_tracking(&self) -> bool {
+        self.term.mouse_tracking()
+    }
+
+    /// Logical lines: carriage-return rewrites are already collapsed, and a
+    /// soft-wrapped row is joined to the next instead of becoming its own line.
+    pub fn logical_text(&self) -> String {
+        self.term.logical_text()
+    }
+
+    pub fn cell(&self, row: u16, col: u16) -> Cell {
+        self.cell_in(self.term.palette().as_ref(), row, col)
+    }
+
+    fn cell_in(&self, palette: Option<&[[u8; 3]; 256]>, row: u16, col: u16) -> Cell {
+        let resolve = |color: ghostty::Color| match color {
+            ghostty::Color::Default => frame::Color::Default,
+            ghostty::Color::Rgb([red, green, blue]) => frame::Color::Rgb(red, green, blue),
+            ghostty::Color::Palette(index) => {
+                palette.map_or(frame::Color::Indexed(index), |palette| {
+                    let [red, green, blue] = palette[usize::from(index)];
+                    frame::Color::Rgb(red, green, blue)
+                })
+            }
+        };
+        let Some(cell) = self.term.cell(row, col) else {
+            return Cell {
+                text: String::new(),
+                width: 1,
+                attrs: frame::Attrs::default(),
+                underline: "none".to_string(),
+                fg: frame::Color::Default,
+                bg: frame::Color::Default,
+                underline_color: frame::Color::Default,
+                link: None,
+            };
+        };
+        let flag = |bit: u8| cell.flags & (1 << bit) != 0;
+        Cell {
+            text: cell.text,
+            width: cell.width,
+            attrs: frame::Attrs {
+                bold: flag(0),
+                italic: flag(1),
+                dim: flag(2),
+                blink: flag(3),
+                inverse: flag(4),
+                hidden: flag(5),
+                strike: flag(6),
+            },
+            underline: match cell.underline {
+                0 => "none",
+                2 => "double",
+                3 => "curly",
+                4 => "dotted",
+                5 => "dashed",
+                _ => "single",
+            }
+            .to_string(),
+            fg: resolve(cell.fg),
+            bg: resolve(cell.bg),
+            underline_color: resolve(cell.underline_color),
+            link: cell.link,
+        }
+    }
+}

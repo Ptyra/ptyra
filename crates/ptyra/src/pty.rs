@@ -1,0 +1,329 @@
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use portable_pty::{native_pty_system, CommandBuilder, ExitStatus, PtySize};
+
+use crate::frame::{self, ServerFrame};
+use crate::Screen;
+
+/// Marks this thread as doing what the user is waiting on, so the scheduler does not
+/// put it behind background work (M36). A foreground app's main thread already is.
+pub fn interactive() {
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
+}
+
+/// Wakes a loop that sleeps until something happens (M36). A wake while the loop is
+/// busy is kept, so the next sleep returns at once and nothing is missed.
+#[derive(Default)]
+pub struct Wake {
+    pending: Mutex<bool>,
+    signal: Condvar,
+}
+
+impl Wake {
+    pub fn wake(&self) {
+        *self.pending.lock().expect("wake") = true;
+        self.signal.notify_one();
+    }
+
+    /// Sleeps until a wake, or until `timeout` if one is given.
+    pub fn wait(&self, timeout: Option<Duration>) {
+        let mut pending = self.pending.lock().expect("wake");
+        while !*pending {
+            match timeout {
+                Some(timeout) => {
+                    let (guard, result) = self.signal.wait_timeout(pending, timeout).expect("wake");
+                    pending = guard;
+                    if result.timed_out() {
+                        break;
+                    }
+                }
+                None => pending = self.signal.wait(pending).expect("wake"),
+            }
+        }
+        *pending = false;
+    }
+}
+
+/// A pane whose reader keeps the child moving when the client is not reading.
+pub struct PtyPane {
+    screen: Arc<Mutex<Screen>>,
+    output: Arc<Mutex<Vec<u8>>>,
+    rows: u16,
+    exit_rx: Receiver<Result<ExitStatus, std::io::Error>>,
+    reader: Option<JoinHandle<()>>,
+    writer: Box<dyn Write + Send>,
+    _master: Box<dyn portable_pty::MasterPty + Send>,
+    /// Reads fed to the emulator, for the seq of a snapshot taken later.
+    reads: Arc<AtomicU64>,
+    wake_rx: Receiver<()>,
+    pid: u32,
+}
+
+impl PtyPane {
+    pub fn spawn(rows: u16, cols: u16, shell_command: &str) -> Self {
+        let mut cmd = CommandBuilder::new("sh");
+        cmd.arg("-c");
+        cmd.arg(shell_command);
+        Self::start(rows, cols, cmd).expect("spawn")
+    }
+
+    /// The user's shell, as the process on the pty. `TERM` is `xterm-256color`.
+    pub fn spawn_shell(rows: u16, cols: u16, shell: &str) -> Self {
+        let mut cmd = CommandBuilder::new(shell);
+        cmd.arg("-i");
+        cmd.env("TERM", "xterm-256color");
+        Self::start(rows, cols, cmd).expect("spawn")
+    }
+
+    #[allow(clippy::result_unit_err)] // the only failure is "did not spawn"; the caller marks the pane aborted
+    pub fn start(rows: u16, cols: u16, cmd: CommandBuilder) -> Result<Self, ()> {
+        Self::start_woken(rows, cols, cmd, None)
+    }
+
+    /// As `start`, and each read and the child's exit wake `wake`.
+    #[allow(clippy::result_unit_err)]
+    pub fn start_woken(
+        rows: u16,
+        cols: u16,
+        cmd: CommandBuilder,
+        wake: Option<Arc<Wake>>,
+    ) -> Result<Self, ()> {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .expect("openpty");
+        let mut child = match pair.slave.spawn_command(cmd) {
+            Ok(child) => child,
+            Err(_) => return Err(()),
+        };
+        let pid = child.process_id().unwrap_or(0);
+        drop(pair.slave);
+
+        let mut reader = pair.master.try_clone_reader().expect("reader");
+        let writer = pair.master.take_writer().expect("writer");
+        let screen = Arc::new(Mutex::new(Screen::new(rows, cols)));
+        let screen_for_reader = Arc::clone(&screen);
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let output_for_reader = Arc::clone(&output);
+        let reads = Arc::new(AtomicU64::new(0));
+        let reads_for_reader = Arc::clone(&reads);
+        let (wake_tx, wake_rx): (SyncSender<()>, Receiver<()>) = mpsc::sync_channel(1);
+
+        let wake_for_exit = wake.clone();
+        let reader_handle = thread::spawn(move || {
+            interactive();
+            let mut buf = [0u8; 4096];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        // The screen first: output the loop has taken is always on the
+                        // screen it reads next, so a pass never reads a screen older
+                        // than the output it saw (M36). No snapshot here: one is built
+                        // when a client takes a frame.
+                        screen_for_reader.lock().expect("screen").feed(&buf[..n]);
+                        output_for_reader
+                            .lock()
+                            .expect("output")
+                            .extend_from_slice(&buf[..n]);
+                        reads_for_reader.fetch_add(1, Ordering::Relaxed);
+                        // A full wake slot must not stop this read.
+                        let _ = wake_tx.try_send(());
+                        if let Some(wake) = &wake {
+                            wake.wake();
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let (exit_tx, exit_rx) = mpsc::channel();
+        thread::spawn(move || {
+            let status = child.wait();
+            let _ = exit_tx.send(status);
+            if let Some(wake) = wake_for_exit {
+                wake.wake();
+            }
+        });
+
+        Ok(Self {
+            screen,
+            output,
+            rows,
+            exit_rx,
+            reader: Some(reader_handle),
+            writer,
+            _master: pair.master,
+            reads,
+            wake_rx,
+            pid,
+        })
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// The newest snapshot, if the reader has published one since the last take.
+    /// A client that fell behind still gets one frame, and it is the current screen.
+    pub fn next_frame(&self) -> Option<Vec<u8>> {
+        self.wake_rx.try_recv().ok()?;
+        let seq = self.reads.load(Ordering::Relaxed);
+        let snapshot = self.screen.lock().expect("screen").snapshot("pty", seq);
+        frame::encode(&ServerFrame::Snapshot(snapshot)).ok()
+    }
+
+    /// True once, when the child has exited. Unlike `wait_timeout` it never joins the
+    /// reader, which a background process holding the PTY open could block.
+    pub fn try_exited(&mut self) -> bool {
+        self.exit_rx.try_recv().is_ok()
+    }
+
+    pub fn wait_timeout(&mut self, timeout: Duration) -> Option<ExitStatus> {
+        let status = self.exit_rx.recv_timeout(timeout).ok().and_then(Result::ok);
+        if status.is_some() {
+            if let Some(handle) = self.reader.take() {
+                let _ = handle.join();
+            }
+        }
+        status
+    }
+
+    /// Raw pty output since the last take, including shell-integration markers.
+    /// The pane's Kitty image side table (M30).
+    pub fn images(&self) -> Vec<crate::kitty::Image> {
+        self.screen.lock().expect("screen").images()
+    }
+
+    pub fn take_output(&self) -> Vec<u8> {
+        std::mem::take(&mut *self.output.lock().expect("output"))
+    }
+
+    /// The pane's M33 state: progress, pointer shape, kitty flags, sync, links.
+    pub fn vt_state(&self) -> crate::VtState {
+        self.screen.lock().expect("screen").vt_state()
+    }
+
+    /// A mode 2026 update is holding grid frames (M33).
+    pub fn held(&self) -> bool {
+        self.screen.lock().expect("screen").held()
+    }
+
+    /// The pane's emulator, shared with the bus for `view.inspect` (M35).
+    pub fn screen_handle(&self) -> Arc<Mutex<Screen>> {
+        Arc::clone(&self.screen)
+    }
+
+    /// Runs `f` under the screen lock, so a check and a snapshot see one state.
+    /// `f` must not block: the PTY reader waits for this lock.
+    pub fn with_screen<R>(&self, f: impl FnOnce(&Screen) -> R) -> R {
+        f(&self.screen.lock().expect("screen"))
+    }
+
+    /// Sets the size owner's appearance, and writes a mode 2031 report if the
+    /// program asked for one. Returns what was written.
+    pub fn set_appearance(&mut self, dark: Option<bool>) -> Vec<u8> {
+        let report = self.screen.lock().expect("screen").set_appearance(dark);
+        if !report.is_empty() {
+            self.write_all(&report);
+        }
+        report
+    }
+
+    pub fn alternate_screen(&self) -> bool {
+        self.screen.lock().expect("screen").alternate_screen()
+    }
+
+    pub fn mouse_tracking(&self) -> bool {
+        self.screen.lock().expect("screen").mouse_tracking()
+    }
+
+    /// The size owner's new size: the emulator first, then the PTY, so the shell's
+    /// redraw after SIGWINCH lands on the new grid (M34).
+    pub fn resize(&mut self, rows: u16, cols: u16) {
+        if rows == 0 || cols == 0 {
+            return;
+        }
+        self.screen.lock().expect("screen").resize(rows, cols);
+        let _ = self._master.resize(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        });
+        self.rows = rows;
+    }
+
+    /// Writes the emulator's replies to the program and returns them (M33). The main
+    /// loop calls this, so the PTY reader never writes.
+    pub fn write_replies(&mut self) -> Vec<u8> {
+        let replies = self.screen.lock().expect("screen").take_replies();
+        if !replies.is_empty() {
+            self.write_all(&replies);
+        }
+        replies
+    }
+
+    pub fn write_all(&mut self, bytes: &[u8]) {
+        let _ = self.writer.write_all(bytes);
+        let _ = self.writer.flush();
+    }
+
+    /// True while the program has echo off for line input, as a password prompt does.
+    /// This is a fact read from the PTY, not a guess from the screen. A raw-mode program
+    /// (an editor, zle, a local ssh session) has canonical mode off and is not counted.
+    pub fn secret_input(&self) -> bool {
+        let Some(fd) = self._master.as_raw_fd() else {
+            return false;
+        };
+        let mut termios = std::mem::MaybeUninit::<libc::termios>::zeroed();
+        // SAFETY: tcgetattr fills the termios struct for a valid fd and reports failure otherwise.
+        if unsafe { libc::tcgetattr(fd, termios.as_mut_ptr()) } != 0 {
+            return false;
+        }
+        // SAFETY: tcgetattr returned 0, so the struct is initialized.
+        let flags = unsafe { termios.assume_init() }.c_lflag;
+        flags & libc::ECHO == 0 && flags & libc::ICANON != 0
+    }
+
+    pub fn screen_text(&self) -> String {
+        let screen = self.screen.lock().expect("screen");
+        (0..self.rows)
+            .map(|row| screen.row(row))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The server is stopping. The child gets one SIGHUP, which is what closing
+    /// its controlling terminal does. A second signal would interrupt the trap.
+    pub fn hangup(&self) {
+        if self.pid == 0 {
+            return;
+        }
+        let pid = self.pid as i32;
+        unsafe {
+            if libc::kill(-pid, libc::SIGHUP) != 0 {
+                libc::kill(pid, libc::SIGHUP);
+            }
+        }
+    }
+}
+
+impl Drop for PtyPane {
+    fn drop(&mut self) {
+        self.hangup();
+    }
+}
