@@ -42,7 +42,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M33 Modern VT | done | Synchronized output, grapheme clusters, color and mode reports, and the kitty keyboard protocol. |
 | M34 Shell integration parity | done | Every common shell gets blocks, prompt jumps, and click-to-move without an rc edit. |
 | M35 Native window quality | in progress | The window is GPU drawn, shapes fonts, follows light and dark, and has a quick terminal and a palette. |
-| M36 Performance budgets | in progress | Throughput, latency, and idle cost have numbers, and a regression fails a test. |
+| M36 Performance budgets | done | Throughput, latency, and idle cost have numbers, and a regression fails a test. |
 
 ## How to read this
 
@@ -54,7 +54,7 @@ A check in a closed milestone covers only what that heading says. It does not co
 
 The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
 
-M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31.
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done.
 
 M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That is the one exception to the order rule.
 
@@ -708,16 +708,16 @@ Other notes. The window is `objc2` now, and the `cocoa` dependency is gone. `vie
 
 ## M36 Performance budgets
 
-Status: in progress. Started 2026-12-08, while M35 waits on its bench (see the status note above). Waiting on a run of `cargo test --release --test budgets` on a quiet machine. PRD goal 6 and section 9, "Performance (M36)". The debugging on 2026-12-07 found the server's main loop taking 40 to 350 ms per pass under load, and the PTY reader encoding a full snapshot on every read.
+Status: done. Started and finished 2026-12-08, while M35 waits on its bench (see the status note above). PRD goal 6 and section 9, "Performance (M36)". The debugging on 2026-12-07 found the server's main loop taking 40 to 350 ms per pass under load, and the PTY reader encoding a full snapshot on every read.
 
 Proof: `cargo test --release --test budgets`, with the numbers recorded in a table under this heading. A number that gets worse by more than 20% fails the test.
 
-- [ ] The main loop never waits on the network or on a child process. `model.complete` and every other slow call run off the loop.
-- [ ] The PTY reader builds a snapshot only when a client lags, not on every read.
-- [ ] Throughput: 100 MB through one pane on the release build, compared with Ghostty on the same machine.
-- [ ] Latency: a key from `view.input` to the PTY write, p99.
-- [ ] Idle: a server with 10 idle panes and one attached client stays under 1% of one core. The loop does not poll at 60 Hz when nothing changed.
-- [ ] A slow client, a flood, and the budgets above all hold at load average 4x the core count.
+- [x] The main loop never waits on the network or on a child process. `model.complete` and every other slow call run off the loop.
+- [x] The PTY reader builds a snapshot only when a client lags, not on every read.
+- [x] Throughput: 100 MB through one pane on the release build, compared with Ghostty on the same machine.
+- [x] Latency: a key from `view.input` to the PTY write, p99.
+- [x] Idle: a server with 10 idle panes and one attached client stays under 1% of one core. The loop does not poll at 60 Hz when nothing changed.
+- [x] A slow client, a flood, and the budgets above all hold at load average 4x the core count.
 
 Tasks, in order:
 
@@ -726,7 +726,7 @@ Tasks, in order:
 - [x] T3. The PTY reader builds no snapshot.
 - [x] T4. The main loop sleeps until a wake or its earliest deadline, and never waits on a child.
 - [x] T5. A pass works only on what changed.
-- [ ] T6. The numbers, Ghostty's included, recorded here, from a passing run of the current test.
+- [x] T6. The numbers, Ghostty's included, recorded here, from a passing run of the current test.
 
 Baseline, 2026-12-08, release build, MacBookPro17,1, load average 16 to 20 from other processes. Idle with 10 panes: 10.8% of a core alone, 11.2% with a `ptyra attach` view. `view.input`: p50 13.9 ms, p99 26.7 ms. 100 MB through one pane: 52 s (1.9 MB/s). Ghostty 1.4.0 (installed by Homebrew cask for this comparison, by the user's choice): 0.83 s (121 MB/s). A profile of the 100 MB run had most busy samples in CBOR encoding of `WireCell`: the snapshot the reader built on every 4 KB read.
 
@@ -753,6 +753,19 @@ Later the same day the machine's load average rose to 190 to 250 from other work
 A race this milestone exposed, found by `tests/secret.rs` failing 1 run in 8 to 24 under load: the PTY reader appended output before feeding the emulator, so a pass could take the output, read a screen without it, and clear the pane's stale mark, and with no new output the screen was never read again. The old loop hid it by re-reading every screen every 16 ms. The reader now feeds the emulator first. After the fix: 0 failures in 40 runs under 4x load.
 
 Measuring pitfall: zsh's `BG_NICE` runs anything started with `&` at nice 5. Use `setopt NO_BG_NICE` for manual runs.
+
+Closing runs, 2026-12-08, after the rename to ptyra: three runs of `cargo test --release --test budgets`, all passing, at load average 33 to 73 from the machine's own work. The budgets are measured with no load added, and the 4x load row checks that nothing stalls (PRD section 9).
+
+| Measure | Budget | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- | --- |
+| 100 MB, best of 3 | 3.6 s (3x Ghostty's 1.20 s) | 2.16 s | 1.97 s | 2.08 s |
+| Key p99, best of 3 rounds of 1,000 | 5 ms | 1.32 ms | 1.53 ms | 1.42 ms |
+| Key p50 | | 0.21 ms | 0.22 ms | 0.22 ms |
+| Idle, 10 panes and a view | 1% of a core | 0.2% | 0.1% | 0.2% |
+| Under 4x load: 100 MB | under 600 s | 31 s | 24 s | 24 s |
+| Under 4x load: key p99 | under 250 ms | 41 ms | 30 ms | 28 ms |
+
+The recorded values in the test (2.08 s, 3.57 ms, 0.2%) stand: every closing run is within 20% of them.
 
 ## Complaint record
 
