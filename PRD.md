@@ -1,6 +1,6 @@
 # PRD: ptyra, a terminal for humans and agents
 
-Status: accepted for planning. Not implemented.
+Status: in effect. Built milestone by milestone. [MILESTONES.md](MILESTONES.md) says which milestones are done.
 Date: 2026-12-02.
 
 This document is the product and protocol contract. It merges the first protocol and block-model sketch, the review of that sketch, the shared human/agent behavior, and the complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md). Where those sources disagreed, this file wins.
@@ -55,7 +55,7 @@ Break any one of these and the product collapses back into tmux, Warp, or Herdr.
 1. **Editor yield.** The prompt editor is on screen only when shell integration says the shell is at a prompt, the alternate screen is off, and the foreground program has not enabled mouse tracking. Missing OSC 133, an SSH session without integration, vim, and an agent TUI are a raw tty. Tab, history navigation, vi-mode, and custom widgets stay inside the shell. The editor shows the shell's completion candidates or it shows no completion UI. Selecting a past block moves the selection and leaves the keyboard on the prompt.
 2. **Asks sit beside the tty.** An ask freezes that occupant's submit path and no other pane. It does not move the human's keyboard. A click or key delivered to the live screen is never mapped onto an answer. Notification helpers follow the same rule. Only a human view can answer. M28 lets that view write its choice into that pane. The live grid still cannot answer.
 3. **State comes from the client that owns it.** `blocked` means that occupant has an open ask. `working`, `idle`, and `done` mean the agent client said so. Anything inferred from titles, hooks, or the grid is `unknown`. `unknown` must not render as idle and must not complete a wait. A wait completes when shell integration or the agent client acknowledges that submit. Bytes sitting on the screen are not acknowledgement.
-4. **One size owner, one keyboard.** The PTY size changes only from the pane's size owner: the native client that last focused that pane and is still attached. Other clients, including every JSON-RPC client, do not resize the PTY. An API focus call moves the calling client's view or returns an error. It does not move every client's keyboard, and it does not return success while the view stayed put. A client whose protocol is too new disables the actions it cannot perform. It is not offered a path that restarts the server.
+4. **One size owner, one keyboard.** The PTY size changes only from the pane's size owner: the earliest grid client still attached (section 10, Resize). The focused view is a separate role. It receives OSC 52 and OSC 22 and its appearance answers mode 2031 and DSR 996, but it does not resize the PTY. Other clients, including every JSON-RPC client, do not resize the PTY. An API focus call moves the calling client's view or returns an error. It does not move every client's keyboard, and it does not return success while the view stayed put. A client whose protocol is too new disables the actions it cannot perform. It is not offered a path that restarts the server.
 5. **The PTY reader never waits on a client write.** Each client has a writer task and one dirty frame. A full queue or an oversized diff becomes a snapshot. The child keeps running.
 6. **Durability matches process lifetime.** Detach keeps the session. Server death ends live PTYs. On startup, `running` blocks are marked `aborted` at the last durable output offset. Historical ids survive. Live panes do not. M27 is the milestone that brings saved processes back.
 7. **Blocks are the record.** Search, copy, and agent reads of command output use block text with a retention bound. The PTY byte log is capped, pinnable by copy-out, and is not the user-facing history. It will contain secrets if a program prints them. v1 does not promise redaction.
@@ -70,13 +70,13 @@ Break any one of these and the product collapses back into tmux, Warp, or Herdr.
 | Workspace | A named set of tabs. Optional root path, shown when a pane's cwd diverges. This is the "session" in the first sketch. |
 | Tab | An ordered group of panes inside a workspace. |
 | Pane | One PTY, one emulator, one output log, one input log. |
-| Size owner | The attached native client allowed to change that pane's PTY size. |
+| Size owner | The earliest grid client still attached. The only client whose resize changes that pane's PTY. |
 | Input lease | The right to write to that PTY. One holder. Viewers do not send keys. |
 | Occupant | A named agent process in a pane. The name clears when that process exits. Unique among live occupants. Pattern: `[a-z][a-z0-9_-]{0,31}`. |
 | Block | One foreground command. Offsets into the output log. Rebuildable from the log plus the side records written at start. |
 | Ask | A question with options, outside the PTY byte stream. |
 | Submit | The server operation that writes a command and a newline to a pane at a clean prompt and opens a block. The editor and `block.run` both call it. |
-| Principal | Who connected. Peer uid for a direct socket, a handshake token for a forwarded one. View input carries the principal of the view holding the token from `view.attach` (account label or `native`). |
+| Principal | Who submitted, as a label inside the single-user trust domain (invariant 9), not a credential. It is the stored account label when one is set. Otherwise it is `native` for input from a view and `api` for a control-socket submit. A block records the submitter's `via` and principal, and an earlier different author of the same line in `routed_by`. |
 
 Closed workspace, tab, pane, and block ids are never reused. A pane keeps its id for the life of that PTY. Occupant names are not pane ids.
 
@@ -169,12 +169,12 @@ native client  --length-prefixed frames-->  command bus  <--JSON-RPC--  agents, 
 
 One in-process command bus. Two listeners. The encodings must not grow separate behavior.
 
-- Grid socket: binary frames, hot path.
+- Grid socket: the hot path. The client's hello, acks, and resizes and the server's Welcome are one JSON object per line. Every server frame after Welcome is a length-prefixed CBOR frame (section 10).
 - Control socket: JSON-RPC 2.0, newline-delimited, debuggable with `socat`.
 
 Rust types are the schema. serde must not deny unknown fields. A debug flag dumps either encoding as JSON. Protobuf is deferred until an outside client must generate code without depending on this crate. v1 has no such client.
 
-The server and the native clients we ship are Rust. The emulator crate is chosen by the milestone 1 spike, not by this document. Agents, scripts, and MCP servers stay in whatever language already speaks JSON-RPC.
+The server and the native clients we ship are Rust. The emulator is `libghostty-vt` through its C ABI, chosen by M32 (section 15). Agents, scripts, and MCP servers stay in whatever language already speaks JSON-RPC.
 
 Headless panes are fully emulated. Agents have no GUI, and block text is derived from the emulator.
 
@@ -202,7 +202,7 @@ Then, with 4 busy processes per core added and a grid client that never reads, n
 
 ### Framing
 
-Little-endian `u32 length` of the following bytes, then `u16 type`, then payload. Maximum frame size 16 MiB. An unknown type is skipped. An unknown field inside a known type is ignored. `proto` in the handshake is a major version only. Features travel as capabilities. A major mismatch closes the connection with an error. It does not restart the server.
+Server frames are little-endian `u32 length` of the following bytes, then `u16 type`, then a CBOR payload. Maximum frame size 16 MiB. The handshake and everything the client sends on the grid socket are newline-delimited JSON. An unknown type is skipped. An unknown field inside a known type is ignored. `proto` in the handshake is a major version only. Features travel as capabilities. A major mismatch closes the connection with an error. It does not restart the server.
 
 ### Handshake
 
@@ -312,7 +312,7 @@ The emulator is `libghostty-vt` `vt-1.0.2` (section 15). `scripts/libghostty-vt.
 - Grapheme clusters. Each pane's emulator starts with mode 2027 on, as Ghostty does, so a cluster (ZWJ emoji, a flag, a skin tone) is one width-2 cell and its spacer. No bytes go to the program for this. A program that resets 2027 gets per-code-point widths. The M11 `wcwidth` mode stays a client choice.
 - Links. OSC 8 sets the cell `link`. `view.frame` lists the link spans of the text it sends as `links: [{row, start, end, url}]`, in character offsets of that row. The terminal view writes them back as OSC 8, without control characters, so the host terminal opens a link only on its own modifier click. In the native view a plain click opens nothing. Nothing opens a link by itself.
 - Progress. OSC 9;4 is pane state, shown on that pane in the tree as `progress: {state, value}` or `null`. It is not a notice.
-- Colors and appearance. OSC 10, 11, and 12 queries are answered from the server palette. A client reports its appearance with `view.attach { secret, appearance }` or `view.appearance { client, token, appearance }`, `light` or `dark`. Mode 2031 and DSR 996 report the appearance of the pane's size owner, which is the focused view. With no report, DSR 996 gets no answer, as `unknown` gets no guess elsewhere.
+- Colors and appearance. OSC 10, 11, and 12 queries are answered from the server palette. A client reports its appearance with `view.attach { secret, appearance }` or `view.appearance { client, token, appearance }`, `light` or `dark`. Mode 2031 and DSR 996 report the appearance of the focused view. With no report, DSR 996 gets no answer, as `unknown` gets no guess elsewhere.
 - Underline color. SGR 58 and 59 set and reset the cell underline color.
 - Pointer shape. OSC 22 is sent only in the focused native client's `view.frame`, as `pointer`. Other clients get `null`.
 - Kitty keyboard. A client that attached with `caps: ["kitty"]` sees the keyboard pane's flags in `view.frame` as `kitty_flags` and encodes its input with them. Other clients get `null`. The terminal view pushes the same flags to a host that speaks the protocol. A client without the capability sends legacy encoding, which the protocol accepts.
@@ -574,14 +574,14 @@ Seen-state is per connection, not a field on the occupant row.
 | --- | --- | --- |
 | Who owns the prompt | Hybrid yield, section 5.1 | A permanent Warp-style editor breaks Tab and agent TUIs. A permanent raw tty makes Submit scrape the command. |
 | Session lifetime | Alive across detach. Dead with the server. | This is the contract tmux users already accept. Resurrection plugins restore layout, not live processes. |
-| SSH | Raw tty | Warpify-over-SSH is the memory and startup bug class to stay out of. |
-| Embedded model | None | Leave stories after Warp's login wall were about the agent taking over the terminal. |
+| SSH | Raw tty for an ssh the user types. An ssh the server starts carries integration on its remote command (M29). | Warpify-over-SSH is the memory and startup bug class to stay out of. The server-started path installs nothing on the remote host. |
+| Embedded model | `model.complete` only (M22): one explicit prompt, the reply on the bus, never written to a PTY | Leave stories after Warp's login wall were about the agent taking over the terminal. An explicit call cannot take it over. |
 | Occupant state | Reported by the agent client | Herdr's screen and hook classifier marks working sessions blocked, and the docs warn that a false idle types into an approval. |
 | Wait success | Acknowledgement of that submit | Measurements of `send-keys` show the bytes can arrive and the application can still not submit. Visible text has been treated as success and was wrong. |
 | Scrollback | Pull, per client, by uncompressed offset | tmux's maintainer has said the outer scrollback cannot be kept honest once panes exist. Line numbers move when the log is trimmed. |
 | History people search | Blocks | Alternate-screen agent transcripts are redraws. The byte log also stores secrets. Clean text exists when a command block or an agent client wrote it. |
-| Language | Rust for the server and the native clients | The schema is Rust types, and the emulator candidates are Rust crates. Outside agents speak JSON-RPC and stay in their own language. |
-| Encoding | CBOR or MessagePack over the frame in section 10, plus JSON-RPC | The contract is the frame and the Rust types. Protobuf waits on a real third-party client. |
+| Language | Rust for the server and the native clients | The schema is Rust types. The emulator is C behind a stable ABI (M32). Outside agents speak JSON-RPC and stay in their own language. |
+| Encoding | CBOR server frames in the section 10 frame, JSON lines for the grid handshake and client messages, plus JSON-RPC | The contract is the frame and the Rust types. Protobuf waits on a real third-party client. |
 | Clipboard | Explicit copy, OSC 52 to the focused client | Copy-on-select and OSC 52 have clobbered clipboards, including agent transcripts. |
 | TERM | A name remote hosts can be given via terminfo install | Color-through-SSH is mostly a missing terminfo entry, which a private name recreates. |
 | Emulator | `libghostty-vt` `vt-1.0.2` through its C ABI, chosen by M32. M33 swaps it in for `vt100` 0.18.1 | It is the only candidate with grapheme clusters, and it keeps the most M33 state itself. See "Re-running the emulator choice (M32)" below. |

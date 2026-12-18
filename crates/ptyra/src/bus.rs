@@ -229,7 +229,7 @@ impl Bus {
             .filter(|dir| dir.is_dir())
     }
 
-    /// The appearance of the size owner: the focused native client (M33).
+    /// The appearance of the focused native client (M33).
     pub fn owner_appearance(&self) -> Option<bool> {
         self.views
             .iter()
@@ -584,7 +584,7 @@ impl Bus {
         )
     }
 
-    /// The server's default colors for the size owner's appearance (M35).
+    /// The server's default colors for the focused view's appearance (M35).
     fn default_colors(&self) -> Value {
         if self.owner_appearance() == Some(false) {
             json!({"fg": "#1c1c1c", "bg": "#f7f7f7"})
