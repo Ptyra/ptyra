@@ -25,7 +25,9 @@ pub use bus::Bus;
 pub use chrome::{AskRow, Notice, TreePane, Workspace};
 pub use client::{Desk, HistoryRow, SearchHit};
 pub use gate::{Gate, Kind};
-pub use grid::{bind_user_socket, dump_rpc, glyph_width, Fault, Flushed, Grid, WidthMode};
+pub use grid::{
+    bind_user_socket, bind_user_socket_with, dump_rpc, glyph_width, Fault, Flushed, Grid, WidthMode,
+};
 pub use index::Index;
 pub use layout::Layout;
 pub use live::{Live, PendingWait, Wait};
