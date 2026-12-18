@@ -294,8 +294,9 @@ impl Live {
             return bytes;
         }
         let mut line = std::mem::take(&mut self.pending);
-        self.machine.route_keys(&line);
-        self.machine.route_keys(text);
+        let principal = self.account.as_deref().unwrap_or(NATIVE);
+        self.machine.route_client_keys(&line, principal);
+        self.machine.route_client_keys(text, principal);
         line.reserve(bytes.len());
         let mut out = line.into_bytes();
         out.extend(bytes);
@@ -335,7 +336,10 @@ impl Live {
         }
         let mut out = std::mem::take(&mut self.pending).into_bytes();
         out.extend_from_slice(text.as_bytes());
-        self.machine.route_keys(&String::from_utf8_lossy(&out));
+        self.machine.route_client_keys(
+            &String::from_utf8_lossy(&out),
+            self.account.as_deref().unwrap_or(NATIVE),
+        );
         out
     }
 
@@ -1717,6 +1721,31 @@ mod history_tests {
         machine.set_now(2050);
         machine.feed(b"\x1b]133;D;0\x07");
         assert!(history_line(&machine.blocks()[0]).contains("exit 0  50ms"));
+    }
+
+    #[test]
+    fn enter_preserves_pasted_command() {
+        for (prefix, paste, suffix, expected) in [
+            ("", "echo PASTED\n", "", "echo PASTED"),
+            ("echo ", "PASTED\n", "", "echo PASTED"),
+            ("echo ", "first\necho sec", "ond", "echo first\necho second"),
+        ] {
+            let mut live = Live::new();
+            live.account = Some("alice".into());
+            live.machine.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+            assert!(live.handle_key(prefix, false, false).is_empty());
+            live.paste(paste, false, false);
+            assert!(live.handle_key(suffix, false, false).is_empty());
+            assert_eq!(
+                live.handle_key("\r", false, false),
+                format!("{suffix}\n").as_bytes()
+            );
+            live.machine.feed(b"\x1b]133;C\x07\x1b]133;D;0\x07");
+            let block = &live.machine.blocks()[0];
+            assert_eq!(block.command_typed.as_deref(), Some(expected));
+            assert_eq!(block.via.as_deref(), Some("client"));
+            assert_eq!(block.principal.as_deref(), Some("alice"));
+        }
     }
 
     #[test]

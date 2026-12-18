@@ -337,3 +337,16 @@ fn view_tokens() {
     }
     pane.hangup();
 }
+
+#[test]
+fn paste_history() {
+    let (_server, mut pane, _) = start("paste");
+    pane.write_all(b"\x1b[200~echo PASTED\n\x1b[201~\r");
+    wait(&pane, |s| {
+        s.lines().any(|row| {
+            row.starts_with("1  echo PASTED  ")
+                && row.contains("exit 0")
+                && row.contains("client  native")
+        })
+    });
+}

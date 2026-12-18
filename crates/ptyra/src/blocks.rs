@@ -287,7 +287,17 @@ impl Machine {
         if block.typed_closed || !matches!(block.state, "prompt" | "input") {
             return false;
         }
-        block.command_typed = Some(text.to_string());
+        if let (Some(command), "client", false) = (&mut block.command_typed, via, block.from_submit)
+        {
+            if block.via.as_deref() != Some(via) || block.principal.as_deref() != Some(principal) {
+                block.from_submit = true;
+                return true;
+            }
+            command.push_str(text);
+            command.truncate(command.trim_end_matches(['\r', '\n']).len());
+        } else {
+            block.command_typed = Some(text.to_string());
+        }
         block.from_submit = true;
         block.via = Some(via.to_string());
         block.principal = Some(principal.to_string());
@@ -311,6 +321,10 @@ impl Machine {
 
     /// Keystrokes the server sent to the shell between B and C.
     pub fn route_keys(&mut self, text: &str) {
+        self.route_client_keys(text, "native");
+    }
+
+    pub(crate) fn route_client_keys(&mut self, text: &str, principal: &str) {
         let Some(block) = self.live_mut() else {
             return;
         };
@@ -324,7 +338,7 @@ impl Machine {
         }
         if block.via.is_none() {
             block.via = Some("client".to_string());
-            block.principal = Some("native".to_string());
+            block.principal = Some(principal.to_string());
         }
     }
 
@@ -457,4 +471,22 @@ fn unescape(text: &str) -> String {
         at += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[test]
+fn submit_merges_only_the_same_author() {
+    for (via, principal, expected) in [
+        ("client", "native", "echo hi"),
+        ("api", "native", "echo "),
+        ("client", "other", "echo "),
+    ] {
+        let mut machine = Machine::new();
+        machine.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+        machine.route_answer("echo ", via, principal);
+        assert!(machine.set_submitted("hi\r", "client", "native"));
+        let block = &machine.blocks()[0];
+        assert_eq!(block.command_typed.as_deref(), Some(expected));
+        assert_eq!(block.via.as_deref(), Some(via));
+        assert_eq!(block.principal.as_deref(), Some(principal));
+    }
 }
