@@ -197,6 +197,28 @@ fn a_resize_at_the_prompt_leaves_one_prompt() {
     }
 }
 
+#[test]
+fn resizing_a_multiline_zsh_prompt_clears_the_old_first_line() {
+    let server = Server::start("resize-multiline", Path::new("/bin/zsh"), &[]);
+    let mut owner = server.grid();
+    server.run(r#"setopt promptsubst; theme() { PS1='TOP-${COLUMNS}${(l:$((COLUMNS-12))::.:)}'$'\nREADY '; RPROMPT='RIGHT' }; precmd_functions+=(theme); printf '\033[2J\033[H'"#);
+    let before = server.blocks();
+    let old = last_screen(&mut owner);
+    assert!(old.iter().any(|row| row.0.starts_with("TOP-")), "{old:?}");
+    send(&mut owner, r#"{"resize":{"rows":20,"cols":40}}"#);
+    let rows = last_screen(&mut owner);
+    assert!(
+        rows.iter().any(|row| row.0.starts_with("TOP-40")),
+        "{rows:?}"
+    );
+    assert_eq!(
+        rows.iter().filter(|row| row.0.starts_with("TOP-")).count(),
+        1,
+        "{rows:?}"
+    );
+    assert_eq!(server.blocks(), before);
+}
+
 /// A precmd added after the hooks (as powerlevel10k does) may replace PS1.
 /// The next prompt still carries the marks, so the editor takes another line.
 #[test]

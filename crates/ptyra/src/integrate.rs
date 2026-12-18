@@ -26,7 +26,8 @@ __term_precmd() {
 __term_wrap_ps1() {
   if [[ $PS1 != *$'\e]133;A'* ]]; then
     [[ $PS1 == *[^%]% || $PS1 == % ]] && PS1=$PS1%
-    PS1=$'%{\e]133;A;click_events=1\a%}'"$PS1"$'%{\e]133;B\a%}'
+    # libghostty-vt clears every prompt row before reflow only with redraw=1.
+    PS1=$'%{\e]133;A;redraw=1;click_events=1\a%}'"$PS1"$'%{\e]133;B\a%}'
   fi
 }
 __term_mark() {
