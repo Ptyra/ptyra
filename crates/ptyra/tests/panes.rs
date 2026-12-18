@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 #[test]
 fn create_and_split_start_shells_and_layout_stays_on_the_server() {
     let dir = scratch("panes");
-    let socket = format!("/tmp/ptyra-m16-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m16-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -24,8 +28,10 @@ fn create_and_split_start_shells_and_layout_stays_on_the_server() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -140,6 +146,7 @@ fn create_and_split_start_shells_and_layout_stays_on_the_server() {
 fn view(socket: &str, pane: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("attach")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", socket)
         .env("PTYRA_PANE", pane)
         .stdin(Stdio::null())
@@ -194,7 +201,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m16-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m16-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -218,3 +225,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/temp.rs"]
+mod temp;

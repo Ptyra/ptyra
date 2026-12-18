@@ -46,6 +46,7 @@ fn start(name: &str) -> (Server, PtyPane, String) {
     fs::create_dir(&dir).unwrap();
     let socket = format!("{dir}/control");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
+    cmd.env("PTYRA_GRID_DIR", &dir);
     cmd.env("PTYRA_SOCKET", &socket);
     cmd.env("PTYRA_STATE", &dir);
     cmd.env("PTYRA_SKIP_USER_RC", "1");
@@ -401,6 +402,7 @@ fn human_views() {
     }
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.arg("attach");
+    cmd.env("PTYRA_GRID_DIR", &server.0);
     cmd.env("PTYRA_SOCKET", &socket);
     cmd.env_remove("PTYRA_STATE");
     let mut second = PtyPane::start(14, 60, cmd).unwrap();

@@ -6,7 +6,7 @@ use ptyra::frame::{self, ServerFrame};
 use ptyra::{Index, Log, Stream};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m14-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m14-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -114,3 +114,6 @@ fn meta_lands_after_the_block_finishes_and_does_not_delay_d() {
     assert!(machine.enrich("2", "stopped"));
     assert_eq!(machine.meta("2"), Some("stopped"));
 }
+
+#[path = "support/temp.rs"]
+mod temp;

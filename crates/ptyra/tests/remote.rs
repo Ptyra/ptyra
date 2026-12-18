@@ -190,7 +190,11 @@ fn a_server_started_ssh_runs_blocks_on_the_remote_shell() {
     };
     let dir = scratch("e2e");
     let state = dir.join("state");
-    let socket = format!("/tmp/ptyra-m29-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m29-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(&shell, "#!/bin/sh\nsleep 120\n").unwrap();
@@ -201,6 +205,7 @@ fn a_server_started_ssh_runs_blocks_on_the_remote_shell() {
         .arg("serve")
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("PTYRA_STATE", &state)
         .stdin(Stdio::null())
@@ -371,7 +376,9 @@ impl Sshd {
 
 impl Drop for Sshd {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        unsafe {
+            libc::kill(self.child.id() as i32, libc::SIGTERM);
+        }
         let _ = self.child.wait();
     }
 }
@@ -411,7 +418,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m29-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m29-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -421,7 +428,12 @@ struct Reap(Child);
 
 impl Drop for Reap {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        unsafe {
+            libc::kill(self.0.id() as i32, libc::SIGTERM);
+        }
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/temp.rs"]
+mod temp;

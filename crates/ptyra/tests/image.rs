@@ -149,7 +149,11 @@ fn only_direct_transmission_is_read_and_sixel_changes_no_cells() {
 fn a_server_sends_images_only_to_clients_that_accept_them() {
     let dir = scratch("e2e");
     let state = dir.join("state");
-    let socket = format!("/tmp/ptyra-m30-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m30-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let picture = dir.join("picture.bin");
     let mut bytes = b"before\n".to_vec();
@@ -161,6 +165,7 @@ fn a_server_sends_images_only_to_clients_that_accept_them() {
         .arg("serve")
         .env("SHELL", "/bin/zsh")
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("PTYRA_STATE", &state)
         .stdin(Stdio::null())
@@ -172,7 +177,11 @@ fn a_server_sends_images_only_to_clients_that_accept_them() {
     let stderr = server.0.stderr.take().unwrap();
     let mut first = String::new();
     BufReader::new(stderr).read_line(&mut first).unwrap();
-    let grid_path = format!("/tmp/ptyra-{}.grid.sock", server.0.id());
+    let grid_path = format!(
+        "{}/ptyra-{}.grid.sock",
+        temp::dir().display(),
+        server.0.id()
+    );
     wait_until(|| Path::new(&grid_path).exists(), "grid socket", 15);
 
     let mut with = grid_client(&grid_path, r#"["images"]"#);
@@ -352,6 +361,7 @@ fn retry_run(socket: &str, pane: Option<&str>, command: &str) -> String {
 fn window_output(socket: &str, needle: &str) -> String {
     let mut window = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("window")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", socket)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -391,6 +401,7 @@ fn attach_output(socket: &str, term_program: Option<&str>, needle: &str) -> Stri
         .expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.arg("attach");
+    cmd.env("PTYRA_GRID_DIR", temp::dir());
     cmd.env("PTYRA_SOCKET", socket);
     cmd.env("TERM", "xterm-256color");
     cmd.env_remove("KITTY_WINDOW_ID");
@@ -466,7 +477,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m30-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m30-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -476,10 +487,15 @@ struct Reap(Child);
 
 impl Drop for Reap {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        unsafe {
+            libc::kill(self.0.id() as i32, libc::SIGTERM);
+        }
         let _ = self.0.wait();
     }
 }
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

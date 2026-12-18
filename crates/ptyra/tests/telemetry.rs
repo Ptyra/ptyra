@@ -13,7 +13,11 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
     let state = dir.join("state");
     fs::create_dir_all(&state).expect("state");
     let commands = dir.join("commands");
-    let socket = format!("/tmp/ptyra-m24-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m24-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -39,6 +43,7 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
         .arg("serve")
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("PTYRA_STATE", &state)
         .env("PTYRA_ACCOUNT", "ada")
@@ -193,7 +198,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m24-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m24-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -223,3 +228,6 @@ mod attach;
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/temp.rs"]
+mod temp;

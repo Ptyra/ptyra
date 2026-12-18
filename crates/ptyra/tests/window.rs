@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 #[test]
 fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
     let dir = scratch("window");
-    let socket = format!("/tmp/ptyra-m19-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m19-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -30,8 +34,10 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -77,6 +83,7 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
 
     let mut window = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("window")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -159,7 +166,7 @@ for window in info {
     }
 }
 "#;
-    let file = std::env::temp_dir().join(format!("ptyra-m19-windows-{}.swift", std::process::id()));
+    let file = temp::dir().join(format!("ptyra-m19-windows-{}.swift", std::process::id()));
     let _ = fs::write(&file, script);
     let output = Command::new("swift")
         .arg(&file)
@@ -258,7 +265,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m19-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m19-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -288,3 +295,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

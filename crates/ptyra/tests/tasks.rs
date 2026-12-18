@@ -13,7 +13,11 @@ fn the_server_stores_tasks_and_does_not_invent_them() {
     let state = dir.join("state");
     fs::create_dir_all(&state).expect("state");
     let commands = dir.join("commands");
-    let socket = format!("/tmp/ptyra-m25-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m25-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = script(&commands);
     let mut server = spawn(&shell, &socket, &state);
@@ -114,6 +118,7 @@ fn spawn(shell: &std::path::Path, socket: &str, state: &std::path::Path) -> std:
         .arg("serve")
         .env("SHELL", shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", socket)
         .env("PTYRA_STATE", state)
         .stdin(Stdio::null())
@@ -186,7 +191,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m25-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m25-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -210,3 +215,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/temp.rs"]
+mod temp;

@@ -124,7 +124,11 @@ fn the_grid_and_send_keys_still_cannot_answer() {
 fn the_program_in_the_asking_pane_reads_the_choice() {
     let dir = scratch("e2e");
     let state = dir.join("state");
-    let socket = format!("/tmp/ptyra-m28-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m28-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -144,6 +148,7 @@ fn the_program_in_the_asking_pane_reads_the_choice() {
         .arg("serve")
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("PTYRA_STATE", &state)
         .stdin(Stdio::null())
@@ -298,7 +303,7 @@ fn wait_for(timeout: Duration, mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m28-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m28-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -308,7 +313,9 @@ struct Reap(std::process::Child);
 
 impl Drop for Reap {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        unsafe {
+            libc::kill(self.0.id() as i32, libc::SIGTERM);
+        }
         let _ = self.0.wait();
     }
 }
@@ -321,3 +328,6 @@ mod attach;
 
 #[path = "support/human.rs"]
 mod human;
+
+#[path = "support/temp.rs"]
+mod temp;

@@ -13,7 +13,11 @@ fn an_account_is_required_to_attach_and_is_the_principal() {
     let state = dir.join("state");
     fs::create_dir_all(&state).expect("state");
     let commands = dir.join("commands");
-    let socket = format!("/tmp/ptyra-m23-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m23-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -38,6 +42,7 @@ fn an_account_is_required_to_attach_and_is_the_principal() {
         .arg("serve")
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("PTYRA_STATE", &state)
         .env("PTYRA_ACCOUNT", "ada")
@@ -48,7 +53,7 @@ fn an_account_is_required_to_attach_and_is_the_principal() {
         .expect("serve");
     let pid = server.id();
     let mut keep = Reap(server);
-    let grid = format!("/tmp/ptyra-{pid}.grid.sock");
+    let grid = format!("{}/ptyra-{pid}.grid.sock", temp::dir().display());
     // macOS can spend more than five seconds launching a freshly linked binary.
     wait_for(
         Duration::from_secs(180),
@@ -198,7 +203,7 @@ fn wait_for(timeout: Duration, mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m23-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m23-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -222,3 +227,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/temp.rs"]
+mod temp;

@@ -13,7 +13,11 @@ use std::time::{Duration, Instant};
 fn an_explicit_prompt_returns_on_the_bus_and_leaves_the_pane_alone() {
     let dir = scratch("model");
     let commands = dir.join("commands");
-    let socket = format!("/tmp/ptyra-m22-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m22-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -69,8 +73,10 @@ fn an_explicit_prompt_returns_on_the_bus_and_leaves_the_pane_alone() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("XAI_API_KEY", "test-key")
         .env("PTYRA_MODEL", "configured-model")
@@ -151,7 +157,11 @@ fn an_explicit_prompt_returns_on_the_bus_and_leaves_the_pane_alone() {
 #[test]
 fn a_slow_model_does_not_stall_the_server_or_show_the_key() {
     let dir = scratch("slow");
-    let socket = format!("/tmp/ptyra-m22s-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m22s-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -180,8 +190,10 @@ fn a_slow_model_does_not_stall_the_server_or_show_the_key() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("XAI_API_KEY", &key)
         .env("PTYRA_MODEL_URL", format!("http://127.0.0.1:{port}"))
@@ -348,7 +360,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m22-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m22-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -378,3 +390,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

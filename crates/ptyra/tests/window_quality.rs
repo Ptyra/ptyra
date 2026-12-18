@@ -224,16 +224,37 @@ fn the_window_follows_the_system_appearance() {
 fn secure_input_follows_the_secret_pane() {
     let server = Server::start("secure", &[]);
     server.run("true");
-    let window = server.window(&[]);
-    let pid = window.0.id();
-    thread::sleep(Duration::from_secs(2));
+    let mut window = server.window(&[]);
+    let pid = window.child.id();
+    let stdout = window.child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line.contains("[echo off:")).is_err() {
+                break;
+            }
+        }
+    });
+    let next = || {
+        rx.recv_timeout(Duration::from_secs(30))
+            .expect("window frame")
+    };
+    assert!(!next());
+    if ax::trusted() {
+        ax::raise(pid as i32);
+    }
     assert_ne!(secure_input_pid(), Some(pid), "on before any secret");
-    server.rpc(
+    let reply = server.rpc(
         "block.run",
-        r#"{"command":"stty -echo; sleep 4; stty echo","wait":false}"#,
+        r#"{"command":"stty -echo; read -r answer; stty echo","wait":false}"#,
     );
-    server.rpc("input.release", "{}");
+    assert!(reply.contains(r#""result""#), "{reply}");
+    while !next() {}
     wait_until(|| secure_input_pid() == Some(pid), "secure input on", 10);
+    let sent = server.rpc("pane.send_keys", r#"{"keys":"\n"}"#);
+    assert!(sent.contains("result"), "{sent}");
+    server.rpc("input.release", "{}");
+    while next() {}
     wait_until(|| secure_input_pid() != Some(pid), "secure input off", 15);
 }
 
@@ -254,7 +275,7 @@ fn the_window_is_readable_and_drivable_with_accessibility() {
         r#"{"prompt":"m35 ship?","choices":[{"label":"m35yes","keys":"y"}]}"#,
     );
     let window = server.window(&[]);
-    let pid = i32::try_from(window.0.id()).expect("pid");
+    let pid = i32::try_from(window.child.id()).expect("pid");
 
     // VoiceOver reads the screen, the history, and the open ask.
     let find = |role: &str, text: &str| {
@@ -359,12 +380,16 @@ fn secure_input_pid() -> Option<u32> {
     digits.parse().ok()
 }
 
-struct Window(Child);
+static FOCUS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+struct Window {
+    child: Child,
+    _focus: std::sync::MutexGuard<'static, ()>,
+}
 
 impl Drop for Window {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -376,13 +401,18 @@ struct Server {
 impl Server {
     fn start(name: &str, env: &[(&str, &str)]) -> Self {
         let state = scratch(name).join("state");
-        let socket = format!("/tmp/ptyra-m35-{name}-{}.sock", std::process::id());
+        let socket = format!(
+            "{}/ptyra-m35-{name}-{}.sock",
+            temp::dir().display(),
+            std::process::id()
+        );
         let _ = fs::remove_file(&socket);
         let mut command = Command::new(env!("CARGO_BIN_EXE_ptyra"));
         command
             .arg("serve")
             .env("SHELL", "/bin/zsh")
             .env("PTYRA_SKIP_USER_RC", "1")
+            .env("PTYRA_GRID_DIR", temp::dir())
             .env("PTYRA_SOCKET", &socket)
             .env("PTYRA_STATE", &state)
             .stdin(Stdio::null())
@@ -401,16 +431,21 @@ impl Server {
     }
 
     fn window(&self, args: &[&str]) -> Window {
+        let focus = FOCUS.lock().unwrap_or_else(|e| e.into_inner());
         let child = Command::new(env!("CARGO_BIN_EXE_ptyra"))
             .arg("window")
             .args(args)
+            .env("PTYRA_GRID_DIR", temp::dir())
             .env("PTYRA_SOCKET", &self.socket)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("window");
-        Window(child)
+        Window {
+            child,
+            _focus: focus,
+        }
     }
 
     fn rpc(&self, method: &str, params: &str) -> String {
@@ -492,7 +527,9 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        unsafe {
+            libc::kill(self.child.id() as i32, libc::SIGTERM);
+        }
         let _ = self.child.wait();
     }
 }
@@ -502,7 +539,7 @@ fn json(text: &str) -> Value {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m35-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m35-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -650,3 +687,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

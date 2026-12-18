@@ -253,7 +253,7 @@ fn a_cell_carries_style_and_a_run_does_not_split_a_wide_glyph() {
 
 #[test]
 fn both_sockets_are_private_and_a_dump_is_json() {
-    let dir = std::env::temp_dir();
+    let dir = temp::dir();
     let control = dir.join(format!("ptyra-m11-{}-a.sock", std::process::id()));
     let grid = dir.join(format!("ptyra-m11-{}-b.sock", std::process::id()));
     let _control = bind_user_socket(&control).unwrap();
@@ -282,3 +282,6 @@ fn both_sockets_are_private_and_a_dump_is_json() {
     let parsed: serde_json::Value = serde_json::from_str(&rpc).unwrap();
     assert_eq!(parsed["method"], "pane.list");
 }
+
+#[path = "support/temp.rs"]
+mod temp;

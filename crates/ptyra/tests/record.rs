@@ -123,7 +123,7 @@ fn a_replayed_key_writes_nothing_and_survives_a_restart() {
     assert!(second.contains("\"command_typed\":\"echo hi\""), "{second}");
     assert!(second.contains("\"id\":\"1\""), "{second}");
 
-    let dir = std::env::temp_dir().join(format!(
+    let dir = temp::dir().join(format!(
         "ptyra-key-{}",
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -148,3 +148,6 @@ fn a_remote_shell_is_not_wrapped() {
     assert!(!hint.contains("ssh"));
     assert_eq!(Desk::remote_command("ssh host"), "ssh host");
 }
+
+#[path = "support/temp.rs"]
+mod temp;

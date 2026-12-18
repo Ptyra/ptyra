@@ -138,7 +138,7 @@ fn serve() -> ExitCode {
         eprintln!("ptyra: could not listen on {}", socket_path.display());
         return ExitCode::from(1);
     }
-    let grid_path = PathBuf::from(format!("/tmp/ptyra-{}.grid.sock", std::process::id()));
+    let grid_path = grid_path(&std::process::id().to_string());
     let mut grid_sock = serve_control(&grid_path);
     eprintln!("control {}", socket_path.display());
     let (rows, cols) = server_size();
@@ -1622,8 +1622,16 @@ impl PidFile {
 impl Drop for PidFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(self.target.with_file_name("view.secret"));
         let _ = fs::remove_file(&self.target);
     }
+}
+
+fn grid_path(pid: &str) -> PathBuf {
+    env::var_os("PTYRA_GRID_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join(format!("ptyra-{pid}.grid.sock"))
 }
 
 fn control_path() -> PathBuf {
@@ -1937,7 +1945,7 @@ fn push_size(control: &Path, rows: u16, cols: u16) {
     let Ok(pid) = fs::read_to_string(format!("{}.pid", control.display())) else {
         return;
     };
-    let path = format!("/tmp/ptyra-{}.grid.sock", pid.trim());
+    let path = grid_path(pid.trim());
     let Ok(mut stream) = UnixStream::connect(&path) else {
         return;
     };

@@ -191,12 +191,17 @@ impl Server {
     fn start(name: &str) -> Self {
         let state = scratch(name).join("state");
         let _ = fs::remove_dir_all(&state);
-        let socket = format!("/tmp/ptyra-m36-{name}-{}.sock", std::process::id());
+        let socket = format!(
+            "{}/ptyra-m36-{name}-{}.sock",
+            temp::dir().display(),
+            std::process::id()
+        );
         let _ = fs::remove_file(&socket);
         let mut child = Command::new(env!("CARGO_BIN_EXE_ptyra"))
             .arg("serve")
             .env("SHELL", "/bin/zsh")
             .env("PTYRA_SKIP_USER_RC", "1")
+            .env("PTYRA_GRID_DIR", temp::dir())
             .env("PTYRA_SOCKET", &socket)
             .env("PTYRA_STATE", &state)
             .stdin(Stdio::null())
@@ -227,8 +232,12 @@ impl Server {
     /// A grid client that says hello and then never reads.
     fn stalled_grid_client(&self) -> UnixStream {
         let pid = fs::read_to_string(format!("{}.pid", self.socket)).expect("pid");
-        let mut stream =
-            UnixStream::connect(format!("/tmp/ptyra-{}.grid.sock", pid.trim())).expect("grid");
+        let mut stream = UnixStream::connect(format!(
+            "{}/ptyra-{}.grid.sock",
+            temp::dir().display(),
+            pid.trim()
+        ))
+        .expect("grid");
         writeln!(stream, r#"{{"proto":1,"caps":[]}}"#).expect("hello");
         stream
     }
@@ -324,7 +333,9 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        unsafe {
+            libc::kill(self.child.id() as i32, libc::SIGTERM);
+        }
         let _ = self.child.wait();
         let _ = fs::remove_file(&self.socket);
     }
@@ -364,7 +375,7 @@ fn cpu_seconds(pid: u32) -> f64 {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m36-{name}"));
+    let dir = temp::dir().join(format!("ptyra-m36-{name}"));
     fs::create_dir_all(&dir).expect("scratch");
     dir
 }
@@ -385,3 +396,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

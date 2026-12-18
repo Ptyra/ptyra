@@ -136,7 +136,7 @@ fn prompt_jumps_move_one_clients_scroll_by_block() {
 /// A split or a new pane without `cwd` starts where the source pane's shell is.
 #[test]
 fn new_panes_start_in_the_source_panes_directory() {
-    let dir = fs::canonicalize(std::env::temp_dir())
+    let dir = fs::canonicalize(temp::dir())
         .unwrap()
         .join(format!("m34-cwd-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -353,7 +353,7 @@ fn base(name: &str) -> &str {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m34-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m34-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -377,13 +377,18 @@ struct Server {
 impl Server {
     fn start(name: &str, shell: &Path, env: &[(&str, &str)]) -> Self {
         let state = scratch(name).join("state");
-        let socket = format!("/tmp/ptyra-m34-{name}-{}.sock", std::process::id());
+        let socket = format!(
+            "{}/ptyra-m34-{name}-{}.sock",
+            temp::dir().display(),
+            std::process::id()
+        );
         let _ = fs::remove_file(&socket);
         let mut command = Command::new(env!("CARGO_BIN_EXE_ptyra"));
         command
             .arg("serve")
             .env("SHELL", shell)
             .env("PTYRA_SKIP_USER_RC", "1")
+            .env("PTYRA_GRID_DIR", temp::dir())
             .env("PTYRA_SOCKET", &socket)
             .env("PTYRA_STATE", &state)
             .env_remove("PTYRA_SUDO")
@@ -487,7 +492,11 @@ impl Server {
     }
 
     fn grid(&self) -> UnixStream {
-        let path = format!("/tmp/ptyra-{}.grid.sock", self.child.id());
+        let path = format!(
+            "{}/ptyra-{}.grid.sock",
+            temp::dir().display(),
+            self.child.id()
+        );
         wait_until(|| Path::new(&path).exists(), "grid socket", 15);
         let mut client = UnixStream::connect(&path).expect("grid connect");
         writeln!(client, r#"{{"proto":1,"caps":[]}}"#).unwrap();
@@ -504,7 +513,9 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        unsafe {
+            libc::kill(self.child.id() as i32, libc::SIGTERM);
+        }
         let _ = self.child.wait();
     }
 }
@@ -587,3 +598,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

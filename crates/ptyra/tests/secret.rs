@@ -12,7 +12,11 @@ use std::time::{Duration, Instant};
 fn a_password_typed_with_echo_off_never_reaches_disk() {
     let dir = scratch("secret");
     let state = dir.join("state");
-    let socket = format!("/tmp/ptyra-m31-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m31-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -40,6 +44,7 @@ fn a_password_typed_with_echo_off_never_reaches_disk() {
         .arg("serve")
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .env("PTYRA_STATE", &state)
         .stdin(Stdio::null())
@@ -175,7 +180,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m31-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m31-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -185,7 +190,9 @@ struct Reap(std::process::Child);
 
 impl Drop for Reap {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        unsafe {
+            libc::kill(self.0.id() as i32, libc::SIGTERM);
+        }
         let _ = self.0.wait();
     }
 }
@@ -195,3 +202,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

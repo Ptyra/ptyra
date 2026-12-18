@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 #[test]
 fn a_subscribed_client_hears_asks_failures_and_unseen_done() {
     let dir = scratch("notices");
-    let socket = format!("/tmp/ptyra-m21-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m21-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -30,8 +34,10 @@ fn a_subscribed_client_hears_asks_failures_and_unseen_done() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -204,7 +210,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m21-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m21-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -231,3 +237,6 @@ impl Drop for Reap {
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

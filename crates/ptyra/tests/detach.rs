@@ -8,7 +8,11 @@ use std::time::{Duration, Instant};
 #[test]
 fn closing_the_view_leaves_the_shell_and_a_new_view_sees_it() {
     let dir = scratch("detach");
-    let socket = format!("/tmp/ptyra-m15-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m15-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let marker = dir.join("hup");
     let ready = dir.join("ready");
@@ -25,11 +29,13 @@ fn closing_the_view_leaves_the_shell_and_a_new_view_sees_it() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
         .env("PTYRA_HUP", &marker)
         .env("PTYRA_SHELL_PID", &shell_pid)
         .env("PTYRA_READY", &ready)
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -70,12 +76,18 @@ fn closing_the_view_leaves_the_shell_and_a_new_view_sees_it() {
     assert!(!alive(pid), "stopped server left the shell running");
 
     let _ = fs::remove_file(&ready);
-    let again = format!("/tmp/ptyra-m15-again-{}.sock", std::process::id());
+    let again = format!(
+        "{}/ptyra-m15-again-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&again);
     let restarted = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
         .env("SHELL", "/bin/zsh")
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_STATE", temp::dir().join("again"))
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &again)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -96,6 +108,7 @@ fn closing_the_view_leaves_the_shell_and_a_new_view_sees_it() {
 fn view(socket: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("attach")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", socket)
         .stdin(Stdio::null())
         .output()
@@ -149,7 +162,7 @@ fn signal(pid: u32, sig: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m15-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m15-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -159,7 +172,10 @@ struct Reap(std::process::Child);
 
 impl Drop for Reap {
     fn drop(&mut self) {
-        signal(self.0.id(), "-9");
+        signal(self.0.id(), "-TERM");
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/temp.rs"]
+mod temp;

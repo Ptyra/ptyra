@@ -214,11 +214,15 @@ fn the_terminal_view_follows_the_host_window() {
         })
         .expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
+    let socket = temp::dir().join("host.sock");
+    cmd.env("PTYRA_GRID_DIR", temp::dir());
+    cmd.env("PTYRA_SOCKET", &socket);
+    cmd.env("PTYRA_STATE", temp::dir().join("host"));
     cmd.env("TERM", "xterm-256color");
     cmd.env_remove("KITTY_WINDOW_ID");
     cmd.env_remove("TERM_PROGRAM");
     let mut child = pair.slave.spawn_command(cmd).expect("ptyra");
-    let view_pid = child.process_id();
+
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().expect("reader");
     let (tx, rx) = mpsc::channel();
@@ -266,8 +270,8 @@ fn the_terminal_view_follows_the_host_window() {
         thread::sleep(Duration::from_millis(30));
     }
     let shown = String::from_utf8_lossy(&captured).into_owned();
-    if let Some(pid) = view_pid {
-        if let Ok(server) = fs::read_to_string(format!("/tmp/ptyra-{pid}.sock.pid")) {
+    {
+        if let Ok(server) = fs::read_to_string(socket.with_extension("sock.pid")) {
             let server = server.trim();
             if !server.is_empty() {
                 let _ = Command::new("kill").args(["-TERM", server]).status();
@@ -404,16 +408,21 @@ struct Server {
 
 impl Server {
     fn start(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("ptyra-m33-{name}-{}", std::process::id()));
+        let dir = temp::dir().join(format!("ptyra-m33-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch");
         let state = dir.join("state");
-        let socket = format!("/tmp/ptyra-m33-{name}-{}.sock", std::process::id());
+        let socket = format!(
+            "{}/ptyra-m33-{name}-{}.sock",
+            temp::dir().display(),
+            std::process::id()
+        );
         let _ = fs::remove_file(&socket);
         let mut child = Command::new(env!("CARGO_BIN_EXE_ptyra"))
             .arg("serve")
             .env("SHELL", "/bin/zsh")
             .env("PTYRA_SKIP_USER_RC", "1")
+            .env("PTYRA_GRID_DIR", temp::dir())
             .env("PTYRA_SOCKET", &socket)
             .env("PTYRA_STATE", &state)
             .stdin(Stdio::null())
@@ -449,7 +458,11 @@ impl Server {
     }
 
     fn grid(&self) -> GridFrames {
-        let path = format!("/tmp/ptyra-{}.grid.sock", self.child.id());
+        let path = format!(
+            "{}/ptyra-{}.grid.sock",
+            temp::dir().display(),
+            self.child.id()
+        );
         wait_until(|| Path::new(&path).exists(), "grid socket", 15);
         GridFrames::connect(&path)
     }
@@ -616,6 +629,7 @@ fn attach_output(socket: &str, term_program: Option<&str>, needle: &str) -> Stri
         .expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.arg("attach");
+    cmd.env("PTYRA_GRID_DIR", temp::dir());
     cmd.env("PTYRA_SOCKET", socket);
     cmd.env("TERM", "xterm-256color");
     cmd.env_remove("KITTY_WINDOW_ID");
@@ -653,7 +667,9 @@ fn attach_output(socket: &str, term_program: Option<&str>, needle: &str) -> Stri
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        unsafe {
+            libc::kill(self.child.id() as i32, libc::SIGTERM);
+        }
         let _ = self.child.wait();
     }
 }
@@ -674,3 +690,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

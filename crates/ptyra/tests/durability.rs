@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use ptyra::{KeyResult, Log, Stream};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -121,3 +121,6 @@ fn a_pin_keeps_its_range_and_not_the_neighbor() {
     assert_eq!(pin, b"AAAA");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[path = "support/temp.rs"]
+mod temp;

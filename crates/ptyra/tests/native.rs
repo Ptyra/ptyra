@@ -12,7 +12,11 @@ use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 #[test]
 fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
     let dir = scratch("native");
-    let socket = format!("/tmp/ptyra-m18-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m18-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -42,8 +46,10 @@ fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -260,6 +266,7 @@ fn attach_screen(socket: &str) -> String {
         .expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.arg("attach");
+    cmd.env("PTYRA_GRID_DIR", temp::dir());
     cmd.env("PTYRA_SOCKET", socket);
     let mut child = pair.slave.spawn_command(cmd).expect("attach");
     drop(pair.slave);
@@ -360,7 +367,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m18-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m18-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -390,3 +397,6 @@ mod view;
 
 #[path = "support/attach.rs"]
 mod attach;
+
+#[path = "support/temp.rs"]
+mod temp;

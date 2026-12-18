@@ -1034,9 +1034,9 @@ impl GridClient {
         let state = Arc::new(Mutex::new(Vec::new()));
         let dirty = Arc::new(AtomicBool::new(false));
         let pid = std::fs::read_to_string(format!("{}.pid", control.display())).unwrap_or_default();
-        let path = format!("/tmp/ptyra-{}.grid.sock", pid.trim());
+        let path = crate::grid_path(pid.trim());
         let Ok(mut stream) = UnixStream::connect(&path) else {
-            eprintln!("ptyra: no grid socket at {path}");
+            eprintln!("ptyra: no grid socket at {}", path.display());
             return Self {
                 state,
                 dirty,

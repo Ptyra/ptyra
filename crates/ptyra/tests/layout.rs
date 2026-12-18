@@ -9,7 +9,7 @@ fn scratch() -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("ptyra-layout-{nanos}"));
+    let dir = temp::dir().join(format!("ptyra-layout-{nanos}"));
     fs::create_dir_all(dir.join("sub")).unwrap();
     fs::create_dir_all(dir.join(".git")).unwrap();
     dir
@@ -138,3 +138,6 @@ fn close_aborts_the_pane_and_wakes_its_waiters() {
     assert!(record.occupant.is_none());
     assert!(record.waiter_awake("wait"));
 }
+
+#[path = "support/temp.rs"]
+mod temp;

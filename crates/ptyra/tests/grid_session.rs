@@ -13,7 +13,11 @@ use ptyra::frame::{decode_all, ServerFrame};
 #[test]
 fn the_grid_socket_welcomes_a_client_and_a_slow_writer_gets_a_snapshot() {
     let dir = scratch("grid");
-    let socket = format!("/tmp/ptyra-m17-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m17-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let shell = dir.join("shell.sh");
     fs::write(
@@ -34,8 +38,10 @@ fn the_grid_socket_welcomes_a_client_and_a_slow_writer_gets_a_snapshot() {
 
     let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -45,7 +51,7 @@ fn the_grid_socket_welcomes_a_client_and_a_slow_writer_gets_a_snapshot() {
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "control socket");
     let pid = fs::read_to_string(format!("{socket}.pid")).expect("pid");
-    let grid_path = format!("/tmp/ptyra-{}.grid.sock", pid.trim());
+    let grid_path = format!("{}/ptyra-{}.grid.sock", temp::dir().display(), pid.trim());
     wait_until(|| std::path::Path::new(&grid_path).exists(), "grid socket");
 
     let listed = rpc(&socket, 1, "pane.list", "{}");
@@ -339,7 +345,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m17-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m17-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -363,3 +369,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/temp.rs"]
+mod temp;

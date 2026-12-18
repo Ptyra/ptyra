@@ -3,7 +3,7 @@ use std::fs;
 use ptyra::{derived_text, Index, Log};
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-index-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-index-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -185,6 +185,9 @@ fn a_pin_keeps_its_bytes_and_the_neighbor_is_cleared() {
     assert_eq!(left_start, Some(0));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[path = "support/temp.rs"]
+mod temp;
 
 #[test]
 fn routed_author_survives_restart_and_index_migration() {

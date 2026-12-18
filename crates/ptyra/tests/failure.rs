@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use ptyra::{Bus, Grid, KeyResult, Layout, Log, PtyPane, Stream, Wait};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m13-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m13-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -296,3 +296,6 @@ fn a_flood_coalesces_and_the_log_and_derived_text_are_capped() {
     assert_eq!(ptyra::derived_text(&big, 80, true), None);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[path = "support/temp.rs"]
+mod temp;

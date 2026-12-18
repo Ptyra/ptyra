@@ -17,7 +17,11 @@ fn the_next_start_brings_each_saved_pane_back() {
     let report = dir.join("report");
     let work = dir.join("work");
     fs::create_dir(&work).expect("work");
-    let socket = format!("/tmp/ptyra-m27-{}.sock", std::process::id());
+    let socket = format!(
+        "{}/ptyra-m27-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = fs::remove_file(&socket);
     let first = script(
         &dir.join("first.sh"),
@@ -249,6 +253,7 @@ fn serve(shell: &PathBuf, state: &PathBuf, socket: &str) -> std::process::Child 
         .env("SHELL", shell)
         .env("PTYRA_SKIP_USER_RC", "1")
         .env("PTYRA_STATE", state)
+        .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", socket)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -335,7 +340,7 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ptyra-m27-{name}-{}", std::process::id()));
+    let dir = temp::dir().join(format!("ptyra-m27-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
     dir
@@ -358,3 +363,6 @@ impl Drop for Reap {
             .status();
     }
 }
+
+#[path = "support/temp.rs"]
+mod temp;

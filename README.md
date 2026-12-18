@@ -157,3 +157,5 @@ PTYRA_STATE=$HOME/.ptyra cargo run -p ptyra
 A restart starts a new process for each saved pane. Finished commands are kept. A command that was still running is marked aborted.
 
 The control socket and the grid socket are mode 0600. Do not point them at a shared directory.
+
+The grid socket is `/tmp/ptyra-<server pid>.grid.sock`. `PTYRA_GRID_DIR` moves it to another directory. Set it to the same value for the server and every view, as the tests do to keep their sockets apart.

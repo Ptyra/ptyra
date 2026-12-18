@@ -17,10 +17,14 @@ fn drive(shell: &str, typed: &[u8], needle: &str) {
         })
         .expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
+    cmd.env("PTYRA_STATE", temp::dir().join("state"));
+    let socket = temp::dir().join("launch.sock");
+    cmd.env("PTYRA_GRID_DIR", temp::dir());
+    cmd.env("PTYRA_SOCKET", &socket);
     cmd.env("SHELL", shell);
     cmd.env("PTYRA_SKIP_USER_RC", "1");
     let mut child = pair.slave.spawn_command(cmd).expect("spawn");
-    let view_pid = child.process_id().unwrap_or(0);
+
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().expect("reader");
     let mut writer = pair.master.take_writer().expect("writer");
@@ -55,19 +59,19 @@ fn drive(shell: &str, typed: &[u8], needle: &str) {
             let exited = Instant::now();
             while exited.elapsed() < Duration::from_secs(2) {
                 if child.try_wait().ok().flatten().is_some() {
-                    stop_server(&format!("/tmp/ptyra-{view_pid}.sock"));
+                    stop_server(socket.to_str().unwrap());
                     return;
                 }
                 thread::sleep(Duration::from_millis(20));
             }
             let _ = child.kill();
-            stop_server(&format!("/tmp/ptyra-{view_pid}.sock"));
+            stop_server(socket.to_str().unwrap());
             return;
         }
         thread::sleep(Duration::from_millis(20));
     }
     let _ = child.kill();
-    stop_server(&format!("/tmp/ptyra-{view_pid}.sock"));
+    stop_server(socket.to_str().unwrap());
     panic!("{}", String::from_utf8_lossy(&captured));
 }
 
@@ -83,7 +87,11 @@ fn the_status_line_shows_a_failed_command() {
 
 #[test]
 fn a_control_socket_runs_a_command_in_the_shell() {
-    let path = format!("/tmp/ptyra-test-{}.sock", std::process::id());
+    let path = format!(
+        "{}/ptyra-test-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
     let _ = std::fs::remove_file(&path);
     let pair = native_pty_system()
         .openpty(PtySize {
@@ -94,8 +102,10 @@ fn a_control_socket_runs_a_command_in_the_shell() {
         })
         .expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
+    cmd.env("PTYRA_STATE", temp::dir().join("state"));
     cmd.env("SHELL", "/bin/zsh");
     cmd.env("PTYRA_SKIP_USER_RC", "1");
+    cmd.env("PTYRA_GRID_DIR", temp::dir());
     cmd.env("PTYRA_SOCKET", &path);
     let mut child = pair.slave.spawn_command(cmd).expect("spawn");
     drop(pair.slave);
@@ -185,3 +195,6 @@ fn stop_server(path: &str) {
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_file(pid_path);
 }
+
+#[path = "support/temp.rs"]
+mod temp;
