@@ -164,6 +164,7 @@ impl Store {
                 start,
                 out_end,
                 exit.map(|code| i32::try_from(code).unwrap_or(i32::MAX)),
+                row,
             );
             let seen = self.full.get(id).copied().unwrap_or(false);
             if !wrote && (seen || !fullscreen) {
@@ -171,35 +172,21 @@ impl Store {
             }
             self.full.insert(id.to_string(), fullscreen);
             self.index.note_block(
-                id,
+                self.log.block(id).expect("logged block"),
                 &self.workspace,
                 pane,
-                state,
                 command,
-                Some(i64::try_from(start).unwrap_or(i64::MAX)),
-                out_end.and_then(|end| i64::try_from(end).ok()),
-                exit,
                 fullscreen,
             );
         }
     }
 
     fn adopt(&mut self) {
-        let rows = self.log.rows().to_vec();
-        for block in rows {
+        for block in self.log.rows() {
             self.starts
                 .insert(block.id.clone(), block.out_start.unwrap_or(0));
-            self.index.note_block(
-                &block.id,
-                &self.workspace,
-                "recovered",
-                &block.state,
-                "",
-                block.out_start.and_then(|start| i64::try_from(start).ok()),
-                block.out_end.and_then(|end| i64::try_from(end).ok()),
-                block.exit_code.map(i64::from),
-                false,
-            );
+            self.index
+                .note_block(block, &self.workspace, "recovered", "", false);
         }
     }
 }

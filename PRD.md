@@ -340,7 +340,7 @@ OSC 133 and OSC 633 are aliases.
 
 The nonce on `633 ; E`, when the integration was given one, sets `report_verified`. A reported command without a matching nonce is still stored as `command_reported` with `report_verified = 0`.
 
-`command_typed` is the text Submit wrote, or the keystrokes the server routed between B and C. `command_reported` is what the shell claimed. Aliases, functions, and `sudo` make these differ. Both are stored.
+`command_typed` includes routed text followed by the submitted line, without trailing CR or LF, or the keys routed between B and C when there is no Submit. The submitter owns `via` and `principal`, and nullable `routed_by` records the earlier {via, principal} only when it differs. `command_reported` is what the shell claimed. Aliases, functions, and `sudo` make these differ. Both are stored.
 
 ### Transition table
 
@@ -454,6 +454,7 @@ CREATE TABLE blocks (
   parent_id        TEXT,
   state            TEXT NOT NULL,     -- prompt|input|running|finished|aborted
   command_typed    TEXT,
+  routed_by        TEXT,
   command_reported TEXT,
   report_verified  INTEGER NOT NULL DEFAULT 0,
   cwd              TEXT,

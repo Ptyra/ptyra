@@ -9,6 +9,7 @@ pub struct Block {
     pub exit_code: Option<i32>,
     pub host: Option<String>,
     pub cwd: Option<String>,
+    pub routed_by: Option<serde_json::Value>,
     pub command_typed: Option<String>,
     pub command_reported: Option<String>,
     pub report_verified: bool,
@@ -256,6 +257,7 @@ impl Machine {
             host: self.host.clone(),
             cwd: self.cwd.clone(),
             command_typed: None,
+            routed_by: None,
             command_reported: None,
             report_verified: false,
             fullscreen: false,
@@ -287,16 +289,18 @@ impl Machine {
         if block.typed_closed || !matches!(block.state, "prompt" | "input") {
             return false;
         }
-        if let (Some(command), "client", false) = (&mut block.command_typed, via, block.from_submit)
-        {
-            if block.via.as_deref() != Some(via) || block.principal.as_deref() != Some(principal) {
-                block.from_submit = true;
-                return true;
+        if let (Some(command), false) = (&mut block.command_typed, block.from_submit) {
+            if !command.is_empty()
+                && (block.via.as_deref() != Some(via)
+                    || block.principal.as_deref() != Some(principal))
+            {
+                block.routed_by =
+                    Some(serde_json::json!({"via":block.via,"principal":block.principal}));
             }
             command.push_str(text);
             command.truncate(command.trim_end_matches(['\r', '\n']).len());
         } else {
-            block.command_typed = Some(text.to_string());
+            block.command_typed = Some(text.trim_end_matches(['\r', '\n']).to_string());
         }
         block.from_submit = true;
         block.via = Some(via.to_string());
@@ -363,6 +367,7 @@ impl Machine {
             host: self.host.clone(),
             cwd: self.cwd.clone(),
             command_typed: None,
+            routed_by: None,
             command_reported: None,
             report_verified: false,
             fullscreen: false,
@@ -474,19 +479,23 @@ fn unescape(text: &str) -> String {
 }
 
 #[test]
-fn submit_merges_only_the_same_author() {
+fn submit_keeps_routed_text_and_credits_enter() {
     for (via, principal, expected) in [
-        ("client", "native", "echo hi"),
-        ("api", "native", "echo "),
-        ("client", "other", "echo "),
+        ("client", "native", false),
+        ("api", "native", true),
+        ("client", "other", true),
     ] {
         let mut machine = Machine::new();
         machine.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
         machine.route_answer("echo ", via, principal);
         assert!(machine.set_submitted("hi\r", "client", "native"));
         let block = &machine.blocks()[0];
-        assert_eq!(block.command_typed.as_deref(), Some(expected));
-        assert_eq!(block.via.as_deref(), Some(via));
-        assert_eq!(block.principal.as_deref(), Some(principal));
+        assert_eq!(block.command_typed.as_deref(), Some("echo hi"));
+        assert_eq!(
+            block.routed_by,
+            expected.then(|| serde_json::json!({"via":via,"principal":principal}))
+        );
+        assert_eq!(block.via.as_deref(), Some("client"));
+        assert_eq!(block.principal.as_deref(), Some("native"));
     }
 }

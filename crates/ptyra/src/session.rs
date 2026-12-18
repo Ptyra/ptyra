@@ -241,6 +241,7 @@ fn block_value(block: &Block) -> Value {
         "id": block.id,
         "state": block.state,
         "command_typed": block.command_typed,
+        "routed_by": block.routed_by,
         "exit_code": block.exit_code,
         "parent_id": block.parent_id,
     })

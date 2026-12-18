@@ -185,3 +185,40 @@ fn a_pin_keeps_its_bytes_and_the_neighbor_is_cleared() {
     assert_eq!(left_start, Some(0));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn routed_author_survives_restart_and_index_migration() {
+    let dir = scratch("routed");
+    let path = dir.join("index.sqlite");
+    let author = serde_json::json!({"via":"client","principal":"native"});
+    let mut log = Log::create(&dir, 1024);
+    log.note_block(
+        "mixed",
+        "running",
+        0,
+        None,
+        None,
+        &serde_json::json!({"via":"client","principal":"alice","routed_by":author}),
+    );
+    drop(log);
+    let log = Log::open(&dir);
+    assert_eq!(
+        log.block("mixed").unwrap().routed_by.as_ref(),
+        Some(&author)
+    );
+    drop(Index::open(&path));
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("ALTER TABLE blocks DROP COLUMN routed_by")
+        .unwrap();
+    Index::open(&path).recover_records(&log.durable_record());
+    let stored: String = rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT routed_by FROM blocks WHERE id='mixed' AND via='client' AND principal='alice'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, author.to_string());
+}

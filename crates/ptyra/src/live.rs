@@ -1643,6 +1643,7 @@ fn block_json(block: &Block) -> Value {
         "id": block.id,
         "state": block.state,
         "command_typed": block.command_typed,
+        "routed_by": block.routed_by,
         "command_reported": block.command_reported,
         "report_verified": block.report_verified,
         "fullscreen": block.fullscreen,

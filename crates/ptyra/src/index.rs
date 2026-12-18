@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS blocks (
   parent_id        TEXT,
   state            TEXT NOT NULL,
   command_typed    TEXT,
+  routed_by        TEXT,
   command_reported TEXT,
   report_verified  INTEGER NOT NULL DEFAULT 0,
   cwd              TEXT,
@@ -120,7 +121,14 @@ impl Index {
         }
         let conn = Connection::open(path).expect("index");
         conn.execute_batch(SCHEMA).expect("schema");
-        Self { conn }
+        let index = Self { conn };
+        if !index.columns("blocks").iter().any(|c| c == "routed_by") {
+            index
+                .conn
+                .execute_batch("ALTER TABLE blocks ADD COLUMN routed_by TEXT")
+                .expect("migrate routed_by");
+        }
+        index
     }
 
     pub fn columns(&self, table: &str) -> Vec<String> {
@@ -273,10 +281,16 @@ impl Index {
             let exit_code = value.get("exit").and_then(|n| n.as_i64());
             self.conn
                 .execute(
-                    "INSERT OR IGNORE INTO blocks (
-                        id, workspace_id, pane_id, state, via, out_start, out_end, exit_code
-                     ) VALUES (?1, 'recovered', 'recovered', ?2, 'api', ?3, ?4, ?5)",
-                    params![id, state, out_start, out_end, exit_code],
+                    "INSERT INTO blocks (
+                        id, workspace_id, pane_id, state, via, out_start, out_end, exit_code, routed_by, principal
+                     ) VALUES (?1, 'recovered', 'recovered', ?2, COALESCE(?7,'api'), ?3, ?4, ?5, ?6, ?8)
+                     ON CONFLICT(id) DO UPDATE SET
+                        routed_by=COALESCE(excluded.routed_by,blocks.routed_by),
+                        via=COALESCE(?7,blocks.via), principal=COALESCE(?8,blocks.principal)",
+                    params![id, state, out_start, out_end, exit_code,
+                        value.get("routed_by").filter(|v| v.is_object()).map(ToString::to_string),
+                        value["via"].as_str(), value["principal"].as_str()
+                    ],
                 )
                 .expect("recover");
         }
@@ -407,19 +421,17 @@ impl Index {
     }
 
     /// Inserts or updates a block from the live session. Fullscreen blocks stay out of search.
-    #[allow(clippy::too_many_arguments)] // one argument per `blocks` column
     pub fn note_block(
         &self,
-        id: &str,
+        block: &crate::log::BlockRow,
         workspace: &str,
         pane: &str,
-        state: &str,
         command: &str,
-        out_start: Option<i64>,
-        out_end: Option<i64>,
-        exit_code: Option<i64>,
         fullscreen: bool,
     ) {
+        let id = block.id.as_str();
+        let state = block.state.as_str();
+        let offset = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
         if id.is_empty() {
             return;
         }
@@ -434,7 +446,7 @@ impl Index {
         self.conn
             .execute(
                 "UPDATE blocks SET
-                    state = ?2,
+                    state = ?2, routed_by = ?8, via = COALESCE(?9, via), principal = COALESCE(?10, principal),
                     command_typed = CASE WHEN ?3 = '' THEN command_typed ELSE ?3 END,
                     out_start = COALESCE(?4, out_start),
                     out_end = COALESCE(?5, out_end),
@@ -445,10 +457,13 @@ impl Index {
                     id,
                     state,
                     command,
-                    out_start,
-                    out_end,
-                    exit_code,
-                    fullscreen as i64
+                    block.out_start.map(offset),
+                    block.out_end.map(offset),
+                    block.exit_code,
+                    fullscreen as i64,
+                    block.routed_by.as_ref().map(ToString::to_string),
+                    block.via,
+                    block.principal
                 ],
             )
             .expect("update block");

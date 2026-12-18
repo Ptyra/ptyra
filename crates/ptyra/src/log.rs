@@ -50,6 +50,9 @@ pub struct BlockRow {
     pub out_end: Option<u64>,
     pub exit_code: Option<i32>,
     pub output_available: bool,
+    pub via: Option<String>,
+    pub principal: Option<String>,
+    pub routed_by: Option<Value>,
 }
 
 /// What `submit_keyed` did with an idempotency key.
@@ -192,7 +195,11 @@ impl Log {
         out_start: u64,
         out_end: Option<u64>,
         exit_code: Option<i32>,
+        row: &Value,
     ) -> bool {
+        let via = row["via"].as_str();
+        let principal = row["principal"].as_str();
+        let routed_by = row.get("routed_by").filter(|v| v.is_object());
         if id.is_empty() {
             return false;
         }
@@ -207,6 +214,9 @@ impl Log {
                 && block.out_start == Some(out_start)
                 && block.out_end == out_end
                 && block.exit_code == exit_code
+                && block.via.as_deref() == via
+                && block.principal.as_deref() == principal
+                && block.routed_by.as_ref() == routed_by
             {
                 return false;
             }
@@ -218,6 +228,9 @@ impl Log {
             "out_start": out_start,
             "out_end": out_end,
             "exit": exit_code,
+            "via": via,
+            "principal": principal,
+            "routed_by": routed_by,
         });
         self.write_record(value.clone());
         self.upsert_block(&value);
@@ -271,6 +284,9 @@ impl Log {
             out_end: None,
             exit_code: None,
             output_available: true,
+            via: None,
+            principal: None,
+            routed_by: None,
         });
         self.write_record(json!({
             "t": "block",
@@ -516,6 +532,9 @@ impl Log {
                 out_end: None,
                 exit_code: None,
                 output_available: true,
+                via: None,
+                principal: None,
+                routed_by: None,
             });
         }
         let block = self
@@ -531,6 +550,15 @@ impl Log {
         }
         if let Some(end) = value["out_end"].as_u64() {
             block.out_end = Some(end);
+        }
+        if let Some(via) = value["via"].as_str() {
+            block.via = Some(via.to_owned());
+        }
+        if let Some(principal) = value["principal"].as_str() {
+            block.principal = Some(principal.to_owned());
+        }
+        if let Some(author) = value.get("routed_by") {
+            block.routed_by = author.is_object().then(|| author.clone());
         }
         if let Some(exit) = value.get("exit") {
             block.exit_code = exit.as_i64().map(|code| code as i32);
