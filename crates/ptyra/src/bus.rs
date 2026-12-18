@@ -15,7 +15,26 @@ struct Event {
     body: Value,
 }
 
+// Freeze primary rows while browsing so output cannot move a search result.
+#[derive(Default)]
+struct Navigation {
+    lines: Vec<String>,
+    prompts: Vec<usize>,
+    top: usize,
+    rows: usize,
+}
+
+impl Navigation {
+    fn bottom(&self) -> usize {
+        self.lines.len().saturating_sub(self.rows)
+    }
+    fn page(&self) -> Value {
+        json!({"top":self.top,"lines": &self.lines[self.top..(self.top+self.rows).min(self.lines.len())]})
+    }
+}
+
 struct View {
+    navigation: Option<Navigation>,
     id: String,
     scroll: u64,
     selection: Option<String>,
@@ -479,6 +498,7 @@ impl Bus {
         self.views.push(View {
             id: name.clone(),
             scroll: 0,
+            navigation: None,
             selection: None,
             clipboard: None,
             focused,
@@ -555,6 +575,25 @@ impl Bus {
     // ponytail: a prompt at output offset 0 reads as the live screen.
     fn jump_view(&mut self, id: &Value, params: &Value) -> String {
         let to = params.get("to").and_then(Value::as_str).unwrap_or("");
+        if let Some(nav) = self.view_mut(params).and_then(|v| v.navigation.as_mut()) {
+            nav.top = match to {
+                "previous" => nav
+                    .prompts
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&r| r < nav.top)
+                    .unwrap_or(0),
+                "next" => nav
+                    .prompts
+                    .iter()
+                    .copied()
+                    .find(|&r| r > nav.top)
+                    .unwrap_or(nav.bottom()),
+                _ => return rpc_error(id, "Rejected"),
+            };
+            return rpc_ok(id, nav.page());
+        }
         let offsets = self
             .lives
             .get(&self.primary)
@@ -652,9 +691,49 @@ impl Bus {
     }
 
     fn scroll_view(&mut self, id: &Value, params: &Value) -> String {
-        let Some(view) = self.view_mut(params) else {
+        if self.view(params).is_none() {
             return rpc_error(id, "Rejected");
+        }
+        let rows = params["rows"].as_u64().unwrap_or(0).min(u16::MAX as u64) as usize;
+        let snapshot = if rows > 0 && self.view(params).is_some_and(|v| v.navigation.is_none()) {
+            let mut nav = Navigation {
+                rows,
+                ..Default::default()
+            };
+            if let Some(screen) = self.screens.get(&self.primary) {
+                let screen = screen.lock().expect("screen");
+                let (text, prompts) = screen.primary_history();
+                nav.lines = text.lines().map(str::to_owned).collect();
+                nav.prompts = prompts;
+            } else {
+                nav.lines = self
+                    .primary_log
+                    .get(&self.primary)
+                    .map(|log| log.lines().map(str::to_owned).collect())
+                    .unwrap_or_default();
+            }
+            nav.top = nav.bottom();
+            Some(nav)
+        } else {
+            None
         };
+        let view = self.view_mut(params).expect("validated client");
+        if rows > 0 {
+            if snapshot.is_some() {
+                view.navigation = snapshot;
+            }
+            let nav = view.navigation.as_mut().expect("navigation started");
+            nav.rows = rows;
+            nav.top = if let Some(line) = params["line"].as_u64() {
+                (line as usize).min(nav.bottom())
+            } else {
+                nav.top
+                    .saturating_add_signed(params["delta"].as_i64().unwrap_or_default() as isize)
+                    .min(nav.bottom())
+            };
+            return rpc_ok(id, nav.page());
+        }
+        view.navigation = None;
         let offset = params
             .get("offset")
             .and_then(|offset| offset.as_u64())
@@ -712,7 +791,13 @@ impl Bus {
             .or_else(|| self.primary_log.get(&self.primary))
             .map(String::as_str)
             .unwrap_or("");
-        if primary.contains(query) {
+        if let Some(nav) = self.view(params).and_then(|v| v.navigation.as_ref()) {
+            for (line, text) in nav.lines.iter().enumerate() {
+                if text.contains(query) {
+                    hits.push(json!({"source":"scrollback","line":line}));
+                }
+            }
+        } else if primary.contains(query) {
             hits.push(json!({"source": "scrollback", "text": query}));
         }
         if let Some(live) = self.lives.get(&pane) {
@@ -732,25 +817,6 @@ impl Bus {
             }
         }
         rpc_ok(id, json!({"hits": hits}))
-    }
-
-    fn answer_view(
-        &mut self,
-        id: &Value,
-        params: &Value,
-        alt: bool,
-        mouse: bool,
-    ) -> (String, Vec<u8>) {
-        let ask_id = params.get("id").cloned().unwrap_or(Value::Null);
-        let choice = params.get("choice").cloned().unwrap_or(Value::Null);
-        let request = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": "ask.answer",
-            "params": {"id": ask_id, "choice": choice}
-        })
-        .to_string();
-        self.call(&request, alt, mouse)
     }
 
     fn look_view(&mut self, id: &Value, params: &Value) -> String {
@@ -921,10 +987,6 @@ impl Bus {
             .and_then(|method| method.as_str())
             .unwrap_or("");
         let params = value.get("params").cloned().unwrap_or(Value::Null);
-        if method == "view.answer" {
-            // It returns the declared keys too, so it cannot go through `view_call`.
-            return self.answer_view(&id, &params, alt, mouse);
-        }
         if let Some(response) = self.view_call(&id, method, &params) {
             return (response, Vec::new());
         }
@@ -1047,6 +1109,9 @@ impl Bus {
                     self.layout.keyboard().unwrap_or(self.primary.as_str())
                 ),
             });
+            if let Some(nav) = self.view(&params).and_then(|v| v.navigation.as_ref()) {
+                frame["navigation"] = nav.page();
+            }
             // The frame's version: equal versions are equal frames. `view.frame` with
             // `after` set to the current version is held until it changes (M36).
             let version = {
@@ -1180,7 +1245,7 @@ impl Bus {
                 let id = params.get("id").and_then(|id| id.as_str()).unwrap_or("");
                 self.pane_with_block(id).ok_or("Rejected")
             }
-            "ask.answer" => {
+            "ask.answer" | "view.answer" => {
                 let id = params.get("id").and_then(|id| id.as_str()).unwrap_or("");
                 self.pane_with_ask(id).ok_or("Rejected")
             }
@@ -1513,7 +1578,7 @@ impl Bus {
                 self.push("asks", result);
                 self.push("notifications", json!({"text": text}));
             }
-            "ask.answer" => self.push("asks", result),
+            "ask.answer" | "view.answer" => self.push("asks", result),
             "occupant.report_state" => {
                 let done = result.get("state").and_then(|state| state.as_str()) == Some("done");
                 let name = result.get("name").cloned().unwrap_or(Value::Null);

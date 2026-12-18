@@ -42,7 +42,8 @@ extern "C" {
         link_cap: usize,
         link_len: *mut usize,
     ) -> i32;
-    fn ts_logical_text(ts: *mut Ts, out: *mut *mut u8, len: *mut usize) -> i32;
+    fn ts_prompt_row(ts: *mut Ts, y: u32) -> bool;
+    fn ts_logical_text(ts: *mut Ts, unwrap: bool, out: *mut *mut u8, len: *mut usize) -> i32;
     fn ts_free_text(text: *mut u8, len: usize);
     fn ts_track(ts: *mut Ts, row: u16, col: u16) -> *mut c_void;
     fn ts_tracked_row(tracked: *mut c_void) -> i32;
@@ -227,11 +228,13 @@ impl Terminal {
         })
     }
 
-    /// Soft wraps joined, trailing blanks trimmed.
-    pub fn logical_text(&self) -> String {
+    pub fn prompt_row(&self, y: u32) -> bool {
+        unsafe { ts_prompt_row(self.0, y) }
+    }
+    pub fn logical_text(&self, unwrap: bool) -> String {
         let mut ptr = std::ptr::null_mut();
         let mut len = 0usize;
-        if unsafe { ts_logical_text(self.0, &mut ptr, &mut len) } != 0 || ptr.is_null() {
+        if unsafe { ts_logical_text(self.0, unwrap, &mut ptr, &mut len) } != 0 || ptr.is_null() {
             return String::new();
         }
         let text =

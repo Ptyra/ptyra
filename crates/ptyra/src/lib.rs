@@ -110,6 +110,7 @@ pub struct Screen {
     term: ghostty::Terminal,
     /// Primary-screen scrolls so far, so an image anchor follows its row.
     scrolls: u64,
+    saved_primary: Option<(String, Vec<usize>)>,
     rows: u16,
     cols: u16,
     raw: Vec<u8>,
@@ -148,12 +149,6 @@ const SEQ_RING: usize = 32;
 const SEQ_BODY: usize = 64;
 
 impl Sequences {
-    fn feed(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.step(byte);
-        }
-    }
-
     fn step(&mut self, byte: u8) {
         match self.state {
             SeqState::Ground => {
@@ -319,6 +314,7 @@ impl Screen {
         Self {
             term: ghostty::Terminal::new(rows, cols),
             scrolls: 0,
+            saved_primary: None,
             rows,
             cols,
             raw: Vec::new(),
@@ -404,7 +400,48 @@ impl Screen {
     /// Kitty graphics commands go to the side table. Everything else goes to the emulator.
     pub fn feed(&mut self, bytes: &[u8]) {
         self.raw.extend_from_slice(bytes);
-        self.sequences.feed(bytes);
+        // The formatter reads only the active screen. Save the primary just before
+        // the final byte switches screens, including a CSI split across reads.
+        let mut start = 0;
+        for (i, &byte) in bytes.iter().enumerate() {
+            if byte == b'h'
+                && self.sequences.state == SeqState::Csi
+                && self
+                    .sequences
+                    .current
+                    .strip_prefix(b"\x1b[?")
+                    .is_some_and(|modes| {
+                        modes
+                            .split(|&b| b == b';')
+                            .any(|m| matches!(m, b"47" | b"1047" | b"1049"))
+                    })
+            {
+                self.feed_grid(&bytes[start..i]);
+                start = i;
+                if !self.term.alternate() {
+                    self.saved_primary = Some(self.primary_history());
+                }
+            }
+            self.sequences.step(byte);
+        }
+        self.feed_grid(&bytes[start..]);
+        if !self.term.alternate() {
+            self.saved_primary = None;
+        }
+    }
+
+    fn primary_history(&self) -> (String, Vec<usize>) {
+        if self.term.alternate() {
+            return self.saved_primary.clone().unwrap_or_default();
+        }
+        let text = self.term.logical_text(false);
+        let prompts = (0..text.lines().count())
+            .filter(|&i| self.term.prompt_row(i as u32))
+            .collect();
+        (text, prompts)
+    }
+
+    fn feed_grid(&mut self, bytes: &[u8]) {
         for part in self.graphics.scan(bytes) {
             match part {
                 kitty::Part::Text(text) => {
@@ -565,7 +602,7 @@ impl Screen {
     /// Logical lines: carriage-return rewrites are already collapsed, and a
     /// soft-wrapped row is joined to the next instead of becoming its own line.
     pub fn logical_text(&self) -> String {
-        self.term.logical_text()
+        self.term.logical_text(true)
     }
 
     pub fn cell(&self, row: u16, col: u16) -> Cell {

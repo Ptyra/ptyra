@@ -43,6 +43,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M34 Shell integration parity | done | Every common shell gets blocks, prompt jumps, and click-to-move without an rc edit. |
 | M35 Native window quality | in progress | The window is GPU drawn, shapes fonts, follows light and dark, and has a quick terminal and a palette. |
 | M36 Performance budgets | done | Throughput, latency, and idle cost have numbers, and a regression fails a test. |
+| M37 Terminal view navigation | done | Scroll, find and answer asks in the terminal view. |
 
 ## How to read this
 
@@ -54,9 +55,9 @@ A check in a closed milestone covers only what that heading says. It does not co
 
 The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
 
-M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done.
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done.
 
-M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That is the one exception to the order rule.
+M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That was the first exception to the order rule.
 
 ## Open regressions
 
@@ -766,6 +767,19 @@ Closing runs, 2026-12-08, after the rename to ptyra: three runs of `cargo test -
 | Under 4x load: key p99 | under 250 ms | 41 ms | 30 ms | 28 ms |
 
 The recorded values in the test stay 2.08 s, 3.57 ms, and 0.2%. The test fails a number that is over its budget or more than 20% worse than its recorded value, and every closing run passes. The faster key and idle samples stay off the pins: 3.57 ms is the worst of the shorter key test above, and the 6.34 ms run the same day is the noise those pins absorb.
+
+## M37 Terminal view navigation
+
+Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 1 and 7.
+
+- [x] One configurable key opens the panel. A double press sends it once.
+  Proof: `navigation::view_key`, `navigation::panel_swallows_keys_and_paste` and `terminal_navigation` in tests/tty_view.rs.
+- [x] Page Up shows earlier output. Escape restores the live grid. Prompt jumps and scrolling stay with one client and skip alternate-screen redraws.
+  Proof: `terminal_navigation` and `primary_navigation_is_per_client` in tests/tty_view.rs.
+- [x] Find reaches earlier output and highlights the match.
+  Proof: `terminal_navigation` in tests/tty_view.rs.
+- [x] Only a choice in the panel answers an ask and sends its keys once.
+  Proof: `terminal_navigation` in tests/tty_view.rs.
 
 ## Complaint record
 

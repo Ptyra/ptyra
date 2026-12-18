@@ -64,9 +64,8 @@ Ts *ts_new(uint16_t cols, uint16_t rows) {
   ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)on_write);
   ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, (const void *)on_progress);
   ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, (const void *)on_scheme);
-  // The grid is the screen. History is the block log and the raw log, as with vt100.
-  size_t none = 0;
-  ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &none);
+  size_t history = 4 << 20;
+  ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &history);
   // The server palette, which answers OSC 10, 11, and 12 (PRD section 10, M33).
   // Unknown appearance is the dark palette.
   ts_set_appearance(ts, -1);
@@ -216,13 +215,24 @@ bool ts_palette(Ts *ts, uint8_t *out) {
 }
 
 // Logical text: soft wraps joined, trailing blanks trimmed. Free with ts_free_text.
-int ts_logical_text(Ts *ts, uint8_t **out, size_t *len) {
+bool ts_prompt_row(Ts *ts, uint32_t y) {
+  GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_SCREEN, .value = {.coordinate = {.x = 0, .y = y}}};
+  GhosttyGridRef ref = {0};
+  GhosttyRow row;
+  GhosttyRowSemanticPrompt prompt;
+  return ghostty_terminal_grid_ref(ts->term, point, &ref) == GHOSTTY_SUCCESS &&
+         ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS &&
+         ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &prompt) == GHOSTTY_SUCCESS &&
+         prompt == GHOSTTY_ROW_SEMANTIC_PROMPT;
+}
+
+int ts_logical_text(Ts *ts, bool unwrap, uint8_t **out, size_t *len) {
   GhosttyFormatter formatter;
   if (ghostty_formatter_terminal_new(NULL, &formatter, ts->term) != GHOSTTY_SUCCESS) return -1;
   GhosttyFormatterFormat emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
   bool on = true;
   ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &emit);
-  ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &on);
+  ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
   ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &on);
   GhosttyResult result = ghostty_formatter_format_alloc(formatter, NULL, out, len);
   ghostty_formatter_free(formatter);

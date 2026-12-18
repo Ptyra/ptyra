@@ -819,13 +819,13 @@ impl Live {
                     }
                 }
             }
-            "ask.answer" => {
+            "ask.answer" | "view.answer" => {
                 let ask_id = params.get("id").and_then(|id| id.as_str()).unwrap_or("");
                 let choice = params
                     .get("choice")
                     .and_then(|choice| choice.as_str())
                     .unwrap_or("");
-                match self.answer_ask(ask_id, choice) {
+                match self.answer_ask(ask_id, choice, method == "view.answer") {
                     Some((ask, keys)) => (Ok(ask), keys),
                     None => (Err("Rejected"), Vec::new()),
                 }
@@ -1278,7 +1278,7 @@ impl Live {
 
     /// Closes the ask and returns the keys to write: the declared keys for that label,
     /// or nothing when the ask declared no choices. An undeclared label leaves it open.
-    fn answer_ask(&mut self, id: &str, choice: &str) -> Option<(Value, Vec<u8>)> {
+    fn answer_ask(&mut self, id: &str, choice: &str, view: bool) -> Option<(Value, Vec<u8>)> {
         let ask = self.asks.iter_mut().find(|ask| ask.open && ask.id == id)?;
         if choice.is_empty() {
             return None;
@@ -1287,6 +1287,13 @@ impl Live {
             Vec::new()
         } else {
             let (_, keys) = ask.choices.iter().find(|(label, _)| label == choice)?;
+            let (via, caller) = if view {
+                ("client", NATIVE)
+            } else {
+                ("api", API)
+            };
+            self.machine
+                .route_answer(keys, via, self.account.as_deref().unwrap_or(caller));
             keys.as_bytes().to_vec()
         };
         ask.open = false;

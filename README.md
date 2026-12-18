@@ -54,16 +54,22 @@ Keys you type go to the shell. Ctrl-C goes to the shell too. It does not quit pt
 
 ## While it is running
 
+Press **Ctrl-]** to open the panel. It takes the keyboard while the shell keeps running. Esc or Ctrl-] returns to the live screen. Press Ctrl-] twice in a row to send one literal Ctrl-] to the pane. To change the key, set `PTYRA_VIEW_KEY` before starting or attaching, for example `PTYRA_VIEW_KEY=ctrl-g ptyra attach`. Use `ctrl-` followed by a letter, `]`, `\`, `^` or `_` (case insensitive). Invalid names use Ctrl-].
+
+- Page Up and Page Down move a page. Up and Down move a line. Home and End (or g and G) go to the top and bottom. Use [ and ] for the previous and next prompts.
+- Press /, type a search and press Enter. Use n and N for the next and previous matches. The panel searches primary screen history and block commands, skipping full-screen redraws.
+- Open asks appear below the grid. Press the number beside a choice to answer. After a successful answer, the panel shows any remaining asks or returns to the live screen. Tab pages through asks. An ask without choices is informational.
+
 At a normal prompt the status starts with `edit`. Letters and numbers stay there until you press Enter, and the status shows the line as you type it (`edit ls`). Enter runs it. Backspace deletes. Tab, arrows, and other control keys are given to the shell, along with anything you have already typed, so completion and history search stay in the shell.
 
-When a program owns the screen, that editor is gone and every key goes straight to the program. The status line names the situation. The words below are labels on that line, not commands. Typing one of them sends it to the shell, which will fail if no program has that name.
+When a program owns the screen, that editor is gone and every key except the panel key goes straight to the program. The status line names the situation. The words below are labels on that line, not commands. Typing one of them sends it to the shell, which will fail if no program has that name.
 
 - `running ls` means that command is still going. Ctrl-C reaches it.
 - `alt` means a full-screen program, such as vim or less, is using the screen.
 - `mouse` means the program has taken the mouse.
 - `raw` means the shell has not reported a prompt yet.
 - `done exit 0` is the last command's exit code. A non-zero code, such as `done exit 127`, means that command failed. The shell is still running. 127 means the shell could not find the program. The status turns red.
-- `ask Ship it?` means an ask is open. The status turns magenta. Typing in the shell does not answer it. Answer it from the window, below.
+- `ask Ship it?` means an ask is open. The status turns magenta. Typing in the shell does not answer it. Press Ctrl-] and choose a numbered answer, or use the window below.
 
 When the shell enables bracketed paste, pasting multiple lines leaves them in the shell for review until you press Enter.
 

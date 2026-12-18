@@ -983,6 +983,8 @@ impl HostInput {
     }
 }
 
+mod navigation;
+
 fn tty_view(socket: &Path) -> ExitCode {
     let mut rpc = match Rpc::connect(socket) {
         Ok(rpc) => rpc,
@@ -1097,15 +1099,26 @@ fn tty_view(socket: &Path) -> ExitCode {
     let mut last = String::new();
     // The program's kitty keyboard flags, as last pushed to the host (M33).
     let mut mirrored = 0u8;
+    let reserved = navigation::key(&env::var("PTYRA_VIEW_KEY").unwrap_or_default());
+    let mut panel = navigation::Panel::default();
+    let mut current = String::new();
     loop {
         let line = match rx.recv() {
             Ok(Input::Keys(params)) => {
-                if rpc.call("view.input", &params.to_string()).is_err() {
+                let was_open = panel.open;
+                if panel
+                    .input(&mut rpc, &client, &params, reserved, Live::layout(rows).0)
+                    .is_err()
+                {
                     restore_cursor(&mut stdout, mirrored);
                     drop(raw);
                     return ExitCode::SUCCESS;
                 }
-                continue;
+                if !panel.open && !was_open {
+                    continue;
+                }
+                last.clear();
+                current.clone()
             }
             Ok(Input::Winch) => {
                 let (next_rows, next_cols) = window_size();
@@ -1115,9 +1128,20 @@ fn tty_view(socket: &Path) -> ExitCode {
                     push_size(socket, rows, cols);
                     last.clear();
                 }
-                continue;
+                if panel.open
+                    && panel
+                        .resize(&mut rpc, &client, Live::layout(rows).0)
+                        .is_err()
+                {
+                    restore_cursor(&mut stdout, mirrored);
+                    return ExitCode::SUCCESS;
+                }
+                current.clone()
             }
-            Ok(Input::Frame(Some(line))) => line,
+            Ok(Input::Frame(Some(line))) => {
+                current.clone_from(&line);
+                line
+            }
             Ok(Input::Frame(None)) | Err(_) => {
                 restore_cursor(&mut stdout, mirrored);
                 drop(raw);
@@ -1125,7 +1149,39 @@ fn tty_view(socket: &Path) -> ExitCode {
             }
         };
         let value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
-        if let Some((text, paint, history, status)) = frame(&value) {
+        if let Some((text, paint, history, mut status)) = frame(&value) {
+            let asks = value["result"]["asks"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            if let Some(id) = &panel.answered {
+                if asks.iter().any(|ask| ask["id"] == *id) {
+                    continue;
+                }
+                panel.answered = None;
+                if asks.is_empty() && panel.close(&mut rpc, &client).is_err() {
+                    restore_cursor(&mut stdout, mirrored);
+                    return ExitCode::SUCCESS;
+                }
+            }
+            if panel.open {
+                if mirrored != 0 {
+                    let _ = stdout.write_all(host_kitty_flags(mirrored, 0).as_bytes());
+                    mirrored = 0;
+                }
+                if kitty && !placed.is_empty() {
+                    place_images(&mut stdout, &mut rpc, &client, &[]);
+                    placed.clear();
+                }
+                let (height, slots) = Live::layout(rows);
+                let (grid, history, status) = panel.render(asks, height, cols, slots);
+                draw(&mut stdout, &grid, &[], &history, &status, rows, cols);
+                continue;
+            }
+            if !asks.is_empty() {
+                let hint = format!(" Ctrl-{} asks", char::from(reserved as u8 + 64));
+                status = clip(&status, cols.saturating_sub(hint.len() as u16 + 1), false) + &hint;
+            }
             let images = if kitty {
                 shown_images(&line, Live::layout(rows).0)
             } else {

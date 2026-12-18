@@ -13,7 +13,7 @@ A local server owns the PTYs and the terminal emulator. Native clients (a TUI an
 
 The product takes three things that already work and refuses the three failures next to them.
 
-- From tmux: the server owns the panes, and a person can detach. tmux's prefix, its private mouse mode, and its private scrollback stay out of the local client.
+- From tmux: the server owns the panes, and a person can detach. tmux's prefix, its private mouse mode, and its private scrollback stay out of the local client. One key opens the terminal view's panel (section 7).
 - From Warp: a command is a block with an exit status, and a real editor can own the prompt. The editor steps aside unless the shell is verifiably waiting. The model is one explicit call (M22) and the account is a label inside the socket (M23). There is no natural-language autodetect, no credits, and no remote shell injector before M29.
 - From Herdr: an agent is a named occupant of a pane. An ask is an object the human answers. The keyboard does not move to the agent. Occupant state comes from the agent client, because reading "blocked" off the glass is the bug Herdr still has open.
 
@@ -92,6 +92,8 @@ PTYRA_SOCKET          # JSON-RPC socket
 Server-tracked pane context, updated from OSC 7 and the local launch argv: `cwd`, `repo_root` when discoverable from `cwd`, `host`, `shell`, `integration` (bool).
 
 ## 7. What a person sees
+
+**Terminal view (M37).** The terminal view reserves one key (Ctrl-] by default). It opens a panel. There is no prefix keymap. Press it twice to send it once. Escape or the same key closes the panel and returns to the live grid. While open, the panel takes the keyboard. Scroll, prompt jumps and find use this client's primary screen history and block commands. The panel lists open asks without focusing their panes. Only picking a declared choice there calls `view.answer`. After a successful answer, the panel shows any remaining asks or returns to the live screen. A key on the live grid never answers an ask.
 
 The native client shows the workspace tree, panes, and occupant names with a state that obeys invariant 3. `unknown` is labeled unknown.
 

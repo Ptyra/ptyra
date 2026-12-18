@@ -108,3 +108,147 @@ fn terminal_input_and_chrome() {
     assert!(!std::path::Path::new(&format!("{dir}/ran")).exists());
     pane.hangup();
 }
+
+#[test]
+fn terminal_navigation() {
+    use serde_json::json;
+    let (server, mut pane, socket) = start("nav");
+    let rpc = control(&socket);
+    pane.write_all(b"printf 'row%03d\\n' {1..40}\r");
+    wait(&pane, |s| {
+        s.contains("row040") && !s.contains("row025") && s.contains("exit 0")
+    });
+    pane.write_all(b"\x1d\x1b[5~");
+    wait(&pane, |s| s.contains("row025") && s.contains("Panel"));
+    pane.write_all(b"\x1b");
+    wait(&pane, |s| s.contains("row040") && !s.contains("Panel"));
+    pane.write_all(b"\x1d/row003\r");
+    let found = wait(&pane, |s| s.lines().any(|r| r.starts_with("row003")));
+    let row = found.lines().position(|r| r.starts_with("row003")).unwrap();
+    assert!(pane.with_screen(|screen| screen.cell(row as u16, 0).attrs.inverse));
+    pane.write_all(b"\x1b");
+    wait(&pane, |s| !s.contains("Panel") && s.contains("row040"));
+    pane.write_all(b"cat\r");
+    wait(&pane, |s| s.contains("running cat"));
+    rpc(
+        "ask.open",
+        json!({"prompt":"Proceed?","choices":[{"label":"Yes","keys":"approved42"}]}),
+    );
+    wait(&pane, |s| s.contains("Proceed?"));
+    pane.write_all(b"Yes");
+    wait(&pane, |s| s.contains("Yes"));
+    assert!(rpc("ask.list", json!({})).contains("\"state\":\"open\""));
+    pane.write_all(b"\x1d");
+    wait(&pane, |s| s.contains("1 Yes") && s.contains("Proceed?"));
+    pane.write_all(b"1");
+    wait(&pane, |s| !s.contains("Proceed?"));
+    assert!(rpc("ask.list", json!({})).contains("\"state\":\"answered\""));
+    wait(&pane, |s| !s.contains("Panel") && s.contains("approved42"));
+    pane.write_all(b"\x1d\x1d");
+    let start = Instant::now();
+    loop {
+        let bytes: Vec<u8> = fs::read_dir(format!("{}/pty_in", server.0))
+            .unwrap()
+            .flat_map(|e| fs::read(e.unwrap().path()).unwrap())
+            .collect();
+        if bytes.contains(&29) {
+            assert_eq!(bytes.iter().filter(|b| **b == 29).count(), 1);
+            assert_eq!(bytes.windows(10).filter(|w| *w == b"approved42").count(), 1);
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5), "{bytes:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pane.hangup();
+}
+
+#[test]
+fn primary_navigation_is_per_client() {
+    use serde_json::{json, Value};
+    use std::sync::{Arc, Mutex};
+    let mut bus = ptyra::Bus::new("/bin/zsh", "/tmp/unused", None);
+    let mut screen = ptyra::Screen::new(3, 40);
+    screen.feed(b"first\r\n\x1b]133;A\x07prompt\r\nthird\r\nfourth\r\nfifth\x1b[?104");
+    screen.feed(b"9hhidden");
+    assert!(screen.alternate_screen());
+    let primary = bus.primary().to_owned();
+    bus.note_emulator(&primary, Arc::new(Mutex::new(screen)));
+    let mut call = |method: &str, params: Value| {
+        let (line, bytes) = bus.call(
+            &json!({"jsonrpc":"2.0","method":method,"params":params,"id":1}).to_string(),
+            true,
+            false,
+        );
+        assert!(bytes.is_empty());
+        serde_json::from_str::<Value>(&line).unwrap()["result"].take()
+    };
+    let a = call("view.attach", json!({}))["id"].clone();
+    let b = call("view.attach", json!({}))["id"].clone();
+    let page = call("view.scroll", json!({"client":a,"rows":2,"line":0}));
+    assert_eq!(page["lines"], json!(["first", "prompt"]));
+    assert_eq!(call("view.frame", json!({"client":a}))["navigation"], page);
+    assert!(call("view.frame", json!({"client":b}))["navigation"].is_null());
+    assert_eq!(
+        call("view.search", json!({"client":a,"query":"hidden"}))["hits"],
+        json!([])
+    );
+    assert_eq!(call("view.jump", json!({"client":a,"to":"next"}))["top"], 1);
+}
+
+fn control(socket: &str) -> impl Fn(&str, serde_json::Value) -> String + '_ {
+    use serde_json::json;
+    use std::io::{BufRead, BufReader};
+    move |method: &str, params: serde_json::Value| {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        writeln!(
+            stream,
+            "{}",
+            json!({"method":method,"params":params,"id":1,"jsonrpc":"2.0"})
+        )
+        .unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        assert!(!line.contains("\"error\""), "{line}");
+        line
+    }
+}
+
+#[test]
+fn answer_history() {
+    use serde_json::json;
+    let (_server, pane, socket) = start("answers");
+    let rpc = control(&socket);
+    for (method, via, principal) in [
+        ("ask.answer", "api", "api"),
+        ("view.answer", "client", "native"),
+    ] {
+        let command = format!("echo ANSWERED-{via}");
+        let opened: serde_json::Value = serde_json::from_str(&rpc(
+            "ask.open",
+            json!({"prompt":"Run?","choices":[{"label":"yes","keys":format!("{command}\r")}]}),
+        ))
+        .unwrap();
+        rpc(method, json!({"id":opened["result"]["id"],"choice":"yes"}));
+        wait(&pane, |s| {
+            s.lines()
+                .any(|line| line.trim() == format!("ANSWERED-{via}"))
+                && s.lines().last().unwrap().starts_with("edit")
+        });
+        let blocks: serde_json::Value =
+            serde_json::from_str(&rpc("block.list", json!({}))).unwrap();
+        assert!(
+            blocks["result"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["command_typed"] == command
+                    && b["via"] == via
+                    && b["principal"] == principal),
+            "{blocks}"
+        );
+    }
+    pane.hangup();
+}

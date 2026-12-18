@@ -294,6 +294,21 @@ impl Machine {
         true
     }
 
+    pub(crate) fn route_answer(&mut self, keys: &str, via: &str, principal: &str) {
+        let Some(block) = self.live_mut() else { return };
+        if block.typed_closed || block.from_submit || !matches!(block.state, "prompt" | "input") {
+            return;
+        }
+        let command = keys.split(['\r', '\n']).next().unwrap();
+        block
+            .command_typed
+            .get_or_insert_default()
+            .push_str(command);
+        block.typed_closed = command.len() < keys.len();
+        block.via = Some(via.to_string());
+        block.principal = Some(principal.to_string());
+    }
+
     /// Keystrokes the server sent to the shell between B and C.
     pub fn route_keys(&mut self, text: &str) {
         let Some(block) = self.live_mut() else {

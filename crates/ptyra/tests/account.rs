@@ -47,9 +47,19 @@ fn an_account_is_required_to_attach_and_is_the_principal() {
         .spawn()
         .expect("serve");
     let pid = server.id();
-    let _keep = Reap(server);
+    let mut keep = Reap(server);
     let grid = format!("/tmp/ptyra-{pid}.grid.sock");
-    wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+    // macOS can spend more than five seconds launching a freshly linked binary.
+    wait_for(
+        Duration::from_secs(180),
+        || {
+            if let Some(status) = keep.0.try_wait().expect("server status") {
+                panic!("server exited before listening: {status}");
+            }
+            std::path::Path::new(&socket).exists()
+        },
+        "socket",
+    );
     wait_until(|| std::path::Path::new(&grid).exists(), "grid socket");
 
     let stored = fs::read_to_string(state.join("account")).unwrap_or_default();
@@ -172,9 +182,13 @@ fn mode(path: &str) -> u32 {
     fs::metadata(path).expect(path).mode() & 0o777
 }
 
-fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
+fn wait_until(ready: impl FnMut() -> bool, message: &str) {
+    wait_for(Duration::from_secs(5), ready, message)
+}
+
+fn wait_for(timeout: Duration, mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < timeout {
         if ready() {
             return;
         }
