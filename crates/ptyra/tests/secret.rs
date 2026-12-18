@@ -58,7 +58,12 @@ fn a_password_typed_with_echo_off_never_reaches_disk() {
         || frame().contains("\"secret\":true"),
         "the frame shows echo off",
     );
-    rpc(&socket, r#"{"keys":"human-SECRET-1\n"}"#, "view.input");
+    let attached = rpc(&socket, "{}", "view.attach");
+    rpc(
+        &socket,
+        &view::params(&attached, r#"{"keys":"human-SECRET-1\n"}"#),
+        "view.input",
+    );
     wait_until(|| screen("first-len=14"), "first secret delivered");
 
     // An agent holding the lease types one with pane.send_keys.
@@ -73,7 +78,11 @@ fn a_password_typed_with_echo_off_never_reaches_disk() {
 
     // With echo back on, input is logged as before.
     wait_until(|| screen("open-prompt"), "open prompt");
-    rpc(&socket, r#"{"keys":"plain-VISIBLE\n"}"#, "view.input");
+    rpc(
+        &socket,
+        &view::params(&attached, r#"{"keys":"plain-VISIBLE\n"}"#),
+        "view.input",
+    );
     wait_until(|| screen("third=plain-VISIBLE"), "visible line delivered");
     assert!(frame().contains("\"secret\":false"), "{}", frame());
 
@@ -180,3 +189,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/view.rs"]
+mod view;

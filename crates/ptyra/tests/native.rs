@@ -139,8 +139,18 @@ fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
     let other_clip = rpc(&socket, 15, "view.frame", &client_params(&other));
     assert!(other_clip.contains("\"clipboard\":null"), "{other_clip}");
 
-    rpc(&socket, 16, "view.input", r#"{"keys":"make"}"#);
-    rpc(&socket, 17, "view.input", r#"{"keys":"\n"}"#);
+    rpc(
+        &socket,
+        16,
+        "view.input",
+        &view::params(&first, r#"{"keys":"make"}"#),
+    );
+    rpc(
+        &socket,
+        17,
+        "view.input",
+        &view::params(&first, r#"{"keys":"\n"}"#),
+    );
     let history = wait_value(
         || rpc(&socket, 18, "view.frame", &client_params(&client)),
         "pad-29",
@@ -184,7 +194,7 @@ fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
         &socket,
         25,
         "view.input",
-        r#"{"keys":"\u001b]52;c;aGVsbG8=\u0007\n"}"#,
+        &view::params(&first, r#"{"keys":"\u001b]52;c;aGVsbG8=\u0007\n"}"#),
     );
     let osc = wait_value(
         || rpc(&socket, 26, "view.frame", &client_params(&client)),
@@ -206,7 +216,12 @@ fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
     assert!(opened.contains("ship?"), "{opened}");
     let listed = rpc(&socket, 29, "view.frame", &client_params(&client));
     assert!(listed.contains("\"prompt\":\"ship?\""), "{listed}");
-    rpc(&socket, 30, "view.input", r#"{"keys":"yes"}"#);
+    rpc(
+        &socket,
+        30,
+        "view.input",
+        &view::params(&first, r#"{"keys":"yes"}"#),
+    );
     rpc(
         &socket,
         31,
@@ -223,7 +238,12 @@ fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
     assert!(draw.contains("ship?"), "{draw}");
     assert!(draw.contains("make"), "{draw}");
 
-    let answered = rpc(&socket, 33, "view.answer", r#"{"id":"1","choice":"yes"}"#);
+    let answered = rpc(
+        &socket,
+        33,
+        "view.answer",
+        &view::params(&first, r#"{"id":"1","choice":"yes"}"#),
+    );
     assert!(answered.contains("answered"), "{answered}");
     let cleared = rpc(&socket, 34, "view.frame", &client_params(&client));
     assert!(cleared.contains("\"asks\":[]"), "{cleared}");
@@ -364,3 +384,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/view.rs"]
+mod view;

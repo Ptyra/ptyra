@@ -196,6 +196,15 @@ fn primary_navigation_is_per_client() {
 }
 
 fn control(socket: &str) -> impl Fn(&str, serde_json::Value) -> String + '_ {
+    let send = raw_control(socket);
+    move |method, params| {
+        let line = send(method, params);
+        assert!(!line.contains("\"error\""), "{line}");
+        line
+    }
+}
+
+fn raw_control(socket: &str) -> impl Fn(&str, serde_json::Value) -> String + '_ {
     use serde_json::json;
     use std::io::{BufRead, BufReader};
     move |method: &str, params: serde_json::Value| {
@@ -211,7 +220,6 @@ fn control(socket: &str) -> impl Fn(&str, serde_json::Value) -> String + '_ {
         .unwrap();
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).unwrap();
-        assert!(!line.contains("\"error\""), "{line}");
         line
     }
 }
@@ -221,6 +229,7 @@ fn answer_history() {
     use serde_json::json;
     let (_server, pane, socket) = start("answers");
     let rpc = control(&socket);
+    let attached: serde_json::Value = serde_json::from_str(&rpc("view.attach", json!({}))).unwrap();
     for (method, via, principal) in [
         ("ask.answer", "api", "api"),
         ("view.answer", "client", "native"),
@@ -231,7 +240,12 @@ fn answer_history() {
             json!({"prompt":"Run?","choices":[{"label":"yes","keys":format!("{command}\r")}]}),
         ))
         .unwrap();
-        rpc(method, json!({"id":opened["result"]["id"],"choice":"yes"}));
+        let mut params = json!({"id":opened["result"]["id"],"choice":"yes"});
+        if method == "view.answer" {
+            params["client"] = attached["result"]["id"].clone();
+            params["token"] = attached["result"]["token"].clone();
+        }
+        rpc(method, params);
         wait(&pane, |s| {
             s.lines()
                 .any(|line| line.trim() == format!("ANSWERED-{via}"))
@@ -249,6 +263,77 @@ fn answer_history() {
                     && b["principal"] == principal),
             "{blocks}"
         );
+    }
+    pane.hangup();
+}
+
+#[test]
+fn view_tokens() {
+    use serde_json::{json, Value};
+    let (server, pane, socket) = start("tokens");
+    let rpc = control(&socket);
+    let send = raw_control(&socket);
+    let result = |method, params| {
+        serde_json::from_str::<Value>(&rpc(method, params)).unwrap()["result"].clone()
+    };
+    let view = result("view.attach", json!({}));
+    let other = result("view.attach", json!({}));
+    let token = view["token"].as_str().unwrap();
+    assert!(token.len() >= 32 && token.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_ne!(view["token"], other["token"]);
+    let input = || {
+        fs::read_dir(format!("{}/pty_in", server.0))
+            .unwrap()
+            .flat_map(|e| fs::read(e.unwrap().path()).unwrap())
+            .collect::<Vec<u8>>()
+    };
+    rpc(
+        "view.input",
+        json!({"client":view["id"],"token":token,"keys":"echo ready42\r"}),
+    );
+    wait(&pane, |s| {
+        s.lines().any(|l| l.trim() == "ready42") && s.lines().last().unwrap().starts_with("edit")
+    });
+    let before = input();
+    let ask = result(
+        "ask.open",
+        json!({"prompt":"Run?","choices":[{"label":"yes","keys":"echo approved42\r"}]}),
+    );
+    for (method, mut params) in [
+        ("view.input", json!({"keys":"bad\r"})),
+        ("view.input", json!({"paste":"bad"})),
+        ("view.click", json!({"row":0,"col":0})),
+        ("view.appearance", json!({"appearance":"light"})),
+        ("view.answer", json!({"id":ask["id"],"choice":"yes"})),
+    ] {
+        params["client"] = view["id"].clone();
+        for wrong in [None, Some(&other["token"])] {
+            if let Some(wrong) = wrong {
+                params["token"] = wrong.clone();
+            }
+            let reply = send(method, params.clone());
+            assert!(
+                reply.contains("Rejected") && !reply.contains(other["token"].as_str().unwrap()),
+                "{reply}"
+            );
+        }
+    }
+    assert!(rpc("ask.list", json!({})).contains("\"state\":\"open\""));
+    assert_eq!(input(), before);
+    rpc(
+        "view.answer",
+        json!({"client":view["id"],"token":token,"id":ask["id"],"choice":"yes"}),
+    );
+    wait(&pane, |s| {
+        s.lines().any(|l| l.trim() == "approved42") && s.lines().last().unwrap().starts_with("edit")
+    });
+    assert!(!rpc("view.frame", json!({"client":view["id"]})).contains(token));
+    for bytes in [
+        input(),
+        fs::read(format!("{}/records.jsonl", server.0)).unwrap(),
+        fs::read(format!("{}/index.sqlite", server.0)).unwrap(),
+    ] {
+        assert!(!bytes.windows(token.len()).any(|w| w == token.as_bytes()));
     }
     pane.hangup();
 }

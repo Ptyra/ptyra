@@ -297,6 +297,7 @@ fn panel_swallows_keys_and_paste() {
     };
     let (stream, mut server) = UnixStream::pair().unwrap();
     let mut rpc = Rpc {
+        view: Some(("v1".into(), "test".into())),
         read: BufReader::new(stream.try_clone().unwrap()),
         write: stream,
     };
@@ -320,5 +321,8 @@ fn panel_swallows_keys_and_paste() {
         .filter(|v| v["method"] == "view.input")
         .collect();
     assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0]["params"], json!({"keys":"\u{7}"}));
+    assert_eq!(
+        writes[0]["params"],
+        json!({"client":"v1","token":"test","keys":"\u{7}"})
+    );
 }

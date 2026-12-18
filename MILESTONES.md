@@ -44,6 +44,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M35 Native window quality | in progress | The window is GPU drawn, shapes fonts, follows light and dark, and has a quick terminal and a palette. |
 | M36 Performance budgets | done | Throughput, latency, and idle cost have numbers, and a regression fails a test. |
 | M37 Terminal view navigation | done | Scroll, find and answer asks in the terminal view. |
+| M38 View tokens | done | Require the attached view's token for PTY input. |
 
 ## How to read this
 
@@ -55,7 +56,7 @@ A check in a closed milestone covers only what that heading says. It does not co
 
 The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
 
-M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done.
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done.
 
 M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That was the first exception to the order rule.
 
@@ -780,6 +781,21 @@ Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by t
   Proof: `terminal_navigation` in tests/tty_view.rs.
 - [x] Only a choice in the panel answers an ask and sends its keys once.
   Proof: `terminal_navigation` in tests/tty_view.rs.
+
+## M38 View tokens
+
+Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 5, 6, 7 and 13.
+
+- [x] Missing or wrong tokens leave the PTY and open asks unchanged.
+  Proof: `view_tokens` in tests/tty_view.rs.
+- [x] Another connection cannot use a known view id with its own token.
+  Proof: `view_tokens` in tests/tty_view.rs.
+- [x] View and API answers record their respective origins and principals.
+  Proof: `answer_history` in tests/tty_view.rs.
+- [x] Frames, records, input logs and the index contain no token.
+  Proof: `view_tokens` in tests/tty_view.rs.
+- [x] The terminal types, pastes and answers through the panel.
+  Proof: `terminal_input_and_chrome` and `terminal_navigation` in tests/tty_view.rs.
 
 ## Complaint record
 

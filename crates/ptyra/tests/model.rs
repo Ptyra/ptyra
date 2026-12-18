@@ -86,10 +86,21 @@ fn an_explicit_prompt_returns_on_the_bus_and_leaves_the_pane_alone() {
         || rpc(&socket, 1, "view.frame", "{}").contains("\"status\":\"edit"),
         "prompt",
     );
-    let client = field(&rpc(&socket, 2, "view.attach", "{}"), "id");
+    let attached = rpc(&socket, 2, "view.attach", "{}");
+    let client = field(&attached, "id");
 
-    rpc(&socket, 3, "view.input", r#"{"keys":"shell-only-token"}"#);
-    rpc(&socket, 4, "view.input", r#"{"keys":"\n"}"#);
+    rpc(
+        &socket,
+        3,
+        "view.input",
+        &view::params(&attached, r#"{"keys":"shell-only-token"}"#),
+    );
+    rpc(
+        &socket,
+        4,
+        "view.input",
+        &view::params(&attached, r#"{"keys":"\n"}"#),
+    );
     wait_until(
         || {
             fs::read_to_string(&commands)
@@ -361,3 +372,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/view.rs"]
+mod view;

@@ -308,7 +308,8 @@ fn colors_and_appearance_are_answered() {
     let run = server.run(ask);
     assert!(run.contains("\"exit_code\":0"), "{run}");
 
-    let owner = id_of(&server.rpc("view.attach", r#"{"appearance":"dark"}"#));
+    let attached = server.rpc("view.attach", r#"{"appearance":"dark"}"#);
+    let owner = id_of(&attached);
     let dsr = r#"stty raw -echo; printf '\033[?996n'; r=$(dd bs=1 count=9 2>/dev/null); stty sane; [ "$r" = "$(printf '\033[?997;1n')" ]"#;
     let run = server.run(dsr);
     assert!(run.contains("\"exit_code\":0"), "{run}");
@@ -324,7 +325,10 @@ fn colors_and_appearance_are_answered() {
     thread::sleep(Duration::from_millis(1500));
     let changed = server.rpc(
         "view.appearance",
-        &format!(r#"{{"client":"{owner}","appearance":"light"}}"#),
+        &view::params(
+            &attached,
+            &format!(r#"{{"client":"{owner}","appearance":"light"}}"#),
+        ),
     );
     assert!(changed.contains("\"result\""), "{changed}");
     let run = waiting.join().unwrap();
@@ -657,3 +661,6 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
     }
     panic!("{message}");
 }
+
+#[path = "support/view.rs"]
+mod view;

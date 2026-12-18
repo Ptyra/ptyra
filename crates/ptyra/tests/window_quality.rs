@@ -25,7 +25,8 @@ use serde_json::{json, Value};
 #[test]
 fn the_frame_has_the_cursor_and_colors_that_follow_appearance() {
     let server = Server::start("colors", &[]);
-    let client = server.attach(r#"{"appearance":"dark"}"#);
+    let attached = server.rpc("view.attach", r#"{"appearance":"dark"}"#);
+    let client = json(&attached)["result"]["id"].as_str().unwrap().to_owned();
     server.run("true");
     let frame = server.frame(&client);
     assert_eq!(
@@ -39,7 +40,10 @@ fn the_frame_has_the_cursor_and_colors_that_follow_appearance() {
 
     server.rpc(
         "view.appearance",
-        &json!({"client": client, "appearance": "light"}).to_string(),
+        &view::params(
+            &attached,
+            &json!({"client": client, "appearance": "light"}).to_string(),
+        ),
     );
     let frame = server.frame(&client);
     assert_eq!(
@@ -633,3 +637,6 @@ mod keys {
         post(50, CGEventFlags::MaskControl, None);
     }
 }
+
+#[path = "support/view.rs"]
+mod view;

@@ -1001,6 +1001,7 @@ fn tty_view(socket: &Path) -> ExitCode {
     };
     let attached = rpc.call("view.attach", caps).unwrap_or_default();
     let client = json_field(&attached, "id");
+    rpc.view = Some((client.clone(), crate::json_field(&attached, "token")));
     let mut placed = String::new();
     let raw = RawTerm::enter();
     let (mut rows, mut cols) = window_size();
@@ -1495,6 +1496,7 @@ fn server_size() -> (u16, u16) {
 }
 
 struct Rpc {
+    view: Option<(String, String)>,
     write: UnixStream,
     read: BufReader<UnixStream>,
 }
@@ -1506,11 +1508,29 @@ impl Rpc {
         let read = BufReader::new(stream.try_clone()?);
         Ok(Self {
             write: stream,
+            view: None,
             read,
         })
     }
 
     fn call(&mut self, method: &str, params: &str) -> io::Result<String> {
+        let authenticated;
+        let params = if matches!(
+            method,
+            "view.input" | "view.answer" | "view.click" | "view.appearance"
+        ) {
+            let (client, token) = self
+                .view
+                .as_ref()
+                .ok_or_else(|| io::Error::other("view not attached"))?;
+            let mut value: serde_json::Value = serde_json::from_str(params)?;
+            value["client"] = client.as_str().into();
+            value["token"] = token.as_str().into();
+            authenticated = value.to_string();
+            &authenticated
+        } else {
+            params
+        };
         let id = 1;
         writeln!(
             self.write,

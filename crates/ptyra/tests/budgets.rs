@@ -282,20 +282,12 @@ impl Server {
     fn key_latency(&self) -> (f64, f64) {
         let mut rpc = self.connect();
         let attached = rpc.call("view.attach", "{}");
-        let client = attached
-            .split("\"id\":\"")
-            .nth(1)
-            .and_then(|rest| rest.split('"').next())
-            .expect("client id")
-            .to_string();
+        let keys =
+            [r#"{"keys":"x"}"#, r#"{"keys":"\u007f"}"#].map(|input| view::params(&attached, input));
         let mut times = Vec::new();
         for index in 0..1000 {
-            let key = if index % 2 == 0 { "x" } else { "\\u007f" };
             let started = Instant::now();
-            let reply = rpc.call(
-                "view.input",
-                &format!(r#"{{"client":"{client}","keys":"{key}"}}"#),
-            );
+            let reply = rpc.call("view.input", &keys[index % 2]);
             times.push(started.elapsed().as_secs_f64() * 1000.0);
             assert!(reply.contains("result"), "view.input: {reply}");
             std::thread::sleep(Duration::from_millis(5));
@@ -387,3 +379,6 @@ fn wait_until(mut ready: impl FnMut() -> bool, what: &str) {
     }
     panic!("timed out waiting for {what}");
 }
+
+#[path = "support/view.rs"]
+mod view;

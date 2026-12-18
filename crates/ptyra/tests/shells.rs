@@ -65,28 +65,45 @@ fn macos_bash_3_2_is_integrated() {
 #[test]
 fn click_to_move_works_only_at_the_prompt() {
     let server = Server::start("click", Path::new("/bin/zsh"), &[]);
-    let me = server.attach("{}");
+    let attached = server.rpc("view.attach", "{}");
+    let reply = json(&attached);
+    let me = reply["result"]["id"].as_str().unwrap();
     server.run("true");
     // Typed text waits in the server's prompt editor. A right arrow, a no-op at the
     // end of the line, hands it to the shell, as any non-editable key does.
-    server.rpc("view.input", r#"{"keys":"echo abcdef"}"#);
-    server.rpc("view.input", r#"{"keys":"\u001b[C"}"#);
-    let (row, col) = server.find_text(&me, "echo abcdef");
+    server.rpc(
+        "view.input",
+        &view::params(&attached, r#"{"keys":"echo abcdef"}"#),
+    );
+    server.rpc(
+        "view.input",
+        &view::params(&attached, r#"{"keys":"\u001b[C"}"#),
+    );
+    let (row, col) = server.find_text(me, "echo abcdef");
     // Click on the `a`, then type there.
     let click = server.rpc(
         "view.click",
-        &format!(r#"{{"client":"{me}","row":{row},"col":{}}}"#, col + 5),
+        &view::params(
+            &attached,
+            &format!(r#"{{"client":"{me}","row":{row},"col":{}}}"#, col + 5),
+        ),
     );
     assert!(click.contains(r#""moved":6"#), "{click}");
-    server.rpc("view.input", r#"{"keys":"X\r"}"#);
-    server.find_text(&me, "Xabcdef");
+    server.rpc("view.input", &view::params(&attached, r#"{"keys":"X\r"}"#));
+    server.find_text(me, "Xabcdef");
 
     // A running program: the click writes nothing.
-    server.rpc("view.input", r#"{"keys":"sleep 3\r"}"#);
+    server.rpc(
+        "view.input",
+        &view::params(&attached, r#"{"keys":"sleep 3\r"}"#),
+    );
     thread::sleep(Duration::from_millis(800));
     let click = server.rpc(
         "view.click",
-        &format!(r#"{{"client":"{me}","row":{row},"col":0}}"#),
+        &view::params(
+            &attached,
+            &format!(r#"{{"client":"{me}","row":{row},"col":0}}"#),
+        ),
     );
     assert!(click.contains(r#""moved":0"#), "{click}");
 }
@@ -153,8 +170,15 @@ fn a_resize_at_the_prompt_leaves_one_prompt() {
         server.run("true");
         let before = server.blocks();
         // Typed text waits in the server's editor; a right arrow hands it to the shell.
-        server.rpc("view.input", r#"{"keys":"echo resize-marker-0123456789"}"#);
-        server.rpc("view.input", r#"{"keys":"\u001b[C"}"#);
+        let attached = server.rpc("view.attach", "{}");
+        server.rpc(
+            "view.input",
+            &view::params(&attached, r#"{"keys":"echo resize-marker-0123456789"}"#),
+        );
+        server.rpc(
+            "view.input",
+            &view::params(&attached, r#"{"keys":"\u001b[C"}"#),
+        );
         thread::sleep(Duration::from_millis(500));
         send(&mut other, r#"{"resize":{"rows":20,"cols":33}}"#);
         thread::sleep(Duration::from_millis(500));
@@ -258,7 +282,8 @@ fn a_late_prompt_hook_keeps_the_editor_open() {
         status.starts_with("edit"),
         "the prompt after a replaced PS1 did not open the editor: {status}"
     );
-    let typed = server.rpc("view.input", r#"{"keys":"z"}"#);
+    let attached = server.rpc("view.attach", "{}");
+    let typed = server.rpc("view.input", &view::params(&attached, r#"{"keys":"z"}"#));
     assert!(typed.contains("\"wrote\":0"), "{typed}");
     let status = json(&server.rpc("view.frame", "{}"))["result"]["status"]
         .as_str()
@@ -549,3 +574,6 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
     }
     panic!("{message}");
 }
+
+#[path = "support/view.rs"]
+mod view;

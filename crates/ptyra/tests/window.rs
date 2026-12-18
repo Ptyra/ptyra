@@ -48,8 +48,19 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
         || rpc(&socket, 2, "view.frame", "{}").contains("\"status\":\"edit\""),
         "prompt",
     );
-    rpc(&socket, 3, "view.input", r#"{"keys":"make"}"#);
-    rpc(&socket, 4, "view.input", r#"{"keys":"\n"}"#);
+    let attached = rpc(&socket, 2, "view.attach", "{}");
+    rpc(
+        &socket,
+        3,
+        "view.input",
+        &view::params(&attached, r#"{"keys":"make"}"#),
+    );
+    rpc(
+        &socket,
+        4,
+        "view.input",
+        &view::params(&attached, r#"{"keys":"\n"}"#),
+    );
     let frame = wait_value(|| rpc(&socket, 5, "view.frame", "{}"), "make");
     assert!(frame.contains(&primary), "{frame}");
     assert!(frame.contains("make"), "{frame}");
@@ -271,3 +282,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/view.rs"]
+mod view;

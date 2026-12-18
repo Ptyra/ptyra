@@ -34,6 +34,8 @@ impl Navigation {
 }
 
 struct View {
+    token: String,
+    principal: String,
     navigation: Option<Navigation>,
     id: String,
     scroll: u64,
@@ -172,7 +174,7 @@ impl Bus {
         self.vt.insert(pane.to_string(), state);
     }
 
-    /// `view.click { client, row, col }` on the text pane. At the prompt, with
+    /// `view.click { client, token, row, col }` on the text pane. At the prompt, with
     /// `click_events=1`, it moves the shell's cursor along its row with arrow keys,
     /// through the same path as a key, so invariant 1 and the lease apply (M34).
     fn click_view(
@@ -182,9 +184,6 @@ impl Bus {
         alt: bool,
         mouse: bool,
     ) -> (String, Vec<u8>) {
-        if self.view(params).is_none() {
-            return (rpc_error(id, "Rejected"), Vec::new());
-        }
         let at = |key: &str| params.get(key).and_then(Value::as_u64);
         let (Some(row), Some(col)) = (at("row"), at("col")) else {
             return (rpc_error(id, "Rejected"), Vec::new());
@@ -492,10 +491,21 @@ impl Bus {
             Ok(appearance) => appearance,
             Err(message) => return rpc_error(id, message),
         };
+        use std::io::Read;
+        let mut random = [0u8; 16];
+        if std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut random))
+            .is_err()
+        {
+            return rpc_error(id, "Rejected");
+        }
+        let token = format!("{:032x}", u128::from_be_bytes(random));
         let name = format!("v{}", self.next_view);
         self.next_view += 1;
         let focused = !self.views.iter().any(|view| view.focused);
         self.views.push(View {
+            token: token.clone(),
+            principal: self.account.as_deref().unwrap_or("native").to_owned(),
             id: name.clone(),
             scroll: 0,
             navigation: None,
@@ -516,7 +526,7 @@ impl Bus {
             .collect();
         rpc_ok(
             id,
-            json!({"id": name, "focused": focused, "caps_accepted": caps}),
+            json!({"id": name, "token": token, "focused": focused, "caps_accepted": caps}),
         )
     }
 
@@ -623,7 +633,7 @@ impl Bus {
         rpc_ok(id, json!({"client": client, "scroll": target}))
     }
 
-    /// `view.appearance { client, appearance }`: `light` or `dark`.
+    /// `view.appearance { client, token, appearance }`: `light` or `dark`.
     fn appearance_view(&mut self, id: &Value, params: &Value) -> String {
         let appearance = match appearance_param(params) {
             Ok(Some(appearance)) => appearance,
@@ -987,6 +997,28 @@ impl Bus {
             .and_then(|method| method.as_str())
             .unwrap_or("");
         let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let view_principal = if matches!(
+            method,
+            "view.input" | "view.click" | "view.answer" | "view.appearance"
+        ) {
+            let Some(view) = self.view(&params) else {
+                return (rpc_error(&id, "Rejected"), Vec::new());
+            };
+            let token = params["token"].as_str().unwrap_or_default();
+            // Length is public. Consume every byte even after a mismatch.
+            if token.len() != view.token.len()
+                || token
+                    .bytes()
+                    .zip(view.token.bytes())
+                    .fold(0u8, |diff, (a, b)| diff | std::hint::black_box(a ^ b))
+                    != 0
+            {
+                return (rpc_error(&id, "Rejected"), Vec::new());
+            }
+            (method == "view.answer").then(|| view.principal.clone())
+        } else {
+            None
+        };
         if let Some(response) = self.view_call(&id, method, &params) {
             return (response, Vec::new());
         }
@@ -1138,7 +1170,8 @@ impl Bus {
         let Some(live) = self.lives.get_mut(&pane) else {
             return (rpc_error(&id, "UnknownPane"), Vec::new());
         };
-        let (response, bytes) = live.call(request, use_alt, use_mouse);
+        let (response, bytes) =
+            live.call_from(request, use_alt, use_mouse, view_principal.as_deref());
         let _ = live;
         self.note_call(method, &response);
         (response, bytes)

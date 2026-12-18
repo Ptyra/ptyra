@@ -591,6 +591,16 @@ impl Live {
     /// One JSON-RPC request. `block.run` returns the bytes to write. `resize`
     /// and `focus` are rejected and return no bytes.
     pub fn call(&mut self, request: &str, alt: bool, mouse: bool) -> (String, Vec<u8>) {
+        self.call_from(request, alt, mouse, None)
+    }
+
+    pub(crate) fn call_from(
+        &mut self,
+        request: &str,
+        alt: bool,
+        mouse: bool,
+        view: Option<&str>,
+    ) -> (String, Vec<u8>) {
         self.refresh_clock();
         let value: Value = match serde_json::from_str(request) {
             Ok(value) => value,
@@ -825,7 +835,10 @@ impl Live {
                     .get("choice")
                     .and_then(|choice| choice.as_str())
                     .unwrap_or("");
-                match self.answer_ask(ask_id, choice, method == "view.answer") {
+                if method == "view.answer" && view.is_none() {
+                    return (rpc_error(&id, "Rejected"), Vec::new());
+                }
+                match self.answer_ask(ask_id, choice, view) {
                     Some((ask, keys)) => (Ok(ask), keys),
                     None => (Err("Rejected"), Vec::new()),
                 }
@@ -1278,7 +1291,12 @@ impl Live {
 
     /// Closes the ask and returns the keys to write: the declared keys for that label,
     /// or nothing when the ask declared no choices. An undeclared label leaves it open.
-    fn answer_ask(&mut self, id: &str, choice: &str, view: bool) -> Option<(Value, Vec<u8>)> {
+    fn answer_ask(
+        &mut self,
+        id: &str,
+        choice: &str,
+        view: Option<&str>,
+    ) -> Option<(Value, Vec<u8>)> {
         let ask = self.asks.iter_mut().find(|ask| ask.open && ask.id == id)?;
         if choice.is_empty() {
             return None;
@@ -1287,13 +1305,12 @@ impl Live {
             Vec::new()
         } else {
             let (_, keys) = ask.choices.iter().find(|(label, _)| label == choice)?;
-            let (via, caller) = if view {
-                ("client", NATIVE)
+            let (via, principal) = if let Some(principal) = view {
+                ("client", principal)
             } else {
-                ("api", API)
+                ("api", self.account.as_deref().unwrap_or(API))
             };
-            self.machine
-                .route_answer(keys, via, self.account.as_deref().unwrap_or(caller));
+            self.machine.route_answer(keys, via, principal);
             keys.as_bytes().to_vec()
         };
         ask.open = false;

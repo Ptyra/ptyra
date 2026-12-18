@@ -474,6 +474,13 @@ fn view_paste_uses_pane_mode_without_submitting() {
     let pane = bus.primary().to_owned();
     bus.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
     let request = r#"{"jsonrpc":"2.0","method":"view.input","id":1,"params":{"paste":"a\nb"}}"#;
+    let attached = bus
+        .call(r#"{"method":"view.attach","params":{}}"#, false, false)
+        .0;
+    let mut value: serde_json::Value = serde_json::from_str(request).unwrap();
+    value["params"] =
+        serde_json::from_str(&view::params(&attached, &value["params"].to_string())).unwrap();
+    let request = &value.to_string();
     assert_eq!(bus.call(request, false, false).1, b"a\nb");
     bus.note_vt(
         &pane,
@@ -484,3 +491,6 @@ fn view_paste_uses_pane_mode_without_submitting() {
     );
     assert_eq!(bus.call(request, false, false).1, b"\x1b[200~a\nb\x1b[201~");
 }
+
+#[path = "support/view.rs"]
+mod view;

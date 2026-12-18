@@ -60,7 +60,7 @@ Break any one of these and the product collapses back into tmux, Warp, or Herdr.
 6. **Durability matches process lifetime.** Detach keeps the session. Server death ends live PTYs. On startup, `running` blocks are marked `aborted` at the last durable output offset. Historical ids survive. Live panes do not. M27 is the milestone that brings saved processes back.
 7. **Blocks are the record.** Search, copy, and agent reads of command output use block text with a retention bound. The PTY byte log is capped, pinnable by copy-out, and is not the user-facing history. It will contain secrets if a program prints them. v1 does not promise redaction.
 8. **An ssh the user types stays a raw tty.** No remote shell extension, no edited rc, no Warpify-style wrapper on it. Local shells are started by the server, so local integration is on the argv the server already controls. Since M29, an ssh the server itself starts (`pane.create` or `pane.split` with `ssh`) carries integration on its remote command, and nothing is left on the remote host after it exits.
-9. **Single-user trust.** Both sockets are mode `0600` and owned by the user. Every principal the server records is a label inside that trust domain, not an isolation boundary.
+9. **Single-user trust.** Both sockets are mode `0600` and owned by the user. Every principal the server records is a label inside that trust domain, not an isolation boundary. A view token stops one socket client from acting as another client's view, but processes of the same user can still attach their own views.
 10. **Copy-on-select defaults off.** OSC 52 from a pane is delivered only to the focused native client.
 
 ## 6. Concepts
@@ -76,7 +76,7 @@ Break any one of these and the product collapses back into tmux, Warp, or Herdr.
 | Block | One foreground command. Offsets into the output log. Rebuildable from the log plus the side records written at start. |
 | Ask | A question with options, outside the PTY byte stream. |
 | Submit | The server operation that writes a command and a newline to a pane at a clean prompt and opens a block. The editor and `block.run` both call it. |
-| Principal | Who connected. Peer uid for a direct socket, a handshake token for a forwarded one. |
+| Principal | Who connected. Peer uid for a direct socket, a handshake token for a forwarded one. View input carries the principal of the view holding the token from `view.attach` (account label or `native`). |
 
 Closed workspace, tab, pane, and block ids are never reused. A pane keeps its id for the life of that PTY. Occupant names are not pane ids.
 
@@ -92,6 +92,8 @@ PTYRA_SOCKET          # JSON-RPC socket
 Server-tracked pane context, updated from OSC 7 and the local launch argv: `cwd`, `repo_root` when discoverable from `cwd`, `host`, `shell`, `integration` (bool).
 
 ## 7. What a person sees
+
+**View tokens (M38).** `view.attach` returns an id and a token. The view keeps the token in memory for input, clicks, answers and appearance changes. This proves which view sent input without assigning permissions to agents.
 
 **Terminal view (M37).** The terminal view reserves one key (Ctrl-] by default). It opens a panel. There is no prefix keymap. Press it twice to send it once. Escape or the same key closes the panel and returns to the live grid. While open, the panel takes the keyboard. Scroll, prompt jumps and find use this client's primary screen history and block commands. The panel lists open asks without focusing their panes. Only picking a declared choice there calls `view.answer`. After a successful answer, the panel shows any remaining asks or returns to the live screen. A key on the live grid never answers an ask.
 
@@ -310,7 +312,7 @@ The emulator is `libghostty-vt` `vt-1.0.2` (section 15). `scripts/libghostty-vt.
 - Grapheme clusters. Each pane's emulator starts with mode 2027 on, as Ghostty does, so a cluster (ZWJ emoji, a flag, a skin tone) is one width-2 cell and its spacer. No bytes go to the program for this. A program that resets 2027 gets per-code-point widths. The M11 `wcwidth` mode stays a client choice.
 - Links. OSC 8 sets the cell `link`. `view.frame` lists the link spans of the text it sends as `links: [{row, start, end, url}]`, in character offsets of that row. The terminal view writes them back as OSC 8, without control characters, so the host terminal opens a link only on its own modifier click. In the native view a plain click opens nothing. Nothing opens a link by itself.
 - Progress. OSC 9;4 is pane state, shown on that pane in the tree as `progress: {state, value}` or `null`. It is not a notice.
-- Colors and appearance. OSC 10, 11, and 12 queries are answered from the server palette. A client reports its appearance with `view.attach { appearance }` or `view.appearance { client, appearance }`, `light` or `dark`. Mode 2031 and DSR 996 report the appearance of the pane's size owner, which is the focused view. With no report, DSR 996 gets no answer, as `unknown` gets no guess elsewhere.
+- Colors and appearance. OSC 10, 11, and 12 queries are answered from the server palette. A client reports its appearance with `view.attach { appearance }` or `view.appearance { client, token, appearance }`, `light` or `dark`. Mode 2031 and DSR 996 report the appearance of the pane's size owner, which is the focused view. With no report, DSR 996 gets no answer, as `unknown` gets no guess elsewhere.
 - Underline color. SGR 58 and 59 set and reset the cell underline color.
 - Pointer shape. OSC 22 is sent only in the focused native client's `view.frame`, as `pointer`. Other clients get `null`.
 - Kitty keyboard. A client that attached with `caps: ["kitty"]` sees the keyboard pane's flags in `view.frame` as `kitty_flags` and encodes its input with them. Other clients get `null`. The terminal view pushes the same flags to a host that speaks the protocol. A client without the capability sends legacy encoding, which the protocol accepts.
@@ -510,6 +512,8 @@ Export to asciicast is a tool over the output log. The on-disk format is the chu
 ## 13. Control API
 
 JSON-RPC 2.0 on the control socket. Methods map one-to-one onto the command bus.
+
+`view.attach` returns `id` and `token` (128 random bits from the OS, in hex). Send both as `client` and `token` for `view.input` (keys or paste), `view.click`, `view.answer` and `view.appearance` (which can send a mode 2031 report). A missing or mismatched token gets `Rejected` without changing state or writing bytes. Other view calls need no token. No view call resizes a PTY. Tokens stay out of logs, frames, events and errors. `ask.answer` remains API input.
 
 ```
 workspace.list

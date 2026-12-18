@@ -151,7 +151,12 @@ fn the_program_in_the_asking_pane_reads_the_choice() {
         .spawn()
         .expect("serve");
     let _keep = Reap(server);
-    wait_until(|| Path::new(&socket).exists(), "socket");
+    // macOS can delay the first launch of a freshly linked server.
+    wait_for(
+        Duration::from_secs(60),
+        || Path::new(&socket).exists(),
+        "socket",
+    );
 
     let primary = field(&rpc(&socket, "pane.list", "{}"), "id");
     let other = field(&rpc(&socket, "pane.create", "{}"), "id");
@@ -182,10 +187,11 @@ fn the_program_in_the_asking_pane_reads_the_choice() {
     assert!(!frame.contains("approve-7Q"), "{frame}");
 
     // The human answers from the view, without focusing the pane.
+    let attached = rpc(&socket, "view.attach", "{}");
     let answered = rpc(
         &socket,
         "view.answer",
-        &format!(r#"{{"id":"{ask}","choice":"Allow"}}"#),
+        &view::params(&attached, &format!(r#"{{"id":"{ask}","choice":"Allow"}}"#)),
     );
     assert!(answered.contains("\"state\":\"answered\""), "{answered}");
     wait_until(
@@ -272,9 +278,13 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|window| window == needle)
 }
 
-fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
+fn wait_until(ready: impl FnMut() -> bool, message: &str) {
+    wait_for(Duration::from_secs(15), ready, message)
+}
+
+fn wait_for(timeout: Duration, mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(15) {
+    while start.elapsed() < timeout {
         if ready() {
             return;
         }
@@ -298,3 +308,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/view.rs"]
+mod view;

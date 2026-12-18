@@ -81,6 +81,7 @@ pub fn open() -> ExitCode {
         )
         .unwrap_or_default();
     let client = client_id(&attached);
+    rpc.view = Some((client.clone(), crate::json_field(&attached, "token")));
     let scale = NSScreen::mainScreen(mtm).map_or(2.0, |screen| screen.backingScaleFactor());
     let Some(renderer) = Renderer::new(scale) else {
         eprintln!("ptyra: no Metal device");
