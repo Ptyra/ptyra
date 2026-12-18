@@ -93,8 +93,16 @@ fn finished_commands_stay_in_the_history() {
     live.feed(b"\x1b]133;C\x07\x1b]133;D;2\x07");
 
     let lines = live.history(3);
-    assert_eq!(lines[0], "1  ls  exit 0  -  client  native");
-    assert_eq!(lines[1], "2  pwd  failed 2  -  client  native");
+    for (line, prefix) in [
+        (&lines[0], "1  ls  exit 0  "),
+        (&lines[1], "2  pwd  failed 2  "),
+    ] {
+        line.strip_prefix(prefix)
+            .and_then(|s| s.strip_suffix("ms  client  native"))
+            .expect("history row")
+            .parse::<u64>()
+            .expect("duration in milliseconds");
+    }
     assert!(lines.len() <= 3);
 
     let (listed, bytes) = live.call(
@@ -433,4 +441,46 @@ fn mouse_and_alt_screen_hide_the_editor() {
     assert_eq!(live.handle_key("q", true, false), b"q");
     assert_eq!(live.status(true, false), "alt");
     assert_eq!(live.status(false, true), "mouse");
+}
+
+#[test]
+fn chunked_editing_and_finished_duration() {
+    let mut live = Live::new();
+    live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+    assert_eq!(
+        live.handle_key("echo hx\x7fello\r", false, false),
+        b"echo hello\n"
+    );
+    live.feed(b"\x1b]133;C\x07\x1b]133;D;0\x07");
+    let row = &live.history(1)[0];
+    assert!(row.starts_with("1  echo hello  exit 0  "), "{row}");
+    assert!(row.contains("ms  client"));
+}
+
+#[test]
+fn escape_sequence_yields_together_and_history_is_single_line() {
+    let mut live = Live::new();
+    live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+    assert_eq!(
+        live.handle_key("abc\x1b[1;5D", false, false),
+        b"abc\x1b[1;5D"
+    );
+    assert!(!live.history(1)[0].contains(char::is_control));
+}
+
+#[test]
+fn view_paste_uses_pane_mode_without_submitting() {
+    let mut bus = ptyra::Bus::open();
+    let pane = bus.primary().to_owned();
+    bus.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
+    let request = r#"{"jsonrpc":"2.0","method":"view.input","id":1,"params":{"paste":"a\nb"}}"#;
+    assert_eq!(bus.call(request, false, false).1, b"a\nb");
+    bus.note_vt(
+        &pane,
+        ptyra::VtState {
+            bracketed: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(bus.call(request, false, false).1, b"\x1b[200~a\nb\x1b[201~");
 }

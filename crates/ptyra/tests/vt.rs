@@ -124,6 +124,32 @@ fn the_wcwidth_mode_still_works_beside_clusters() {
     );
 }
 
+/// Program color reaches the host view. A default cell is not forced to the gray theme.
+#[test]
+fn paint_keeps_program_color_and_leaves_the_default_alone() {
+    let mut screen = Screen::new(2, 24);
+    screen.feed(b"\x1b[38;2;200;10;10mRed\x1b[0m plain");
+    let paint = screen.paint();
+    assert!(
+        paint.contains("\x1b[38;2;200;10;10mRed\x1b[0m plain"),
+        "{paint:?}"
+    );
+    assert!(!paint.contains("216;216;216"), "{paint:?}");
+    assert!(!paint.contains("28;28;28"), "{paint:?}");
+    assert!(paint.contains("\x1b[7m"), "the cursor is drawn, {paint:?}");
+}
+
+/// OSC 8 in the painted view has no control bytes in the URL.
+#[test]
+fn paint_passes_a_link_without_its_control_bytes() {
+    let mut screen = Screen::new(2, 20);
+    screen.feed(b"\x1b]8;;https://x.test\x1b\\Link\x1b]8;;\x1b\\");
+    let paint = screen.paint();
+    assert!(paint.contains("\x1b]8;;https://x.test\x1b\\"), "{paint:?}");
+    assert!(paint.contains("Link"), "{paint:?}");
+    assert!(!paint.contains('\u{7}'), "{paint:?}");
+}
+
 /// OSC 8 and SGR 58 and 59 reach the cell. `view.frame` lists the link.
 #[test]
 fn links_and_underline_colors_reach_the_cell() {
@@ -155,7 +181,105 @@ fn the_terminal_view_passes_links_to_the_host() {
     let server = Server::start("passthrough");
     server.run(r"printf '\033]8;;https://x.test\033\\\114\151\156\153\033]8;;\033\\\n'");
     let shown = attach_output(&server.socket, None, "Link");
-    assert!(shown.contains("\x1b]8;;https://x.test"), "{shown:?}");
+    assert_eq!(
+        shown.matches("\x1b]8;;https://x.test").count(),
+        1,
+        "{shown:?}"
+    );
+}
+
+/// The terminal view passes a program's color through, and does not paint the
+/// server's default gray onto a cell the program left alone.
+#[test]
+fn the_terminal_view_passes_program_color() {
+    let server = Server::start("color");
+    server.run(r"printf '\033[38;2;200;10;10mRed\033[0m plain\n'");
+    let shown = attach_output(&server.socket, None, "38;2;200;10;10");
+    assert!(shown.contains("38;2;200;10;10"), "{shown:?}");
+    assert!(shown.contains("Red"), "{shown:?}");
+    assert!(shown.contains("plain"), "{shown:?}");
+    assert!(!shown.contains("216;216;216"), "{shown:?}");
+}
+
+/// Growing the host window grows the shell. The view keeps three history rows and
+/// one status row, so a 40-row window holds a 36-row shell.
+#[test]
+fn the_terminal_view_follows_the_host_window() {
+    let pair = native_pty_system()
+        .openpty(PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("pty");
+    let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
+    cmd.env("TERM", "xterm-256color");
+    cmd.env_remove("KITTY_WINDOW_ID");
+    cmd.env_remove("TERM_PROGRAM");
+    let mut child = pair.slave.spawn_command(cmd).expect("ptyra");
+    let view_pid = child.process_id();
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut captured = Vec::new();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(12) {
+        while let Ok(bytes) = rx.try_recv() {
+            captured.extend(bytes);
+        }
+        if String::from_utf8_lossy(&captured).contains("edit") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    pair.master
+        .resize(PtySize {
+            rows: 40,
+            cols: 100,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .expect("resize");
+    thread::sleep(Duration::from_millis(400));
+    let mut writer = pair.master.take_writer().expect("writer");
+    writer
+        .write_all(b"printf 'SIZE %s %s\\n' \"$LINES\" \"$COLUMNS\"\r")
+        .expect("keys");
+    let _ = writer.flush();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(8) {
+        while let Ok(bytes) = rx.try_recv() {
+            captured.extend(bytes);
+        }
+        if String::from_utf8_lossy(&captured).contains("SIZE 36 100") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    let shown = String::from_utf8_lossy(&captured).into_owned();
+    if let Some(pid) = view_pid {
+        if let Ok(server) = fs::read_to_string(format!("/tmp/ptyra-{pid}.sock.pid")) {
+            let server = server.trim();
+            if !server.is_empty() {
+                let _ = Command::new("kill").args(["-TERM", server]).status();
+            }
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        shown.contains("SIZE 36 100"),
+        "the shell did not grow with the window: {shown:?}"
+    );
 }
 
 /// OSC 9;4 is pane state in the tree, not a notice.

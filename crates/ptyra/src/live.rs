@@ -205,7 +205,17 @@ impl Live {
         if !bytes.is_empty() {
             self.last_output = Some(Instant::now());
         }
+        self.refresh_clock();
         self.machine.feed(bytes);
+    }
+
+    fn refresh_clock(&mut self) {
+        self.machine.set_now(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+        );
     }
 
     pub fn pending(&self) -> &str {
@@ -239,7 +249,60 @@ impl Live {
 
     /// Bytes that should be written to the pty. An empty vec means the key
     /// stayed in the editor.
-    pub fn handle_key(&mut self, text: &str, alt: bool, mouse: bool) -> Vec<u8> {
+    pub fn handle_key(&mut self, mut text: &str, alt: bool, mouse: bool) -> Vec<u8> {
+        self.refresh_clock();
+        if !self.editor_open(alt, mouse) {
+            return self.key(text, alt, mouse);
+        }
+        let mut bytes = Vec::new();
+        while !text.is_empty() {
+            let n = if text.starts_with('\x1b') {
+                let prefix = if text.starts_with("\x1b[") || text.starts_with("\x1bO") {
+                    2
+                } else {
+                    1
+                };
+                text[prefix..]
+                    .char_indices()
+                    .find(|(_, c)| prefix == 1 || ('@'..='~').contains(c))
+                    .map_or(text.len(), |(i, c)| prefix + i + c.len_utf8())
+            } else {
+                match text.find(|c: char| c.is_ascii_control() || !c.is_ascii()) {
+                    Some(0) => text.chars().next().unwrap().len_utf8(),
+                    Some(n) => n,
+                    None => text.len(),
+                }
+            };
+            bytes.extend(self.key(&text[..n], alt, mouse));
+            text = &text[n..];
+        }
+        bytes
+    }
+
+    pub(crate) fn set_bracketed(&mut self, on: bool) {
+        self.gate.set_bracketed(on);
+    }
+
+    pub(crate) fn paste(&mut self, text: &str, alt: bool, mouse: bool) -> Vec<u8> {
+        if self.ask_is_open() && self.editor_open(alt, mouse) {
+            return Vec::new();
+        }
+        let Ok(bytes) = self.gate.paste(NATIVE, text) else {
+            return Vec::new();
+        };
+        if !self.editor_open(alt, mouse) {
+            return bytes;
+        }
+        let mut line = std::mem::take(&mut self.pending);
+        self.machine.route_keys(&line);
+        self.machine.route_keys(text);
+        line.reserve(bytes.len());
+        let mut out = line.into_bytes();
+        out.extend(bytes);
+        out
+    }
+
+    fn key(&mut self, text: &str, alt: bool, mouse: bool) -> Vec<u8> {
         if self.ask_is_open() && self.editor_open(alt, mouse) {
             return Vec::new();
         }
@@ -284,6 +347,7 @@ impl Live {
         alt: bool,
         mouse: bool,
     ) -> Option<Result<Wait, String>> {
+        self.refresh_clock();
         let value: Value = serde_json::from_str(request).ok()?;
         let method = value
             .get("method")
@@ -527,6 +591,7 @@ impl Live {
     /// One JSON-RPC request. `block.run` returns the bytes to write. `resize`
     /// and `focus` are rejected and return no bytes.
     pub fn call(&mut self, request: &str, alt: bool, mouse: bool) -> (String, Vec<u8>) {
+        self.refresh_clock();
         let value: Value = match serde_json::from_str(request) {
             Ok(value) => value,
             Err(_) => {
@@ -1521,7 +1586,14 @@ fn shell_single(text: &str) -> String {
 }
 
 fn history_line(block: &Block) -> String {
-    let command = block.command_typed.as_deref().unwrap_or("");
+    let command = block
+        .command_typed
+        .as_deref()
+        .unwrap_or("")
+        .split(['\r', '\n'])
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ⏎ ");
     let cwd = block
         .cwd
         .as_deref()
@@ -1529,8 +1601,8 @@ fn history_line(block: &Block) -> String {
         .unwrap_or_default();
     let via = block.via.as_deref().unwrap_or("");
     let principal = block.principal.as_deref().unwrap_or("");
-    let duration = match (block.opened_ms, block.closed_ms) {
-        (Some(start), Some(end)) => format!("{}ms", end.saturating_sub(start)),
+    let duration = match block.duration_ms(None) {
+        Some(ms) => format!("{ms}ms"),
         _ => "-".to_string(),
     };
     let outcome = match (block.state, block.exit_code) {
@@ -1545,6 +1617,7 @@ fn history_line(block: &Block) -> String {
         "{}  {command}{cwd}  {outcome}  {duration}  {via}  {principal}",
         block.id
     )
+    .replace(char::is_control, "")
 }
 
 fn block_json(block: &Block) -> Value {
@@ -1602,4 +1675,36 @@ fn parse_choices(value: Option<&Value>, max_keys: usize) -> Result<Vec<(String, 
         choices.push((label.to_string(), keys.to_string()));
     }
     Ok(choices)
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    #[test]
+    fn duration_excludes_prompt_idle_time() {
+        let mut machine = Machine::new();
+        machine.set_now(0);
+        machine.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+        machine.set_now(2000);
+        machine.route_keys("echo hi");
+        assert!(history_line(&machine.blocks()[0]).contains("edit  -"));
+        machine.feed(b"\x1b]133;C\x07");
+        machine.set_now(2050);
+        machine.feed(b"\x1b]133;D;0\x07");
+        assert!(history_line(&machine.blocks()[0]).contains("exit 0  50ms"));
+    }
+
+    #[test]
+    fn paste_stays_on_one_line_without_merging_commands() {
+        let mut machine = Machine::new();
+        machine.set_now(0);
+        machine.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+        machine.route_keys("echo first\r\n\necho second\x07\n");
+        machine.set_now(2000);
+        machine.feed(b"\x1b]133;D;0\x07");
+        let row = history_line(&machine.blocks()[0]);
+        assert!(row.contains("echo first ⏎ echo second  exit 0  0ms"));
+        assert!(!row.contains(char::is_control));
+    }
 }

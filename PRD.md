@@ -99,6 +99,8 @@ The native client shows the workspace tree, panes, and occupant names with a sta
 
 **Anywhere else.** The pane is the emulator grid. Mouse selection is a client gesture. Mouse reporting still goes to the program when the program asked for it. Those are different paths, which is the bug tmux cannot fix from inside the xterm mouse mode. Scroll position is per client. Search in the primary screen searches that client's scrollback and the block index. Search does not search alternate-screen redraws.
 
+The terminal view uses `view.frame.paint` for colored rows when present and falls back to `text`. It shows the newest history rows in order and clips each row to the host width.
+
 **Blocks.** Rendered as a history view on the primary screen: command, cwd, exit, duration, via (`client` or `api`), principal. Failure is marked from the exit code. Clicking a block selects it and does not focus it. Re-run calls Submit with `command_typed` and the block's cwd. It does not reconstruct the shell's environment.
 
 **Asks.** Shown on the occupant and in a list the human can open without focusing the pane. Answering sends `ask.answer`. The server does not write the answer into the PTY as if it were the human's next key.
@@ -240,7 +242,7 @@ ReportState   { req_id, occupant, state }           # agent client only
 
 `Layout` ops: Split, Close, Move, Zoom, NewTab, NewWorkspace. The server applies the op and broadcasts `LayoutState`. Clients do not predict layout. Last writer wins. Close of a pane aborts its running blocks and wakes waiters.
 
-`Paste` is logical text. The server applies bracketed paste when the emulator mode is on. Clients do not wrap paste themselves. Paste and input frames are bounded by the 16 MiB frame cap, and Submit rejects commands over the pane's canonical line limit before writing.
+`Paste` is logical text. A view sends it as `view.input { paste }`, separate from `keys`. The server applies bracketed paste when the emulator mode is on. Clients do not wrap paste themselves. Paste and input frames are bounded by the 16 MiB frame cap, and Submit rejects commands over the pane's canonical line limit before writing.
 
 `Input` fails with `Busy` unless the caller holds the input lease, or is answering nothing and the pane has no lease and the caller is the size owner (the human at the keyboard). Control clients take the lease explicitly, or via Submit.
 

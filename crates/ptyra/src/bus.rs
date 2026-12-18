@@ -147,6 +147,9 @@ impl Bus {
 
     /// The pane's M33 state, read from its emulator by the main loop.
     pub fn note_vt(&mut self, pane: &str, state: crate::VtState) {
+        if let Some(live) = self.lives.get_mut(pane) {
+            live.set_bracketed(state.bracketed);
+        }
         self.vt.insert(pane.to_string(), state);
     }
 
@@ -939,7 +942,20 @@ impl Bus {
                 .keyboard()
                 .unwrap_or(self.primary.as_str())
                 .to_string();
-            let bytes = self.handle_key_on(&pane, keys, alt, mouse);
+            let (alt, mouse) = self.screen_flags(&pane, alt, mouse);
+            let bytes = if let Some(paste) = params.get("paste") {
+                let Some(text) = paste.as_str().filter(|s| {
+                    s.len() <= crate::frame::MAX_FRAME as usize && params.get("keys").is_none()
+                }) else {
+                    return (rpc_error(&id, "Rejected"), Vec::new());
+                };
+                self.lives
+                    .get_mut(&pane)
+                    .map(|live| live.paste(text, alt, mouse))
+                    .unwrap_or_default()
+            } else {
+                self.handle_key_on(&pane, keys, alt, mouse)
+            };
             self.staged_pane = Some(pane);
             return (rpc_ok(&id, json!({"wrote": bytes.len()})), bytes);
         }
@@ -990,6 +1006,11 @@ impl Bus {
                 .get(&primary)
                 .map(|live| live.screen().to_string())
                 .unwrap_or_default();
+            let paint = self
+                .screens
+                .get(&primary)
+                .map(|screen| screen.lock().expect("screen").paint())
+                .unwrap_or_default();
             let cursor = self.screens.get(&primary).map(|screen| {
                 let (row, col, visible) = screen.lock().expect("screen").cursor();
                 json!({"row": row, "col": col, "visible": visible})
@@ -1003,6 +1024,7 @@ impl Bus {
                 .collect();
             let mut frame = json!({
                 "text": text,
+                "paint": paint,
                 "text_pane": primary,
                 "status": self.status(alt, mouse),
                 "history": self.history(8),

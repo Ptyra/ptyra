@@ -18,6 +18,7 @@ pub struct Block {
     pub principal: Option<String>,
     pub agent_text: Option<String>,
     pub opened_ms: Option<u64>,
+    started_ms: Option<u64>,
     pub closed_ms: Option<u64>,
     pub meta: Option<String>,
     typed_closed: bool,
@@ -27,6 +28,11 @@ pub struct Block {
 }
 
 impl Block {
+    pub(crate) fn duration_ms(&self, now: Option<u64>) -> Option<u64> {
+        let end = self.closed_ms.or(now)?;
+        Some(end.saturating_sub(self.started_ms?))
+    }
+
     /// Where this block's prompt began in the pane's output (M34 prompt jumps).
     pub fn prompt_offset(&self) -> Option<usize> {
         self.out_start
@@ -201,8 +207,10 @@ impl Machine {
     }
 
     fn on_c(&mut self) {
+        let now = self.now_ms;
         if let Some(block) = self.live_mut() {
             if block.state == "input" {
+                block.started_ms = now;
                 block.state = "running";
                 block.typed_closed = true;
             }
@@ -214,6 +222,9 @@ impl Machine {
         let now = self.now_ms;
         if let Some(block) = self.live_mut() {
             if matches!(block.state, "input" | "running") {
+                if block.state == "input" && block.command_typed.is_some() {
+                    block.started_ms = now;
+                }
                 block.state = "finished";
                 block.exit_code = exit_code;
                 block.closed_ms = now;
@@ -253,6 +264,7 @@ impl Machine {
             principal: None,
             agent_text: None,
             opened_ms: self.now_ms,
+            started_ms: None,
             closed_ms: None,
             meta: None,
             typed_closed: false,
@@ -330,6 +342,7 @@ impl Machine {
             principal: Some(principal.to_string()),
             agent_text: Some(text.to_string()),
             opened_ms: self.now_ms,
+            started_ms: None,
             closed_ms: self.now_ms,
             meta: None,
             typed_closed: true,

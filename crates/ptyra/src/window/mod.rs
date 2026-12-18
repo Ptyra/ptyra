@@ -21,8 +21,8 @@ use objc2::runtime::ProtocolObject;
 use objc2::{sel, AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSAutoresizingMaskOptions, NSBackingStoreType,
-    NSButton, NSEventMask, NSImage, NSImageView, NSLayoutAttribute, NSLineBreakMode, NSMenu,
-    NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSSearchField, NSStackView,
+    NSButton, NSColor, NSEventMask, NSImage, NSImageView, NSLayoutAttribute, NSLineBreakMode,
+    NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSSearchField, NSStackView,
     NSStackViewGravity, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
     NSWindowStyleMask,
 };
@@ -151,7 +151,7 @@ pub fn open() -> ExitCode {
                     if let Some(text) = text {
                         let _ = rpc.call(
                             "view.input",
-                            &json!({"client": client, "keys": text.to_string()}).to_string(),
+                            &json!({"client": client, "paste": text.to_string()}).to_string(),
                         );
                     }
                 }
@@ -392,7 +392,23 @@ fn label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
 fn heading(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
     let field = label(mtm, text);
     field.setFont(Some(&objc2_app_kit::NSFont::boldSystemFontOfSize(12.0)));
+    field.setTextColor(Some(&NSColor::systemBlueColor()));
     field
+}
+
+fn colored_label(mtm: MainThreadMarker, text: &str, color: &NSColor) -> Retained<NSTextField> {
+    let field = label(mtm, text);
+    field.setTextColor(Some(color));
+    field
+}
+
+fn history_color(line: &str) -> Retained<NSColor> {
+    match super::history_tone(line) {
+        super::HistoryTone::Failed => NSColor::systemRedColor(),
+        super::HistoryTone::Running => NSColor::systemCyanColor(),
+        super::HistoryTone::Ok => NSColor::systemGreenColor(),
+        super::HistoryTone::Dim => NSColor::secondaryLabelColor(),
+    }
 }
 
 fn button(
@@ -721,13 +737,17 @@ impl Ui {
         clear(&self.history);
         for row in frame["history"].as_array().into_iter().flatten() {
             if let Some(text) = row.as_str().filter(|text| !text.is_empty()) {
-                self.history.addArrangedSubview(&label(mtm, text));
+                let color = history_color(text);
+                self.history
+                    .addArrangedSubview(&colored_label(mtm, text, &color));
             }
         }
         clear(&self.asks);
         for ask in frame["asks"].as_array().into_iter().flatten() {
             let prompt = ask["prompt"].as_str().unwrap_or("");
-            self.asks.addArrangedSubview(&label(mtm, prompt));
+            let color = NSColor::systemOrangeColor();
+            self.asks
+                .addArrangedSubview(&colored_label(mtm, prompt, &color));
             let choices = stack(mtm, false);
             for (index, (id, choice, _)) in answers.iter().enumerate() {
                 if *id == ask["id"] {

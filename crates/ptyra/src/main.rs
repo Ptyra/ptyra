@@ -20,10 +20,19 @@ static STOP: AtomicBool = AtomicBool::new(false);
 /// The write end of a pipe whose reader wakes the main loop (M36). A signal handler
 /// may only call async-signal-safe functions, and `write` is one.
 static STOP_PIPE: AtomicI32 = AtomicI32::new(-1);
+/// The write end of a pipe the terminal view reads when the host window changes.
+static WINCH_PIPE: AtomicI32 = AtomicI32::new(-1);
 
 extern "C" fn on_stop(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
     let fd = STOP_PIPE.load(Ordering::Relaxed);
+    if fd >= 0 {
+        unsafe { libc::write(fd, [1u8].as_ptr().cast(), 1) };
+    }
+}
+
+extern "C" fn on_winch(_: libc::c_int) {
+    let fd = WINCH_PIPE.load(Ordering::Relaxed);
     if fd >= 0 {
         unsafe { libc::write(fd, [1u8].as_ptr().cast(), 1) };
     }
@@ -927,6 +936,53 @@ fn snapshot(socket: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+#[derive(Default)]
+struct HostInput {
+    pending: Vec<u8>,
+    paste: Option<Vec<u8>>,
+}
+
+impl HostInput {
+    fn push(&mut self, bytes: &[u8]) -> Vec<serde_json::Value> {
+        let mut events = Vec::new();
+        let mut keys = Vec::new();
+        for &byte in bytes {
+            let marker = if self.paste.is_some() {
+                b"\x1b[201~"
+            } else {
+                b"\x1b[200~"
+            };
+            self.pending.push(byte);
+            while !marker.starts_with(&self.pending) {
+                let b = self.pending.remove(0);
+                let dest = self.paste.as_mut().unwrap_or(&mut keys);
+                // Keep one byte past the cap to reject the entire paste at its end.
+                if dest.len() <= ptyra::frame::MAX_FRAME as usize {
+                    dest.push(b);
+                }
+            }
+            if self.pending == marker {
+                self.pending.clear();
+                if let Some(text) = self.paste.take() {
+                    if text.len() <= ptyra::frame::MAX_FRAME as usize {
+                        events.push(serde_json::json!({"paste": String::from_utf8_lossy(&text)}));
+                    }
+                } else {
+                    if !keys.is_empty() {
+                        events.push(serde_json::json!({"keys": String::from_utf8_lossy(&keys)}));
+                        keys.clear();
+                    }
+                    self.paste = Some(Vec::new());
+                }
+            }
+        }
+        if !keys.is_empty() {
+            events.push(serde_json::json!({"keys": String::from_utf8_lossy(&keys)}));
+        }
+        events
+    }
+}
+
 fn tty_view(socket: &Path) -> ExitCode {
     let mut rpc = match Rpc::connect(socket) {
         Ok(rpc) => rpc,
@@ -945,29 +1001,71 @@ fn tty_view(socket: &Path) -> ExitCode {
     let client = json_field(&attached, "id");
     let mut placed = String::new();
     let raw = RawTerm::enter();
-    let (rows, _cols) = window_size();
+    let (mut rows, mut cols) = window_size();
     // Keys and frames arrive on one channel, so the view waits on both and polls
     // neither (M36). A frame call holds until the frame differs from the last one.
     enum Input {
-        Keys(Vec<u8>),
+        Keys(serde_json::Value),
         Frame(Option<String>),
+        Winch,
     }
     let (tx, rx) = mpsc::channel::<Input>();
     let keys_tx = tx.clone();
     thread::spawn(move || {
         let mut stdin = io::stdin();
         let mut buf = [0u8; 1024];
+        let mut input = HostInput::default();
         loop {
+            // Give a standalone Escape key a bounded wait for a paste prefix.
+            if input.paste.is_none() && !input.pending.is_empty() {
+                let mut fd = libc::pollfd {
+                    fd: 0,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                if unsafe { libc::poll(&mut fd, 1, 50) } == 0 {
+                    let keys = serde_json::json!({"keys": String::from_utf8_lossy(&input.pending)});
+                    input.pending.clear();
+                    if keys_tx.send(Input::Keys(keys)).is_err() {
+                        return;
+                    }
+                }
+            }
             match stdin.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if keys_tx.send(Input::Keys(buf[..n].to_vec())).is_err() {
-                        break;
+                    for event in input.push(&buf[..n]) {
+                        if keys_tx.send(Input::Keys(event)).is_err() {
+                            return;
+                        }
                     }
                 }
             }
         }
     });
+    let winch_tx = tx.clone();
+    let mut pipes = [0; 2];
+    if unsafe { libc::pipe(pipes.as_mut_ptr()) } == 0 {
+        let flags = unsafe { libc::fcntl(pipes[1], libc::F_GETFL) };
+        unsafe { libc::fcntl(pipes[1], libc::F_SETFL, flags | libc::O_NONBLOCK) };
+        WINCH_PIPE.store(pipes[1], Ordering::Relaxed);
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = on_winch as *const () as libc::sighandler_t;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut action.sa_mask);
+            libc::sigaction(libc::SIGWINCH, &action, std::ptr::null_mut());
+        }
+        thread::spawn(move || {
+            let mut buf = [0u8; 32];
+            loop {
+                let n = unsafe { libc::read(pipes[0], buf.as_mut_ptr().cast(), buf.len()) };
+                if n <= 0 || winch_tx.send(Input::Winch).is_err() {
+                    break;
+                }
+            }
+        });
+    }
     let frame_socket = socket.to_path_buf();
     let frame_client = client.clone();
     thread::spawn(move || {
@@ -995,19 +1093,27 @@ fn tty_view(socket: &Path) -> ExitCode {
         }
     });
     let mut stdout = io::stdout();
-    let _ = stdout.write_all(b"\x1b[?25l\x1b[2J");
+    let _ = stdout.write_all(b"\x1b[?2004h\x1b[?25l\x1b[2J");
     let mut last = String::new();
     // The program's kitty keyboard flags, as last pushed to the host (M33).
     let mut mirrored = 0u8;
     loop {
         let line = match rx.recv() {
-            Ok(Input::Keys(bytes)) => {
-                let keys = String::from_utf8_lossy(&bytes);
-                let params = serde_json::json!({"keys": keys}).to_string();
-                if rpc.call("view.input", &params).is_err() {
+            Ok(Input::Keys(params)) => {
+                if rpc.call("view.input", &params.to_string()).is_err() {
                     restore_cursor(&mut stdout, mirrored);
                     drop(raw);
                     return ExitCode::SUCCESS;
+                }
+                continue;
+            }
+            Ok(Input::Winch) => {
+                let (next_rows, next_cols) = window_size();
+                if next_rows != rows || next_cols != cols {
+                    rows = next_rows;
+                    cols = next_cols;
+                    push_size(socket, rows, cols);
+                    last.clear();
                 }
                 continue;
             }
@@ -1018,7 +1124,8 @@ fn tty_view(socket: &Path) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
         };
-        if let Some((text, history, status)) = frame(&line) {
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+        if let Some((text, paint, history, status)) = frame(&value) {
             let images = if kitty {
                 shown_images(&line, Live::layout(rows).0)
             } else {
@@ -1026,9 +1133,18 @@ fn tty_view(socket: &Path) -> ExitCode {
             };
             let listed = serde_json::to_string(&images).unwrap_or_default();
             let links = frame_links(&line);
-            let view = format!("{text}\n{status}\n{}\n{links:?}", history.join("\n"));
+            let grid_links: &[_] = if paint.is_empty() { &links } else { &[] };
+            let grid = if paint.is_empty() {
+                text.as_str()
+            } else {
+                paint.as_str()
+            };
+            let view = format!(
+                "{text}\n{paint}\n{status}\n{}\n{links:?}",
+                history.join("\n")
+            );
             if view != last || listed != placed {
-                draw(&mut stdout, &text, &links, &history, &status, rows);
+                draw(&mut stdout, grid, grid_links, &history, &status, rows, cols);
                 if kitty {
                     place_images(&mut stdout, &mut rpc, &client, &images);
                 }
@@ -1119,10 +1235,14 @@ fn place_images(
     let _ = stdout.flush();
 }
 
-fn frame(line: &str) -> Option<(String, Vec<String>, String)> {
-    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+fn frame(value: &serde_json::Value) -> Option<(String, String, Vec<String>, String)> {
     let result = value.get("result")?;
     let text = result.get("text")?.as_str()?.to_string();
+    let paint = result
+        .get("paint")
+        .and_then(|paint| paint.as_str())
+        .unwrap_or("")
+        .to_string();
     let status = result
         .get("status")
         .and_then(|status| status.as_str())
@@ -1134,7 +1254,13 @@ fn frame(line: &str) -> Option<(String, Vec<String>, String)> {
             .trim()
             .to_string();
     }
-    let status = if chrome.is_empty() {
+    let status = if status.starts_with("ask ")
+        && result["asks"]
+            .as_array()
+            .is_some_and(|asks| !asks.is_empty())
+    {
+        chrome
+    } else if chrome.is_empty() {
         status
     } else {
         format!("{status}  {chrome}")
@@ -1148,7 +1274,7 @@ fn frame(line: &str) -> Option<(String, Vec<String>, String)> {
                 .collect()
         })
         .unwrap_or_default();
-    Some((text, history, status))
+    Some((text, paint, history, status))
 }
 
 fn frame_chrome(result: &serde_json::Value) -> String {
@@ -1203,7 +1329,7 @@ fn restore_cursor(stdout: &mut impl Write, mirrored: u8) {
     if mirrored != 0 {
         let _ = stdout.write_all(host_kitty_flags(mirrored, 0).as_bytes());
     }
-    let _ = stdout.write_all(b"\x1b[?25h");
+    let _ = stdout.write_all(b"\x1b[?2004l\x1b[?25h");
     let _ = stdout.flush();
 }
 
@@ -1519,6 +1645,96 @@ fn settle(held: &mut Vec<Held>, bus: &Bus, alt: bool, mouse: bool) {
     });
 }
 
+enum HistoryTone {
+    Failed,
+    Running,
+    Ok,
+    Dim,
+}
+
+fn history_tone(line: &str) -> HistoryTone {
+    if line.contains("  failed ") {
+        HistoryTone::Failed
+    } else if line.contains("  running") {
+        HistoryTone::Running
+    } else if line.contains("  exit 0") || line.contains("  done") {
+        HistoryTone::Ok
+    } else {
+        HistoryTone::Dim
+    }
+}
+
+fn history_sgr(line: &str) -> &'static str {
+    match history_tone(line) {
+        HistoryTone::Failed => "31",
+        HistoryTone::Running => "36",
+        HistoryTone::Ok => "32",
+        HistoryTone::Dim => "2",
+    }
+}
+
+fn status_sgr(status: &str) -> &'static str {
+    if status.starts_with("ask ") || status.contains(" ask ") {
+        "97;45"
+    } else if status.contains("[echo off:") {
+        "30;43"
+    } else if status.contains("exit ") && !status.contains("exit 0") {
+        "97;41"
+    } else if status.starts_with("running") {
+        "30;46"
+    } else if status.starts_with("edit") {
+        "30;42"
+    } else {
+        "97;44"
+    }
+}
+
+fn clip(mut text: &str, cols: u16, paint: bool) -> String {
+    use unicode_width::UnicodeWidthChar;
+    let mut left = usize::from(cols);
+    let mut out = String::new();
+    let mut linked = false;
+    while !text.is_empty() {
+        if paint {
+            if let Some((url, rest)) = text
+                .strip_prefix("\x1b]8;;")
+                .and_then(|s| s.split_once("\x1b\\"))
+            {
+                if !url.contains(char::is_control) {
+                    out.push_str(&text[..text.len() - rest.len()]);
+                    linked = !url.is_empty();
+                }
+                text = rest;
+                continue;
+            }
+        }
+        if paint && text.starts_with("\x1b[") {
+            let end = text[2..]
+                .bytes()
+                .take_while(|b| b.is_ascii_digit() || *b == b';' || *b == b':')
+                .count()
+                + 2;
+            if text.as_bytes().get(end) == Some(&b'm') {
+                out.push_str(&text[..=end]);
+                text = &text[end + 1..];
+                continue;
+            }
+        }
+        let ch = text.chars().next().unwrap();
+        text = &text[ch.len_utf8()..];
+        let Some(width) = ch.width() else { continue };
+        if width > left {
+            break;
+        }
+        left -= width;
+        out.push(ch);
+    }
+    if linked {
+        out.push_str("\x1b]8;;\x1b\\");
+    }
+    out
+}
+
 fn draw(
     stdout: &mut impl Write,
     text: &str,
@@ -1526,20 +1742,35 @@ fn draw(
     history: &[String],
     status: &str,
     rows: u16,
+    cols: u16,
 ) {
     let (grid_rows, history_rows) = Live::layout(rows);
     let mut out = String::from("\x1b[H");
     for (index, line) in text.split('\n').take(usize::from(grid_rows)).enumerate() {
-        let line = linked(line, index, links);
-        out.push_str(&format!("\x1b[{};1H{}\x1b[K", index + 1, line));
+        let row = index + 1;
+        let line = clip(line, cols, true);
+        let line = if links.is_empty() {
+            line
+        } else {
+            linked(&line, index, links)
+        };
+        out.push_str(&format!("\x1b[{row};1H\x1b[K{line}\x1b[0m"));
+        if !links.is_empty() {
+            out.push_str("\x1b]8;;\x1b\\");
+        }
     }
+    let history = &history[history.len().saturating_sub(usize::from(history_rows))..];
     for slot in 0..usize::from(history_rows) {
         let line = history.get(slot).map(String::as_str).unwrap_or("");
         let row = grid_rows + 1 + u16::try_from(slot).unwrap_or(0);
-        out.push_str(&format!("\x1b[{row};1H{line}\x1b[K"));
+        let sgr = history_sgr(line);
+        let line = clip(line, cols, false);
+        out.push_str(&format!("\x1b[{row};1H\x1b[K\x1b[{sgr}m{line}\x1b[0m"));
     }
     if rows > 1 {
-        out.push_str(&format!("\x1b[{rows};1H\x1b[7m{status}\x1b[27m\x1b[K"));
+        let sgr = status_sgr(status);
+        let status = clip(status, cols.saturating_sub(1), false);
+        out.push_str(&format!("\x1b[{rows};1H\x1b[{sgr}m{status}\x1b[K\x1b[0m"));
     }
     let _ = stdout.write_all(out.as_bytes());
     let _ = stdout.flush();
@@ -1552,10 +1783,51 @@ fn window_size() -> (u16, u16) {
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    if unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut size) } == -1 || size.ws_row == 0 {
+    if unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut size) } == -1
+        || size.ws_row == 0
+        || size.ws_col == 0
+    {
         return (24, 80);
     }
     (size.ws_row, size.ws_col)
+}
+
+/// The host window changed. A one-shot grid client asks for the new size, then
+/// leaves. The earliest grid client still attached is the size owner, so a native
+/// window that connected first keeps the size and this write changes nothing.
+fn push_size(control: &Path, rows: u16, cols: u16) {
+    let (rows, _) = Live::layout(rows);
+    if rows == 0 || cols == 0 {
+        return;
+    }
+    let Ok(pid) = fs::read_to_string(format!("{}.pid", control.display())) else {
+        return;
+    };
+    let path = format!("/tmp/ptyra-{}.grid.sock", pid.trim());
+    let Ok(mut stream) = UnixStream::connect(&path) else {
+        return;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
+    let hello = match env::var("PTYRA_ACCOUNT") {
+        Ok(account) if !account.is_empty() => format!(
+            r#"{{"proto":1,"caps":[],"principal":{}}}"#,
+            serde_json::to_string(&account).unwrap_or_else(|_| "\"\"".to_string())
+        ),
+        _ => r#"{"proto":1,"caps":[]}"#.to_string(),
+    };
+    if writeln!(stream, "{hello}").is_err() {
+        return;
+    }
+    let mut welcome = String::new();
+    let Ok(cloned) = stream.try_clone() else {
+        return;
+    };
+    if BufReader::new(cloned).read_line(&mut welcome).is_err() {
+        return;
+    }
+    let _ = writeln!(stream, r#"{{"resize":{{"rows":{rows},"cols":{cols}}}}}"#);
+    let _ = stream.flush();
 }
 
 struct RawTerm {
@@ -1584,5 +1856,85 @@ impl Drop for RawTerm {
         unsafe {
             libc::tcsetattr(0, libc::TCSANOW, &self.original);
         }
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::{history_tone, status_sgr, HistoryTone};
+    #[test]
+    fn paste_boundaries_span_reads() {
+        let mut input = super::HostInput::default();
+        assert_eq!(input.push(b"a\x1b[20")[0]["keys"], "a");
+        assert!(input.push(b"0~echo\nhi\x1b[2").is_empty());
+        let events = input.push(b"01~b");
+        assert_eq!(events[0]["paste"], "echo\nhi");
+        assert_eq!(events[1]["keys"], "b");
+    }
+
+    #[test]
+    fn asks_across_panes_appear_once() {
+        let result = r#"{"result":{"text":"","status":"ask First","asks":[{"prompt":"First"},{"prompt":"Second"}]}}"#;
+        assert_eq!(
+            super::frame(&serde_json::from_str(result).unwrap())
+                .unwrap()
+                .3,
+            "ask First  ask Second"
+        );
+    }
+
+    #[test]
+    fn newest_history_and_cell_limits() {
+        assert_eq!(super::clip("\x1b[32m界界", 3, true), "\x1b[32m界");
+        let mut out = Vec::new();
+        super::draw(
+            &mut out,
+            "",
+            &[],
+            &["old".into(), "two".into(), "three".into(), "four!".into()],
+            "a界界",
+            6,
+            4,
+        );
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            !text.contains("old")
+                && text.contains("two")
+                && text.contains("four")
+                && !text.contains('!')
+        );
+        assert!(text.contains("a界") && !text.contains("界界"));
+    }
+
+    #[test]
+    fn history_and_status_colors_follow_the_outcome() {
+        assert!(matches!(
+            history_tone("7  ls  failed 2  4ms    "),
+            HistoryTone::Failed
+        ));
+        assert!(matches!(
+            history_tone("7  ls  exit 0  4ms    "),
+            HistoryTone::Ok
+        ));
+        assert!(matches!(
+            history_tone("7  ls  done  4ms    "),
+            HistoryTone::Ok
+        ));
+        assert!(matches!(
+            history_tone("7  ls  running  -    "),
+            HistoryTone::Running
+        ));
+        assert!(matches!(
+            history_tone("7  ls  edit  -    "),
+            HistoryTone::Dim
+        ));
+        assert_eq!(status_sgr("ask Ship it?"), "97;45");
+        assert_eq!(status_sgr("edit  ask Ship it?"), "97;45");
+        assert_eq!(status_sgr("edit  [echo off: input not logged]"), "30;43");
+        assert_eq!(status_sgr("done exit 2"), "97;41");
+        assert_eq!(status_sgr("edit  exit 2"), "97;41");
+        assert_eq!(status_sgr("edit  exit 0"), "30;42");
+        assert_eq!(status_sgr("running ls"), "30;46");
+        assert_eq!(status_sgr("raw"), "97;44");
     }
 }

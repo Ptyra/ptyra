@@ -197,6 +197,54 @@ fn a_resize_at_the_prompt_leaves_one_prompt() {
     }
 }
 
+/// A precmd added after the hooks (as powerlevel10k does) may replace PS1.
+/// The next prompt still carries the marks, so the editor takes another line.
+#[test]
+fn a_late_prompt_hook_keeps_the_editor_open() {
+    let Some(shell) = find("/bin/zsh") else {
+        eprintln!("skip /bin/zsh: not installed");
+        return;
+    };
+    let home = scratch("late-ps1");
+    fs::write(
+        home.join(".zshrc"),
+        "_late_init() { precmd_functions+=(_late_prompt) }\n\
+         _late_prompt() { PS1='READY %# ' }\n\
+         precmd_functions+=(_late_init)\n",
+    )
+    .unwrap();
+    let home = home.display().to_string();
+    let server = Server::start(
+        "late-ps1",
+        &shell,
+        &[("PTYRA_SKIP_USER_RC", ""), ("HOME", home.as_str())],
+    );
+    server.run("true");
+    let mut status = String::new();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        status = json(&server.rpc("view.frame", "{}"))["result"]["status"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if status.starts_with("edit") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        status.starts_with("edit"),
+        "the prompt after a replaced PS1 did not open the editor: {status}"
+    );
+    let typed = server.rpc("view.input", r#"{"keys":"z"}"#);
+    assert!(typed.contains("\"wrote\":0"), "{typed}");
+    let status = json(&server.rpc("view.frame", "{}"))["result"]["status"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    assert!(status.contains('z'), "{status}");
+}
+
 /// `PTYRA_SUDO=1` wraps sudo to keep TERM. Without it, sudo is the plain command.
 #[test]
 fn the_sudo_wrapper_is_opt_in() {

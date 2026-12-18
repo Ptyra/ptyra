@@ -256,6 +256,7 @@ pub struct VtState {
     pub cursor: (u16, u16),
     /// Mode 1 (DECCKM): arrow keys are `ESC O` rather than `ESC [`.
     pub app_cursor: bool,
+    pub bracketed: bool,
 }
 
 /// `GhosttyMouseShape` order.
@@ -360,6 +361,37 @@ impl Screen {
         }
     }
 
+    /// The grid as SGR for a host terminal. Default colors stay unset, so the
+    /// host theme shows through. A visible cursor is drawn inverse.
+    pub fn paint(&self) -> String {
+        let mut rows = self.snapshot("", 0).rows;
+        let (crow, ccol, visible) = self.cursor();
+        if visible {
+            if let Some(row) = rows.get_mut(usize::from(crow)) {
+                let col = usize::from(ccol);
+                if row.get(col).is_some_and(|cell| cell.width == 0) {
+                    if let Some(cell) = col.checked_sub(1).and_then(|prev| row.get_mut(prev)) {
+                        cell.attrs.inverse = !cell.attrs.inverse;
+                    }
+                }
+                if let Some(cell) = row.get_mut(col) {
+                    cell.attrs.inverse = !cell.attrs.inverse;
+                }
+            }
+        }
+        let mut out = String::new();
+        for (y, row) in rows.iter_mut().enumerate() {
+            if y > 0 {
+                out.push('\n');
+            }
+            while row.last().is_some_and(blank_default) {
+                row.pop();
+            }
+            write_row(&mut out, row);
+        }
+        out
+    }
+
     /// A new size for the emulator. Zero rows or columns is ignored.
     pub fn resize(&mut self, rows: u16, cols: u16) {
         if rows > 0 && cols > 0 && self.term.resize(rows, cols) {
@@ -430,6 +462,7 @@ impl Screen {
             sync: self.sync(),
             links: self.links(),
             cursor: self.term.cursor(),
+            bracketed: self.term.mode(2004) == Some(true),
             app_cursor: self.term.mode(1) == Some(true),
         }
     }
@@ -589,5 +622,144 @@ impl Screen {
             underline_color: resolve(cell.underline_color),
             link: cell.link,
         }
+    }
+}
+
+fn blank_default(cell: &frame::WireCell) -> bool {
+    cell.link.is_none()
+        && cell.fg == frame::Color::Default
+        && cell.bg == frame::Color::Default
+        && cell.underline.style == "none"
+        && cell.underline.color == frame::Color::Default
+        && cell.attrs == frame::Attrs::default()
+        && cell.width != 2
+        && cell.text.chars().all(|ch| ch == ' ' || ch.is_control())
+}
+
+fn write_row(out: &mut String, row: &[frame::WireCell]) {
+    let mut open: Option<String> = None;
+    for run in frame::runs(row) {
+        let Some(cell) = run.first() else {
+            continue;
+        };
+        let url = cell
+            .link
+            .as_deref()
+            .map(visible_chars)
+            .filter(|url| !url.is_empty());
+        if url.as_deref() != open.as_deref() {
+            if open.is_some() {
+                out.push_str("\x1b]8;;\x1b\\");
+            }
+            if let Some(url) = &url {
+                out.push_str(&format!("\x1b]8;;{url}\x1b\\"));
+            }
+            open = url;
+        }
+        let styled = write_sgr(out, cell);
+        for cell in run.iter() {
+            push_cell(out, cell);
+        }
+        if styled {
+            out.push_str("\x1b[0m");
+        }
+    }
+    if open.is_some() {
+        out.push_str("\x1b]8;;\x1b\\");
+    }
+}
+
+fn visible_chars(text: &str) -> String {
+    text.chars().filter(|ch| !ch.is_control()).collect()
+}
+
+fn push_cell(out: &mut String, cell: &frame::WireCell) {
+    if cell.width == 0 {
+        return;
+    }
+    if cell.attrs.hidden {
+        out.push(' ');
+        return;
+    }
+    let start = out.len();
+    for ch in cell.text.chars() {
+        if !ch.is_control() {
+            out.push(ch);
+        }
+    }
+    if out.len() == start {
+        out.push(' ');
+    }
+}
+
+/// Writes one SGR for `cell` when it has a color or an attribute. Default colors
+/// are left unset.
+fn write_sgr(out: &mut String, cell: &frame::WireCell) -> bool {
+    let mark = out.len();
+    {
+        let mut param = |part: &str| {
+            if out.len() == mark {
+                out.push_str("\x1b[");
+            } else {
+                out.push(';');
+            }
+            out.push_str(part);
+        };
+        if cell.attrs.bold {
+            param("1");
+        }
+        if cell.attrs.dim {
+            param("2");
+        }
+        if cell.attrs.italic {
+            param("3");
+        }
+        if let Some(style) = match cell.underline.style.as_str() {
+            "double" => Some("21"),
+            "curly" => Some("4:3"),
+            "dotted" => Some("4:4"),
+            "dashed" => Some("4:5"),
+            "single" => Some("4"),
+            _ => None,
+        } {
+            param(style);
+        }
+        if cell.attrs.blink {
+            param("5");
+        }
+        if cell.attrs.inverse {
+            param("7");
+        }
+        if cell.attrs.hidden {
+            param("8");
+        }
+        if cell.attrs.strike {
+            param("9");
+        }
+        if let Some(color) = color_param("38", cell.fg) {
+            param(&color);
+        }
+        if let Some(color) = color_param("48", cell.bg) {
+            param(&color);
+        }
+        if cell.underline.style != "none" {
+            if let Some(color) = color_param("58", cell.underline.color) {
+                param(&color);
+            }
+        }
+    }
+    if out.len() > mark {
+        out.push('m');
+        true
+    } else {
+        false
+    }
+}
+
+fn color_param(kind: &str, color: frame::Color) -> Option<String> {
+    match color {
+        frame::Color::Default => None,
+        frame::Color::Indexed(index) => Some(format!("{kind};5;{index}")),
+        frame::Color::Rgb(red, green, blue) => Some(format!("{kind};2;{red};{green};{blue}")),
     }
 }

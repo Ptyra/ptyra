@@ -13,6 +13,9 @@ fi
 
 /// zsh hooks (M34). `D` runs first, before other precmd hooks change `$?`. The marks
 /// go into PS1 last, so a prompt zsh redraws after SIGWINCH sends `A` again.
+/// A theme can append its own precmd after these hooks and replace PS1 there
+/// (powerlevel10k's `_p9k_precmd` does). The mark wraps that function so the
+/// prompt zsh prints still carries `A` and `B`, and the editor opens again.
 const ZSH_HOOKS: &str = r#"
 typeset -g __term_nonce=${PTYRA_NONCE-}
 unset PTYRA_NONCE
@@ -20,11 +23,23 @@ __term_precmd() {
   local ec=$?
   print -n "\e]133;D;${ec}\a\e]7;file://${HOST}${PWD}\a"
 }
-__term_mark() {
+__term_wrap_ps1() {
   if [[ $PS1 != *$'\e]133;A'* ]]; then
     [[ $PS1 == *[^%]% || $PS1 == % ]] && PS1=$PS1%
     PS1=$'%{\e]133;A;click_events=1\a%}'"$PS1"$'%{\e]133;B\a%}'
   fi
+}
+__term_mark() {
+  local last=${precmd_functions[-1]-}
+  if [[ -n $last && $last != __term_mark && $last =~ '^[_A-Za-z][_A-Za-z0-9]*$' && ${functions[$last]-} != *__term_wrap_ps1* ]]; then
+    if functions -c "$last" "__term_saved_${last}" 2>/dev/null; then
+      builtin eval "function ${last}() { __term_saved_${last} \"\$@\"; __term_wrap_ps1 }"
+    fi
+  fi
+  if [[ -n $last && $last != __term_mark ]]; then
+    precmd_functions=(${precmd_functions:#__term_mark} __term_mark)
+  fi
+  __term_wrap_ps1
 }
 __term_preexec() {
   local line=${1:-$3}

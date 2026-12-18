@@ -532,15 +532,11 @@ impl Desk {
 
 fn history_row(block: &Block, now: Option<u64>) -> Option<HistoryRow> {
     let command = block.command_typed.clone()?;
-    let duration_ms = block.opened_ms.map(|start| {
-        let end = block.closed_ms.or(now).unwrap_or(start);
-        end.saturating_sub(start)
-    });
     Some(HistoryRow {
         command,
         cwd: block.cwd.clone(),
         exit_code: block.exit_code,
-        duration_ms,
+        duration_ms: block.duration_ms(now),
         via: block.via.clone(),
         principal: block.principal.clone(),
         failed: block.exit_code.is_some_and(|code| code != 0),
