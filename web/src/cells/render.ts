@@ -1,0 +1,352 @@
+import type { Cell, Color, Screen } from "../source.ts";
+import { atlasFor, makeBatch, pushGlyph, type GlyphBatch } from "./atlas.ts";
+
+export type Metrics = { cellW: number; cellH: number; font: string };
+
+type Rgb = [number, number, number];
+
+const FALLBACK_FG: Rgb = [0xd8, 0xd8, 0xd8];
+const FALLBACK_BG: Rgb = [0x1c, 0x1c, 0x1c];
+
+const XTERM_BASE: Rgb[] = [
+  [0, 0, 0],
+  [205, 0, 0],
+  [0, 205, 0],
+  [205, 205, 0],
+  [0, 0, 238],
+  [205, 0, 205],
+  [0, 205, 205],
+  [229, 229, 229],
+  [127, 127, 127],
+  [255, 0, 0],
+  [0, 255, 0],
+  [255, 255, 0],
+  [92, 92, 255],
+  [255, 0, 255],
+  [0, 255, 255],
+  [255, 255, 255],
+];
+
+const cssCache = new Map<number, string>();
+
+function css([r, g, b]: Rgb): string {
+  const key = (r << 16) | (g << 8) | b;
+  const hit = cssCache.get(key);
+  if (hit) {
+    return hit;
+  }
+  const value = `rgb(${r}, ${g}, ${b})`;
+  cssCache.set(key, value);
+  return value;
+}
+
+const glyphBatch: GlyphBatch = makeBatch();
+
+function xterm(index: number): Rgb {
+  if (index <= 15) {
+    return XTERM_BASE[index] ?? FALLBACK_FG;
+  }
+  if (index <= 231) {
+    const n = index - 16;
+    const level = (v: number) => (v === 0 ? 0 : 55 + v * 40);
+    return [level(Math.floor(n / 36)), level(Math.floor(n / 6) % 6), level(n % 6)];
+  }
+  const gray = 8 + (index - 232) * 10;
+  return [gray, gray, gray];
+}
+
+function fromPalette(palette: Screen["palette"], index: number): Rgb | undefined {
+  const entry = palette[index];
+  if (!entry) {
+    return undefined;
+  }
+  return [entry[0], entry[1], entry[2]];
+}
+
+function defaults(palette: Screen["palette"]): { fg: Rgb; bg: Rgb } {
+  if (palette.length >= 258) {
+    return {
+      fg: fromPalette(palette, 256) ?? FALLBACK_FG,
+      bg: fromPalette(palette, 257) ?? FALLBACK_BG,
+    };
+  }
+  if (palette.length >= 8) {
+    return {
+      fg: fromPalette(palette, 7) ?? FALLBACK_FG,
+      bg: fromPalette(palette, 0) ?? FALLBACK_BG,
+    };
+  }
+  return { fg: FALLBACK_FG, bg: FALLBACK_BG };
+}
+
+function resolve(color: Color, palette: Screen["palette"], fallback: Rgb): Rgb {
+  if (color.kind === "rgb") {
+    return [color.r, color.g, color.b];
+  }
+  if (color.kind === "indexed") {
+    return fromPalette(palette, color.index) ?? xterm(color.index);
+  }
+  return fallback;
+}
+
+function colorsOf(cell: Cell, palette: Screen["palette"], look: { fg: Rgb; bg: Rgb }): { fg: Rgb; bg: Rgb } {
+  let fg = resolve(cell.fg, palette, look.fg);
+  let bg = resolve(cell.bg, palette, look.bg);
+  if (cell.attrs.inverse) {
+    const swap = fg;
+    fg = bg;
+    bg = swap;
+  }
+  return { fg, bg };
+}
+
+function sameRgb(a: Rgb, b: Rgb): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
+function sameColor(a: Color, b: Color): boolean {
+  if (a.kind !== b.kind) {
+    return false;
+  }
+  if (a.kind === "indexed" && b.kind === "indexed") {
+    return a.index === b.index;
+  }
+  if (a.kind === "rgb" && b.kind === "rgb") {
+    return a.r === b.r && a.g === b.g && a.b === b.b;
+  }
+  return true;
+}
+
+function sameStyle(a: Cell, b: Cell): boolean {
+  return (
+    sameColor(a.fg, b.fg) &&
+    sameColor(a.bg, b.bg) &&
+    Boolean(a.attrs.bold) === Boolean(b.attrs.bold) &&
+    Boolean(a.attrs.dim) === Boolean(b.attrs.dim) &&
+    Boolean(a.attrs.italic) === Boolean(b.attrs.italic) &&
+    Boolean(a.attrs.strike) === Boolean(b.attrs.strike) &&
+    Boolean(a.attrs.blink) === Boolean(b.attrs.blink) &&
+    Boolean(a.attrs.inverse) === Boolean(b.attrs.inverse) &&
+    Boolean(a.attrs.hidden) === Boolean(b.attrs.hidden) &&
+    a.underline.style === b.underline.style &&
+    sameColor(a.underline.color ?? { kind: "default" }, b.underline.color ?? { kind: "default" }) &&
+    a.link === b.link
+  );
+}
+
+function fontOf(base: string, cell: Cell): string {
+  let prefix = "";
+  if (cell.attrs.italic) {
+    prefix += "italic ";
+  }
+  if (cell.attrs.bold) {
+    prefix += "bold ";
+  }
+  return prefix + base;
+}
+
+function colsOf(screen: Screen): number {
+  let cols = 0;
+  for (const row of screen.rows) {
+    if (row.length > cols) {
+      cols = row.length;
+    }
+  }
+  return cols;
+}
+
+function paintUnderline(
+  ctx: CanvasRenderingContext2D,
+  cell: Cell,
+  x: number,
+  y: number,
+  width: number,
+  metrics: Metrics,
+  color: string,
+): void {
+  if (cell.underline.style === "none" || width <= 0) {
+    return;
+  }
+  const base = y + metrics.cellH - 2;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (cell.underline.style === "double") {
+    ctx.moveTo(x, base - 2);
+    ctx.lineTo(x + width, base - 2);
+    ctx.moveTo(x, base);
+    ctx.lineTo(x + width, base);
+  } else if (cell.underline.style === "dotted" || cell.underline.style === "dashed") {
+    ctx.setLineDash(cell.underline.style === "dotted" ? [1, 2] : [4, 2]);
+    ctx.moveTo(x, base);
+    ctx.lineTo(x + width, base);
+  } else if (cell.underline.style === "curly") {
+    ctx.moveTo(x, base);
+    for (let px = 0; px <= width; px += 2) {
+      ctx.lineTo(x + px, base + (px % 4 === 0 ? 1 : -1));
+    }
+  } else {
+    ctx.moveTo(x, base);
+    ctx.lineTo(x + width, base);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+export function drawRows(
+  ctx: CanvasRenderingContext2D,
+  screen: Screen,
+  metrics: Metrics,
+  rowIndexes: number[],
+): void {
+  const cols = colsOf(screen);
+  const limit = cols * metrics.cellW;
+  const look = defaults(screen.palette);
+  const atlas = ctx.canvas ? atlasFor(ctx) : null;
+  const useAtlas = atlas !== null;
+  glyphBatch.n = 0;
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+
+  for (const y of rowIndexes) {
+    const row = screen.rows[y];
+    if (!row) {
+      continue;
+    }
+    const top = y * metrics.cellH;
+
+    let col = 0;
+    while (col < row.length) {
+      const start = col;
+      const bg = colorsOf(row[col]!, screen.palette, look).bg;
+      col += 1;
+      if (row[start]!.width === 2 && col < row.length && row[col]!.width === 0) {
+        col += 1;
+      }
+      while (col < row.length && sameRgb(colorsOf(row[col]!, screen.palette, look).bg, bg)) {
+        if (row[col]!.width === 2 && col + 1 < row.length && row[col + 1]!.width === 0) {
+          col += 2;
+        } else {
+          col += 1;
+        }
+      }
+      const x = start * metrics.cellW;
+      if (x >= limit) {
+        break;
+      }
+      const width = Math.min(col, cols) * metrics.cellW - x;
+      if (width > 0) {
+        ctx.fillStyle = css(bg);
+        ctx.fillRect(x, top, Math.min(width, limit - x), metrics.cellH);
+      }
+    }
+
+    col = 0;
+    while (col < row.length) {
+      const start = col;
+      const style = row[col]!;
+      col += 1;
+      if (style.width === 2 && col < row.length && row[col]!.width === 0) {
+        col += 1;
+      }
+      while (col < row.length && sameStyle(row[col - 1]!, row[col]!)) {
+        if (row[col]!.width === 2 && col + 1 < row.length && row[col + 1]!.width === 0) {
+          col += 2;
+        } else {
+          col += 1;
+        }
+      }
+      const ink = colorsOf(style, screen.palette, look);
+      ctx.fillStyle = css(ink.fg);
+      ctx.font = fontOf(metrics.font, style);
+      ctx.globalAlpha = style.attrs.dim ? 0.6 : 1;
+      for (let i = start; i < col; i += 1) {
+        const cell = row[i]!;
+        if (cell.width === 0) {
+          continue;
+        }
+        const x = i * metrics.cellW;
+        if (x >= limit) {
+          break;
+        }
+        if (!useAtlas && !style.attrs.hidden && cell.text !== "") {
+          ctx.fillText(cell.text, x, top);
+        }
+        if (useAtlas && !style.attrs.hidden && cell.text !== "") {
+          const slot = atlas.slot(cell.text, fontOf(metrics.font, style), metrics.cellW, metrics.cellH);
+          pushGlyph(glyphBatch, slot, x, top, ink.fg[0], ink.fg[1], ink.fg[2], style.attrs.dim ? 0.6 : 1);
+        }
+        const span = Math.min(cell.width, cols - i) * metrics.cellW;
+        const clipped = Math.min(span, limit - x);
+        if (cell.attrs.strike && clipped > 0) {
+          ctx.fillRect(x, top + Math.round(metrics.cellH / 2), clipped, 1);
+        }
+        if (cell.underline.style !== "none") {
+          const under = cell.underline.color
+            ? css(resolve(cell.underline.color, screen.palette, ink.fg))
+            : css(ink.fg);
+          paintUnderline(ctx, cell, x, top, clipped, metrics, under);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  if (useAtlas && atlas && glyphBatch.n > 0) {
+    atlas.resize(ctx.canvas.width, ctx.canvas.height);
+    atlas.begin();
+    atlas.draw(glyphBatch);
+    for (const y of rowIndexes) {
+      const top = y * metrics.cellH;
+      ctx.drawImage(
+        atlas.canvas,
+        0,
+        top,
+        ctx.canvas.width,
+        metrics.cellH,
+        0,
+        top,
+        ctx.canvas.width,
+        metrics.cellH,
+      );
+    }
+  }
+
+  const cursor = screen.cursor;
+  if (cursor?.visible && rowIndexes.includes(cursor.row)) {
+    const x = cursor.col * metrics.cellW;
+    if (x < limit) {
+      ctx.strokeStyle = css(look.fg);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, cursor.row * metrics.cellH + 0.5, Math.min(metrics.cellW, limit - x) - 1, metrics.cellH - 1);
+    }
+  }
+}
+
+export function drawScreen(ctx: CanvasRenderingContext2D, screen: Screen, metrics: Metrics): void {
+  const rows = screen.rows.map((_, index) => index);
+  drawRows(ctx, screen, metrics, rows);
+}
+
+export function cellsEqual(a: Cell, b: Cell): boolean {
+  return (
+    a.text === b.text &&
+    a.width === b.width &&
+    sameStyle(a, b)
+  );
+}
+
+export function rowEqual(a: Cell[] | undefined, b: Cell[] | undefined): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b || a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (!cellsEqual(a[i]!, b[i]!)) {
+      return false;
+    }
+  }
+  return true;
+}

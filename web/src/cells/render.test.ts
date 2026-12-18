@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import type { Cell, Color, Screen } from "../source.ts";
+import { drawScreen } from "./render.ts";
+
+type Call = {
+  op: string;
+  args: unknown[];
+  fillStyle: string;
+  font: string;
+};
+
+function recordingContext(): { ctx: CanvasRenderingContext2D; calls: Call[] } {
+  const calls: Call[] = [];
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    font: "",
+    textBaseline: "alphabetic",
+    textAlign: "start",
+    globalAlpha: 1,
+    lineWidth: 1,
+    fillRect(...args: unknown[]) {
+      calls.push({ op: "fillRect", args, fillStyle: String(ctx.fillStyle), font: ctx.font });
+    },
+    fillText(...args: unknown[]) {
+      calls.push({ op: "fillText", args, fillStyle: String(ctx.fillStyle), font: ctx.font });
+    },
+    strokeText() {},
+    clearRect() {},
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    rect() {},
+    clip() {},
+    setLineDash() {},
+    measureText(text: string) {
+      return { width: text.length * 8 };
+    },
+  };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
+}
+
+const DEFAULT: Color = { kind: "default" };
+const NONE = { style: "none" as const };
+
+function cell(text: string, width: 0 | 1 | 2, extra: Partial<Cell> = {}): Cell {
+  return {
+    text,
+    width,
+    fg: extra.fg ?? DEFAULT,
+    bg: extra.bg ?? DEFAULT,
+    attrs: extra.attrs ?? {},
+    underline: extra.underline ?? NONE,
+    link: extra.link,
+  };
+}
+
+function screen(rows: Cell[][], palette: Screen["palette"] = []): Screen {
+  return {
+    pane: "p1",
+    seq: 1,
+    buffer: "primary",
+    rows,
+    palette,
+  };
+}
+
+const METRICS = { cellW: 10, cellH: 16, font: "14px monospace" };
+
+describe("drawScreen", () => {
+  it("renders_wide_and_spacer_cells", () => {
+    const { ctx, calls } = recordingContext();
+    const row = [
+      cell("漢", 2),
+      cell("", 0),
+      cell("a", 1),
+      cell("🙂", 2),
+    ];
+    drawScreen(ctx, screen([row]), METRICS);
+
+    const texts = calls.filter((call) => call.op === "fillText");
+    expect(texts.map((call) => call.args[1])).toEqual([0, 2 * METRICS.cellW, 3 * METRICS.cellW]);
+    expect(texts.map((call) => call.args[0])).toEqual(["漢", "a", "🙂"]);
+    expect(texts.some((call) => call.args[0] === "")).toBe(false);
+    expect(calls.some((call) => typeof call.args[1] === "number" && (call.args[1] as number) >= 4 * METRICS.cellW)).toBe(
+      false,
+    );
+    expect(texts.every((call) => (call.args[1] as number) < 4 * METRICS.cellW)).toBe(true);
+  });
+
+  it("inverse_swaps_colors", () => {
+    const { ctx, calls } = recordingContext();
+    const fg: Color = { kind: "rgb", r: 10, g: 20, b: 30 };
+    const bg: Color = { kind: "rgb", r: 200, g: 210, b: 220 };
+    drawScreen(
+      ctx,
+      screen([[cell("X", 1, { fg, bg, attrs: { inverse: true } })]]),
+      METRICS,
+    );
+
+    const bgFill = calls.find((call) => call.op === "fillRect");
+    const text = calls.find((call) => call.op === "fillText");
+    expect(bgFill?.fillStyle).toBe("rgb(10, 20, 30)");
+    expect(text?.fillStyle).toBe("rgb(200, 210, 220)");
+  });
+
+  it("default_colors_come_from_palette", () => {
+    const { ctx, calls } = recordingContext();
+    const palette: Screen["palette"] = Array.from({ length: 258 }, () => [0, 0, 0, 255]);
+    palette[256] = [11, 22, 33, 255];
+    palette[257] = [44, 55, 66, 255];
+    drawScreen(ctx, screen([[cell("Z", 1)]], palette), METRICS);
+
+    const bgFill = calls.find((call) => call.op === "fillRect");
+    const text = calls.find((call) => call.op === "fillText");
+    expect(bgFill?.fillStyle).toBe("rgb(44, 55, 66)");
+    expect(text?.fillStyle).toBe("rgb(11, 22, 33)");
+  });
+});
