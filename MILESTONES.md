@@ -46,6 +46,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M37 Terminal view navigation | done | Scroll, find and answer asks in the terminal view. |
 | M38 View tokens | done | Require the attached view's token for PTY input. |
 | M39 Human answers | done | Only authenticated views answer asks. |
+| M40 Desktop app | in progress | A Tauri app finds or starts the server and shows one chosen pane. |
 
 ## How to read this
 
@@ -57,7 +58,7 @@ A check in a closed milestone covers only what that heading says. It does not co
 
 The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
 
-M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done.
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done. M40 runs while M35 is open by the user's decision on 2026-12-18.
 
 M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That was the first exception to the order rule.
 
@@ -818,6 +819,27 @@ Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by t
   Proof: `human_views` in tests/tty_view.rs.
 - [x] A separate `ptyra attach` answers through the panel.
   Proof: `human_views` in tests/tty_view.rs.
+
+## M40 Desktop app
+
+Status: in progress. Started 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 4, 6, 7, 10, 11, 13 and 14. Design: [docs/superpowers/specs/2026-12-18-gui-client-design.md](docs/superpowers/specs/2026-12-18-gui-client-design.md). Plan: [docs/superpowers/plans/2026-12-18-m40-desktop-app.md](docs/superpowers/plans/2026-12-18-m40-desktop-app.md).
+
+- [ ] The server keeps running after its first pane exits, and stops when the last pane closes.
+  Proof: `server_outlives_first_pane` in tests/lifetime.rs.
+- [ ] `view.show` sets one view's pane for its screen, input, and reads, without moving another view or the keyboard. A closed shown pane falls back to the primary pane.
+  Proof: `views_show_different_panes`, `view_show_rejects_bad_token_and_unknown_pane`, `shown_pane_closing_falls_back` in tests/views.rs.
+- [ ] `view.focus` moves OSC 52, pointer, and appearance to the active view.
+  Proof: `focus_follows_active_view` in tests/views.rs.
+- [ ] A grid client bound to a view gets its shown pane's cells, and only the earliest grid client showing a pane resizes it.
+  Proof: `grid_follows_shown_pane`, `second_view_on_a_pane_does_not_resize`, `grid_hello_with_bad_view_token_is_rejected` in tests/grid_views.rs.
+- [ ] A second server refuses to take over a live socket, and racing starts leave one server.
+  Proof: `serve_refuses_a_live_socket`, `serve_replaces_a_stale_socket`, `racing_starts_leave_one_server` in tests/lifetime.rs.
+- [ ] The app finds or starts the server, shows one pane, answers asks only from the banner, keeps `unknown` unknown, reports a dead server, and closing it leaves shells running.
+  Proof: crates/desk-core/tests/session.rs and the app UI tests in web/src/app.
+- [ ] A full 200x60 canvas repaint is under 8 ms at p99 through Tauri, on the reference machine.
+  Proof: `scripts/desk-bench.sh`, numbers recorded here.
+- [ ] A keystroke reaches the screen within 16.7 ms at p99 end to end, on the reference machine.
+  Proof: `scripts/desk-bench.sh`, numbers recorded here.
 
 ## Complaint record
 

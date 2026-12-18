@@ -55,7 +55,7 @@ Break any one of these and the product collapses back into tmux, Warp, or Herdr.
 1. **Editor yield.** The prompt editor is on screen only when shell integration says the shell is at a prompt, the alternate screen is off, and the foreground program has not enabled mouse tracking. Missing OSC 133, an SSH session without integration, vim, and an agent TUI are a raw tty. Tab, history navigation, vi-mode, and custom widgets stay inside the shell. The editor shows the shell's completion candidates or it shows no completion UI. Selecting a past block moves the selection and leaves the keyboard on the prompt.
 2. **Asks sit beside the tty.** An ask freezes that occupant's submit path and no other pane. It does not move the human's keyboard. A click or key delivered to the live screen is never mapped onto an answer. Notification helpers follow the same rule. Only a human view can answer. M28 lets that view write its choice into that pane. The live grid still cannot answer.
 3. **State comes from the client that owns it.** `blocked` means that occupant has an open ask. `working`, `idle`, and `done` mean the agent client said so. Anything inferred from titles, hooks, or the grid is `unknown`. `unknown` must not render as idle and must not complete a wait. A wait completes when shell integration or the agent client acknowledges that submit. Bytes sitting on the screen are not acknowledgement.
-4. **One size owner, one keyboard.** The PTY size changes only from the pane's size owner: the earliest grid client still attached (section 10, Resize). The focused view is a separate role. It receives OSC 52 and OSC 22 and its appearance answers mode 2031 and DSR 996, but it does not resize the PTY. Other clients, including every JSON-RPC client, do not resize the PTY. An API focus call moves the calling client's view or returns an error. It does not move every client's keyboard, and it does not return success while the view stayed put. A client whose protocol is too new disables the actions it cannot perform. It is not offered a path that restarts the server.
+4. **One size owner, one keyboard.** The PTY size changes only from the pane's size owner: the earliest attached grid client showing that pane (section 10, Resize). The focused view is a separate role: the view that most recently called `view.focus`, or the first view attached if none has. It receives OSC 52 and OSC 22 and its appearance answers mode 2031 and DSR 996, but it does not resize the PTY. Other clients, including every JSON-RPC client, do not resize the PTY. An API focus call moves the calling client's view or returns an error. It does not move every client's keyboard, and it does not return success while the view stayed put. A client whose protocol is too new disables the actions it cannot perform. It is not offered a path that restarts the server.
 5. **The PTY reader never waits on a client write.** Each client has a writer task and one dirty frame. A full queue or an oversized diff becomes a snapshot. The child keeps running.
 6. **Durability matches process lifetime.** Detach keeps the session. Server death ends live PTYs. On startup, `running` blocks are marked `aborted` at the last durable output offset. Historical ids survive. Live panes do not. M27 is the milestone that brings saved processes back.
 7. **Blocks are the record.** Search, copy, and agent reads of command output use block text with a retention bound. The PTY byte log is capped, pinnable by copy-out, and is not the user-facing history. It will contain secrets if a program prints them. v1 does not promise redaction.
@@ -70,7 +70,9 @@ Break any one of these and the product collapses back into tmux, Warp, or Herdr.
 | Workspace | A named set of tabs. Optional root path, shown when a pane's cwd diverges. This is the "session" in the first sketch. |
 | Tab | An ordered group of panes inside a workspace. |
 | Pane | One PTY, one emulator, one output log, one input log. |
-| Size owner | The earliest grid client still attached. The only client whose resize changes that pane's PTY. |
+| Size owner | Per pane: the earliest attached grid client showing that pane. A grid client bound to a view shows that view's pane, and an unbound one shows the primary pane. The only client whose resize changes that pane's PTY. |
+| Shown pane | The pane one view displays and types into, set by `view.show` (M40). Unset, it is the primary pane for the screen and the keyboard pane for input. It never moves another view or the keyboard. |
+| Primary pane | The first open pane by creation order. When it ends, the next open pane becomes primary. |
 | Input lease | The right to write to that PTY. One holder. Viewers do not send keys. |
 | Occupant | A named agent process in a pane. The name clears when that process exits. Unique among live occupants. Pattern: `[a-z][a-z0-9_-]{0,31}`. |
 | Block | One foreground command. Offsets into the output log. Rebuildable from the log plus the side records written at start. |
@@ -114,6 +116,10 @@ The terminal view uses `view.frame.paint` for colored rows when present and fall
 **Notifications.** Default subscription for a human client: ask opened, block failed, occupant `done` while unseen. Not every line. Not a bell flood. A detached client finds the same open asks on attach.
 
 **Clipboard.** Copy is explicit. OSC 52 is forwarded only to the focused native client.
+
+### Desktop app (M40)
+
+A separate Tauri app for people who would rather click than type, on macOS and Linux. It finds the server at its per-user location or starts one there (section 13, "Desktop app (M40)"), and closing it leaves the server and every shell running. A top bar holds tabs with state dots, a new-tab button, and two toggles that show or hide the navigator and the history drawer, remembered between launches. The left navigator is the tree of workspaces, tabs, and panes with each occupant's state, plus counts of open asks and failed blocks. Clicking a pane shows it: the center draws that pane's cells and takes its keys and paste through `view.show` and `view.input`. One pane is shown at a time. An open ask for the shown pane is a banner above the terminal, with one button per declared choice, and only those buttons answer it. With the navigator hidden, the banner and a dot on the tab still show an open ask. The bottom drawer is that pane's block history with search. `unknown` is drawn as unknown. The window's activation calls `view.focus`, and while it is active and the shown pane has `secret` set, macOS secure event input is on. The app's Rust core holds the sockets, the attach secret, and the view token. Its web UI reaches the core only through Tauri's in-process messages, and the app opens no listening port. A full 200x60 repaint is under 8 ms and a keystroke reaches the screen within 16.7 ms, both at p99 on the reference machine.
 
 ### Native window (M35)
 
@@ -207,11 +213,11 @@ Server frames are little-endian `u32 length` of the following bytes, then `u16 t
 ### Handshake
 
 ```
-C→S Hello   { proto, principal?, token?, caps }
+C→S Hello   { proto, principal?, token?, caps, view?, view_token? }
 S→C Welcome { proto, server_version, connection_id, caps_accepted }
 ```
 
-`token` is required when the server cannot read a peer credential (SSH forward, `socat`). Direct connections record the peer uid. When the server has a stored account, `principal` must be that label. Otherwise the hello is `Rejected`.
+`token` is required when the server cannot read a peer credential (SSH forward, `socat`). Direct connections record the peer uid. When the server has a stored account, `principal` must be that label. Otherwise the hello is `Rejected`. `view` and `view_token` bind the grid client to a view from `view.attach` (M40). A pair that does not match a live view is `Rejected`. A bound client receives its view's shown pane, and a hello without `view` receives the primary pane.
 
 Capabilities gate expensive or input-side features only: image frames on or off, kitty keyboard protocol on or off. Every client receives the same cell model. Hyperlinks, underline styles, and truecolor are always present. Ligatures are font shaping in the client and are not a capability.
 
@@ -305,7 +311,7 @@ Unicode width follows the emulator, with a legacy `wcwidth` mode for application
 
 The emulator is `libghostty-vt` `vt-1.0.2` (section 15). `scripts/libghostty-vt.sh` builds it from pinned, checksummed sources with a pinned Zig, into `vendor/libghostty-vt/install`. The server build links from there, or from `GHOSTTY_VT_DIR`, and fails with a message naming the script when neither exists. The build never downloads anything itself.
 
-- Grid frames. A grid socket frame carries the primary pane's cells: text, width, foreground, bold, underline style and color, and link.
+- Grid frames. A grid socket frame carries the cells of the pane that client shows (the primary pane, or a bound view's shown pane, M40): text, width, foreground, bold, underline style and color, and link.
 - Replies. The emulator answers what a program asks a terminal (cursor position, mode reports, device attributes, color queries). The server writes each reply to that pane's PTY from the main loop, never from the PTY reader. A reply is the terminal's own input: it ignores the lease, it is not a submit, and `pty_in` gets a `terminal` record with its offset and length.
 - Synchronized output. While a pane has mode 2026 set, the server holds that pane's grid frames for up to 150 ms. The reset or the deadline releases one frame. The PTY reader still does not wait.
 - Grapheme clusters. Each pane's emulator starts with mode 2027 on, as Ghostty does, so a cluster (ZWJ emoji, a flag, a skin tone) is one width-2 cell and its spacer. No bytes go to the program for this. A program that resets 2027 gets per-code-point widths. The M11 `wcwidth` mode stays a client choice.
@@ -393,7 +399,7 @@ Prompt jumps. `view.jump { client, to: "previous" | "next" }` sets that client's
 
 Working directory. `pane.split` and `pane.create` without `cwd` start in the source pane's last OSC 7 directory: the split pane, or for `pane.create` the keyboard pane. With no OSC 7 yet, they start where they did before.
 
-Resize. A grid client sends `{"resize": {"rows": r, "cols": c}}` for the primary pane. The size owner on the grid socket is the earliest connected grid client still attached. Another client's resize changes nothing. The server resizes the PTY and the emulator together. The emulator clears the prompt rows the shell will redraw, so a resize at the prompt leaves one prompt and mints no block. A bash input line that wraps at the old or the new width leaves its upper rows behind, because bash redraws only the cursor's row. Ghostty has the same limit.
+Resize. A grid client sends `{"resize": {"rows": r, "cols": c}}` for the pane it shows. That pane's size owner is the earliest attached grid client showing it (M40). Another client's resize changes nothing, and that client draws the pane at the server's size. The server resizes the PTY and the emulator together. The emulator clears the prompt rows the shell will redraw, so a resize at the prompt leaves one prompt and mints no block. A bash input line that wraps at the old or the new width leaves its upper rows behind, because bash redraws only the cursor's row. Ghostty has the same limit.
 
 `sudo`. With `PTYRA_SUDO=1` in the server's environment, zsh, bash, and fish define a `sudo` wrapper that keeps `TERM` (and `TERMINFO` when set) for root. It is off by default.
 
@@ -515,6 +521,14 @@ JSON-RPC 2.0 on the control socket. Methods map one-to-one onto the command bus.
 
 **Human answers (M39).** At startup the server writes 128 fresh random bits in hex to `{PTYRA_STATE}/view.secret` (0600). Views locate it beside the resolved socket `.pid` file. Pane environments omit the secret and `PTYRA_STATE`. Only this file stores the secret. `view.attach` requires `secret` and rejects a missing or wrong value with `Rejected`. After checking the secret, the server rejects an unknown peer or ancestry, a descendant of the server or of any pane shell it started, a peer in the session of the server or of any pane it started (closed panes included), and a peer on a live pane's controlling terminal. The peer is pinned by its start time when the connection is accepted, and each parent must have started no later than its child, so a reused pid counts as unknown. A same-user process that leaves the pane tree and calls `setsid` can still use the file. A call from inside the server with no peer refuses `view.attach`. Clean shutdown removes the secret. On success it returns `id` and `token` (128 random bits from the OS, in hex). Send both as `client` and `token` for `view.input` (keys or paste), `view.click`, `view.answer` and `view.appearance` (which can send a mode 2031 report). A missing or mismatched token gets `Rejected` without changing state or writing bytes. Other view calls need no token. No view call resizes a PTY. Tokens stay out of logs, frames, events and errors. `ask.answer` on the control socket always returns `Rejected` and writes nothing.
 
+**Desktop app (M40).** A view may pick its own pane, and the server lives as long as any pane does.
+
+- `view.show { client, token, pane }` returns `{ pane }` and sets that view's shown pane. A missing or mismatched token gets `Rejected`, and a pane that is not open gets `UnknownPane`, without changing state. The shown pane drives that view's `view.frame` screen fields (`text`, `paint`, `text_pane`, `cursor`, `links`, `kitty_flags`, `secret`, `pointer`), its `view.input` and `view.click`, and its `view.scroll`, `view.select`, `view.copy`, `view.search`, `view.jump`, and `view.inspect`. `view.frame` carries `shown`. When the shown pane stops being open, the view falls back to the primary pane, and its next frame carries a `pane_gone` notice naming the old pane. No key is sent to a closed pane.
+- `view.focus { client, token }` returns `{ focused: true }` and makes that view the only focused view. A view attached while another is focused is not focused.
+- The server stops when its last open pane ends, or on SIGTERM. Any other pane ending, including the first, leaves the server and the other panes running, and the primary pane moves to the next open pane with a `layout` event `{ kind: "primary", pane }`. The terminal view exits when the pane it shows ends.
+- A server refuses to take over a live socket. Before binding a socket path, it connects to it. If a server answers, the new one prints that a server is already running at that path and exits 1, leaving the file alone. A socket nobody answers is replaced.
+- The desktop app keeps its server at a fixed per-user location: on macOS `~/Library/Application Support/ptyra/` for the sockets and state, on Linux `$XDG_RUNTIME_DIR/ptyra/` for the sockets and `$XDG_STATE_HOME/ptyra/` (default `~/.local/state/ptyra/`) for state. It starts the server with `PTYRA_SOCKET`, `PTYRA_GRID_DIR`, and `PTYRA_STATE` pointing there. The terminal view's defaults are unchanged.
+
 ```
 workspace.list
 workspace.create
@@ -599,6 +613,7 @@ Seen-state is per connection, not a field on the occupant row.
 | Slow client | Snapshot instead of a queued diff. PTY thread does not block. |
 | Protocol mismatch | That connection receives an error and loses the actions it cannot name. The server process stays up. |
 | Pane close | Abort live blocks, cancel open asks, clear the occupant name, wake waiters. |
+| Last pane ends | The server stops as on SIGTERM (M40). |
 | Server stop or crash | Children receive SIGHUP. Next start marks leftover `running` blocks `aborted`. Logs and finished blocks remain. |
 | Submit retry after crash | The idempotency key was durable on the block row. The retry returns that row. |
 | OSC flood, `cat` of a large file | Coalesced frames. Raw bytes go to the capped log. Derived text for non-fullscreen blocks is capped. |
