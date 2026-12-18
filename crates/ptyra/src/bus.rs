@@ -467,7 +467,6 @@ impl Bus {
 
     fn view_call(&mut self, id: &Value, method: &str, params: &Value) -> Option<String> {
         match method {
-            "view.attach" => Some(self.attach_view(id, params)),
             "view.image" => Some(self.image_view(id, params)),
             "view.scroll" => Some(self.scroll_view(id, params)),
             "view.select" => Some(self.select_view(id, params)),
@@ -485,12 +484,20 @@ impl Bus {
         &self.view_secret
     }
 
-    fn attach_view(&mut self, id: &Value, params: &Value) -> String {
+    fn attach_view(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        outside: impl FnOnce() -> bool,
+    ) -> String {
         if !matches_secret(
             params["secret"].as_str().unwrap_or_default(),
             &self.view_secret,
         ) {
             return rpc_error(id, "Rejected");
+        }
+        if !outside() {
+            return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"Rejected","data":"pane_origin"}}).to_string();
         }
         let cap = |name: &str| {
             params
@@ -983,6 +990,15 @@ impl Bus {
     }
 
     pub fn call(&mut self, request: &str, alt: bool, mouse: bool) -> (String, Vec<u8>) {
+        self.call_from(request, alt, mouse, || true)
+    }
+    pub fn call_from(
+        &mut self,
+        request: &str,
+        alt: bool,
+        mouse: bool,
+        outside: impl FnOnce() -> bool,
+    ) -> (String, Vec<u8>) {
         let value: Value = match serde_json::from_str(request) {
             Ok(value) => value,
             Err(_) => {
@@ -1018,6 +1034,9 @@ impl Bus {
         } else {
             None
         };
+        if method == "view.attach" {
+            return (self.attach_view(&id, &params, outside), Vec::new());
+        }
         if let Some(response) = self.view_call(&id, method, &params) {
             return (response, Vec::new());
         }

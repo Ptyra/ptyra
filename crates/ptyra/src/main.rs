@@ -152,7 +152,7 @@ fn serve() -> ExitCode {
     if let Some(name) = &account {
         bus.set_account(name);
     }
-    let (ctrl_tx, ctrl_rx) = mpsc::channel::<(String, Sender<String>)>();
+    let (ctrl_tx, ctrl_rx) = mpsc::channel::<ControlRequest>();
     let listener = control.take_listener();
     let control_account = account.clone();
     let control_wake = Arc::clone(&wake);
@@ -212,7 +212,7 @@ fn serve() -> ExitCode {
             break;
         }
         // The calls this pass answers. They see every pane's screen as it is now.
-        let lines: Vec<(String, Sender<String>)> = ctrl_rx.try_iter().collect();
+        let lines: Vec<ControlRequest> = ctrl_rx.try_iter().collect();
         bring_up(&mut bus, &mut panes, &hooks, &shell, grid_rows, cols, &wake);
         if let Some((rows, cols)) = hub.resize.lock().expect("resize").take() {
             if let Some(pane) = panes.get_mut(&primary) {
@@ -357,7 +357,7 @@ fn serve() -> ExitCode {
         touched.clear();
         called = false;
         settle(&mut held, &bus, alt, mouse);
-        for (line, reply) in lines {
+        for (line, reply, peer) in lines {
             // A call can change any pane. The next pass runs at once and syncs them all.
             called = true;
             // A frame the caller already has is held until it changes (M36).
@@ -419,7 +419,9 @@ fn serve() -> ExitCode {
                     let _ = reply.send(response);
                 }
                 None => {
-                    let (response, write) = bus.call(&line, alt, mouse);
+                    let (response, write) = bus.call_from(&line, alt, mouse, || {
+                        peer::outside(peer, |pid| panes.values().any(|p| p.pid() == pid))
+                    });
                     store.remember(&line, &response);
                     telem.note(&line, &response);
                     send_input(&mut store, &mut panes, &bus, &write);
@@ -1013,9 +1015,12 @@ fn tty_view(socket: &Path) -> ExitCode {
     } else {
         serde_json::json!({})
     };
-    let Ok(attached) = rpc.attach(socket, caps) else {
-        eprintln!("ptyra: cannot attach view");
-        return ExitCode::FAILURE;
+    let attached = match rpc.attach(socket, caps) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ptyra: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     let client = json_field(&attached, "id");
     rpc.view = Some((client.clone(), crate::json_field(&attached, "token")));
@@ -1535,6 +1540,11 @@ impl Rpc {
         params["secret"] = fs::read_to_string(pid.with_file_name("view.secret"))?.into();
         let reply = self.call("view.attach", &params.to_string())?;
         if json_field(&reply, "token").is_empty() {
+            if json_field(&reply, "data") == "pane_origin" {
+                return Err(io::Error::other(
+                    "views cannot attach from inside a ptyra pane. Run this from another terminal",
+                ));
+            }
             return Err(io::Error::other("view rejected"));
         }
         Ok(reply)
@@ -1649,9 +1659,11 @@ fn stored_account(root: &Path) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
+mod peer;
+type ControlRequest = (String, Sender<String>, Option<i32>);
 fn accept_control(
     listener: UnixListener,
-    tx: Sender<(String, Sender<String>)>,
+    tx: Sender<ControlRequest>,
     account: Option<String>,
     wake: Arc<Wake>,
 ) {
@@ -1680,7 +1692,7 @@ fn presented_account(line: &str) -> Option<String> {
 
 fn handle_conn(
     conn: UnixStream,
-    tx: Sender<(String, Sender<String>)>,
+    tx: Sender<ControlRequest>,
     account: Option<String>,
     wake: Arc<Wake>,
 ) {
@@ -1688,6 +1700,7 @@ fn handle_conn(
         Ok(write) => write,
         Err(_) => return,
     };
+    let peer = peer::pid(&conn);
     let mut lines = BufReader::new(conn);
     let mut line = String::new();
     if let Some(account) = account {
@@ -1713,7 +1726,10 @@ fn handle_conn(
             Ok(0) | Err(_) => return,
             Ok(_) => {
                 let (reply_tx, reply_rx) = mpsc::channel();
-                if tx.send((line.trim_end().to_string(), reply_tx)).is_err() {
+                if tx
+                    .send((line.trim_end().to_string(), reply_tx, peer))
+                    .is_err()
+                {
                     return;
                 }
                 wake.wake();

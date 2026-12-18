@@ -802,6 +802,8 @@ Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by t
 
 Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 3, 5, 7 and 13.
 
+- [x] A pane cannot attach a view even with the correct secret.
+  Proof: `pane_attach_is_rejected` in tests/tty_view.rs.
 - [x] Missing and wrong attach secrets get Rejected.
   Proof: `view_tokens` in tests/tty_view.rs.
 - [x] Control `ask.answer` writes nothing and leaves the ask open.

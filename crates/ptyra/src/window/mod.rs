@@ -74,12 +74,15 @@ pub fn open() -> ExitCode {
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.finishLaunching();
     let mut dark = is_dark(&app);
-    let Ok(attached) = rpc.attach(
+    let attached = match rpc.attach(
         &socket,
         json!({"caps":["images"],"appearance":appearance(dark)}),
-    ) else {
-        eprintln!("ptyra: cannot attach view");
-        return ExitCode::FAILURE;
+    ) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("ptyra: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     let client = client_id(&attached);
     rpc.view = Some((client.clone(), crate::json_field(&attached, "token")));

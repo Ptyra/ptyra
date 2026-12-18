@@ -1,5 +1,7 @@
 # Using ptyra
 
+Run `ptyra attach` and `ptyra window` from a terminal outside ptyra. A pane and its descendants cannot attach a view.
+
 ptyra is a local terminal. One server owns the shell. You can close the view and open another one, in the same terminal or in a native window, and the shell keeps running.
 
 Run the commands below from the repo root.

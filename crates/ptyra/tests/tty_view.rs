@@ -424,3 +424,21 @@ fn human_views() {
     second.hangup();
     pane.hangup();
 }
+
+#[test]
+fn pane_attach_is_rejected() {
+    let (server, pane, socket) = start("inside");
+    let err = format!("{}/err", server.0);
+    let command = format!("'{}' attach 2>{err}", env!("CARGO_BIN_EXE_ptyra"));
+    let reply = control(&socket)(
+        "block.run",
+        serde_json::json!({"command":command,"wait":true,"timeout":10000}),
+    );
+    assert!(
+        fs::read_to_string(err)
+            .unwrap()
+            .contains("views cannot attach from inside"),
+        "{reply}"
+    );
+    pane.hangup();
+}
