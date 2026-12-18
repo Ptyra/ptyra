@@ -1,10 +1,10 @@
 //! Grid socket session. One dirty frame per client. Scrollback is pull.
 
-use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::mpsc::SyncSender;
+use std::{fs, io};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -449,10 +449,46 @@ fn emulator_width(text: &str) -> u8 {
 }
 
 pub fn bind_user_socket(path: &Path) -> std::io::Result<UnixListener> {
-    let _ = fs::remove_file(path);
-    let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
+    bind_user_socket_with(path, || Ok(())).map(|(listener, ())| listener)
+}
+
+fn check_socket(path: &Path) -> io::Result<()> {
+    match UnixStream::connect(path) {
+        Ok(_) => Err(io::ErrorKind::AddrInUse.into()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+pub fn bind_user_socket_with<T>(
+    path: &Path,
+    before_publish: impl FnOnce() -> io::Result<T>,
+) -> io::Result<(UnixListener, T)> {
+    check_socket(path)?;
+    let nonce = crate::random_hex(4).ok_or_else(|| io::Error::other("socket nonce unavailable"))?;
+    let temp = path.with_file_name(format!(".{nonce}"));
+    let listener = UnixListener::bind(&temp)?;
+    let result = (|| {
+        fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))?;
+        // Serialize the last probe and rename, including when the old socket is stale.
+        let dir = fs::File::open(path.with_file_name("."))?;
+        dir.lock()?;
+        check_socket(path)?;
+        let state = before_publish()?;
+        fs::rename(&temp, path)?;
+        Ok((listener, state))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
 }
 
 pub fn dump_rpc(line: &str) -> String {

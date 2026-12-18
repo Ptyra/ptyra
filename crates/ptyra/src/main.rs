@@ -118,28 +118,30 @@ fn serve() -> ExitCode {
     let socket = socket_path.to_str().unwrap_or("").to_string();
     let layout_path = state.join("layout.json");
     let mut bus = Bus::resume(&shell, &socket, env::current_dir().ok(), &layout_path);
-    use std::os::unix::fs::OpenOptionsExt;
-    let path = state.join("view.secret");
-    let temp = state.join(format!("view.secret.{}", std::process::id()));
-    let mut file = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&temp)
-        .expect("create view secret");
-    file.write_all(bus.view_secret().as_bytes())
-        .expect("write view secret");
-    fs::rename(temp, path).expect("publish view secret");
+    let (listener, _pid) = match ptyra::bind_user_socket_with(&socket_path, || {
+        use std::os::unix::fs::OpenOptionsExt;
+        let path = state.join("view.secret");
+        let temp = state.join(format!("view.secret.{}", std::process::id()));
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&temp)?;
+        file.write_all(bus.view_secret().as_bytes())?;
+        fs::rename(temp, path)?;
+        PidFile::create(&socket_path, &state)
+    }) {
+        Ok(bound) => bound,
+        Err(e) => return listen_error(&socket_path, e),
+    };
+    let _control = ControlSocket(socket_path.clone());
     let account = stored_account(&state);
-    // The pid file exists before the socket does, so a client that sees the socket can read it.
-    let _pid = PidFile::create(&socket_path, &state).expect("publish server pid");
-    let mut control = serve_control(&socket_path);
-    if control.listener.is_none() {
-        eprintln!("ptyra: could not listen on {}", socket_path.display());
-        return ExitCode::from(1);
-    }
     let grid_path = grid_path(&std::process::id().to_string());
-    let mut grid_sock = serve_control(&grid_path);
+    let grid_listener = match bind_user_socket(&grid_path) {
+        Ok(listener) => listener,
+        Err(e) => return listen_error(&grid_path, e),
+    };
+    let _grid_socket = ControlSocket(grid_path);
     eprintln!("control {}", socket_path.display());
     let (rows, cols) = server_size();
     let hooks = ShellHooks::install();
@@ -156,13 +158,10 @@ fn serve() -> ExitCode {
         bus.set_account(name);
     }
     let (ctrl_tx, ctrl_rx) = mpsc::channel::<ControlRequest>();
-    let listener = control.take_listener();
     let control_account = account.clone();
     let control_wake = Arc::clone(&wake);
     thread::spawn(move || {
-        if let Some(listener) = listener {
-            accept_control(listener, ctrl_tx, control_account, control_wake);
-        }
+        accept_control(listener, ctrl_tx, control_account, control_wake);
     });
     let mut grid = Grid::open(&primary);
     if let Some(name) = &account {
@@ -174,11 +173,8 @@ fn serve() -> ExitCode {
         resize: Mutex::new(None),
         wake: Arc::clone(&wake),
     });
-    if let Some(listener) = grid_sock.take_listener() {
-        let hub = Arc::clone(&hub);
-        thread::spawn(move || accept_grid(listener, hub));
-    }
-    let _grid = grid_sock;
+    let grid_hub = Arc::clone(&hub);
+    thread::spawn(move || accept_grid(grid_listener, grid_hub));
     let opened = Instant::now();
     let mut seq = 0u64;
     // The primary changed since the last grid frame.
@@ -1651,16 +1647,15 @@ fn control_path() -> PathBuf {
     }
 }
 
-struct ControlSocket {
-    path: PathBuf,
-    listener: Option<UnixListener>,
-}
+struct ControlSocket(PathBuf);
 
-fn serve_control(path: &Path) -> ControlSocket {
-    ControlSocket {
-        path: path.to_path_buf(),
-        listener: bind_user_socket(path).ok(),
+fn listen_error(path: &Path, error: io::Error) -> ExitCode {
+    if error.kind() == io::ErrorKind::AddrInUse {
+        eprintln!("ptyra: a server is already running at {}", path.display());
+    } else {
+        eprintln!("ptyra: could not listen on {}: {error}", path.display());
     }
+    ExitCode::FAILURE
 }
 
 fn stored_account(root: &Path) -> Option<String> {
@@ -1764,15 +1759,9 @@ fn handle_conn(
     }
 }
 
-impl ControlSocket {
-    fn take_listener(&mut self) -> Option<UnixListener> {
-        self.listener.take()
-    }
-}
-
 impl Drop for ControlSocket {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(&self.0);
     }
 }
 
