@@ -707,6 +707,8 @@ Tasks, in order:
 
 Benchmark, 2026-12-08, `scripts/window-bench.sh` (1,000 frames, release build), MacBookPro17,1, Apple M1, macOS 26.6.2. The machine was loaded by other processes the whole time (load average 16 to 20 on 8 cores: VS Code's renderer near 80% CPU, Spotlight indexing). p50 was 3.29 to 3.38 ms in every run. p99 over 23 runs: 20 were 4.11 to 6.77 ms, and 3 were over budget (10.12, 8.83, 9.53 ms). The last 12 runs set the shaping threads and the bench thread to user-interactive QoS, as an app's main thread is, and had one of the three. The p99 check stays open until the script meets it on a machine without that background load.
 
+Benchmark, 2026-12-18, same script and machine, 10 runs. Load average 5 at the start and 9 to 10 during the runs (Chrome near 100% CPU across its processes, WindowServer near 45%). p50 was 3.78 to 4.30 ms. p99 was 7.50 ms in one run and 8.28 to 26.82 ms in the other nine. `window/render.rs` and the `--bench` path are unchanged since 2026-12-08, so this reads as load, not a regression. The check stays open.
+
 Other notes. The window is `objc2` now, and the `cocoa` dependency is gone. `view.frame` lists an ask's choices by label, and the window reads them that way. Opening a panel forces one redraw, since nothing on the grid changed. A key event posted without a pause between down and up does not reach the Carbon hotkey; `tests/window_quality.rs` posts with 20 ms between them, as a keyboard does.
 
 ## M36 Performance budgets

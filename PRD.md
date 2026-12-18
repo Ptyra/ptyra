@@ -202,16 +202,16 @@ Then, with 4 busy processes per core added and a grid client that never reads, n
 
 ### Framing
 
-Server frames are little-endian `u32 length` of the following bytes, then `u16 type`, then a CBOR payload. Maximum frame size 16 MiB. The handshake and everything the client sends on the grid socket are newline-delimited JSON. An unknown type is skipped. An unknown field inside a known type is ignored. `proto` in the handshake is a major version only. Features travel as capabilities. A major mismatch closes the connection with an error. It does not restart the server.
+Server frames are little-endian `u32 length` of the following bytes, then `u16 type`, then the payload (CBOR, except the raw Scrollback frame). Maximum frame size 16 MiB. The handshake and everything the client sends on the grid socket are newline-delimited JSON. An unknown type is skipped. An unknown field inside a known type is ignored. `proto` in the handshake is a major version only. Features travel as capabilities. A major mismatch closes the connection with an error. It does not restart the server.
 
 ### Handshake
 
 ```
-C→S Hello   { proto, principal, token?, caps, size? }
+C→S Hello   { proto, principal?, token?, caps }
 S→C Welcome { proto, server_version, connection_id, caps_accepted }
 ```
 
-`token` is required when the server cannot read a peer credential (SSH forward, `socat`). Direct connections record the peer uid. `size` is omitted for control clients.
+`token` is required when the server cannot read a peer credential (SSH forward, `socat`). Direct connections record the peer uid. When the server has a stored account, `principal` must be that label. Otherwise the hello is `Rejected`.
 
 Capabilities gate expensive or input-side features only: image frames on or off, kitty keyboard protocol on or off. Every client receives the same cell model. Hyperlinks, underline styles, and truecolor are always present. Ligatures are font shaping in the client and are not a capability.
 
@@ -219,53 +219,52 @@ Welcome does not include the workspace list. That is a follow-up request.
 
 ### Correlation
 
-Every mutating client message carries `req_id`. The server answers `Result { req_id, error? }`. Errors include `Busy`, `NoIntegration`, `Rejected`, `UnknownPane`, `ProtocolMismatch`. Grid traffic uses pane sequence numbers and is not request/response.
+Control calls are JSON-RPC 2.0 (section 13), and each reply carries its request's `id`. An error is a JSON-RPC error whose message is one of `Busy`, `NoIntegration`, `Rejected`, `UnknownPane`, `ProtocolMismatch`, or `Timeout`. Grid traffic uses pane sequence numbers and acks and is not request/response.
 
-`BlockEvent`, `AgentState`, `AskEvent`, and `Notify` carry `grid_seq`. A client holds them until it has applied that sequence, so a block cannot paint "exit 0" on a grid that is still a frame behind.
-
-Subscribe sends a snapshot of the current matching state, then a live tail. The tail is resumable with a monotonic event id.
+Blocks, occupants, asks, notifications, and layout are not grid frames. A client reads them with `events.subscribe` or `view.frame`. `events.subscribe { filter }` returns the matching state and a `cursor`, and `events.subscribe { filter, since }` returns the events after that cursor, each with a monotonic id. One `view.frame` reply carries that client's tree, history, asks, and notices with the screen they belong to, so a block cannot paint "exit 0" over a screen that is still a frame behind.
 
 ### Client to server
 
+On the grid socket the client sends one JSON object per line:
+
 ```
-Attach        { req_id, workspace, size? }
-Detach        { req_id }
-ListWorkspaces / ListPanes
-Input         { req_id, pane, kind: Key | Paste{text} | Mouse | Focus{bool} }
-Resize        { req_id, pane, cols, rows }          # size owner only; others get Rejected
-Layout        { req_id, op, focus?: bool }          # focus defaults false
-Scroll        { req_id, pane, raw_off, max_bytes }
-Ack           { pane, seq }
-Subscribe     { req_id, events, since? }
-Submit        { req_id, pane, command, idempotency_key? }
-AcquireInput  { req_id, pane }
-ReleaseInput  { req_id, pane }
-AnswerAsk     { req_id, ask_id, choice }
-ReportState   { req_id, occupant, state }           # agent client only
+{ proto, principal?, token?, caps }   # Hello, the first line
+{ ack: seq }                           # that frame is applied
+{ resize: { rows, cols } }             # size owner only; others change nothing
+{ raw_off, max_bytes }                 # pull scrollback
 ```
 
-`Layout` ops: Split, Close, Move, Zoom, NewTab, NewWorkspace. The server applies the op and broadcasts `LayoutState`. Clients do not predict layout. Last writer wins. Close of a pane aborts its running blocks and wakes waiters.
+Every other action is a control call on the control socket. A view uses these (section 13 lists each one):
 
-`Paste` is logical text. A view sends it as `view.input { paste }`, separate from `keys`. The server applies bracketed paste when the emulator mode is on. Clients do not wrap paste themselves. Paste and input frames are bounded by the 16 MiB frame cap, and Submit rejects commands over the pane's canonical line limit before writing.
+| Action | Call |
+| --- | --- |
+| Attach as a view | `view.attach { secret, caps?, appearance? }` returns `id` and `token` |
+| Keys and paste | `view.input { client, token, keys \| paste }` |
+| Click at the prompt | `view.click { client, token, row, col }` |
+| Read the screen, tree, history, asks, notices | `view.frame { client, after? }` |
+| Scroll, select, copy, search, jump, inspect a cell | `view.scroll`, `view.select`, `view.copy`, `view.search`, `view.jump`, `view.inspect` |
+| Answer an ask | `view.answer { client, token, id, choice }` |
+| Report light or dark | `view.appearance { client, token, appearance }` |
+| Clear its failed badge and done notices | `view.look { client }` |
+| Layout | `pane.create`, `pane.split`, `pane.close`, `pane.move`, `pane.zoom`, `tab.create`, `tab.rename`, `workspace.create` |
 
-`Input` fails with `Busy` unless the caller holds the input lease, or is answering nothing and the pane has no lease and the caller is the size owner (the human at the keyboard). Control clients take the lease explicitly, or via Submit.
+Layout calls apply on the server, which broadcasts the layout. Clients do not predict layout. Last writer wins. Closing a pane aborts its running blocks and wakes its waiters. `focus` defaults to false.
+
+`Paste` is logical text. A view sends it as `view.input { paste }`, separate from `keys`. The server applies bracketed paste when the emulator mode is on. Clients do not wrap paste themselves. A control client's `input.paste` needs the input lease and is refused at the prompt. `block.run` rejects commands over the pane's canonical line limit before writing.
+
+The human at the keyboard writes when nobody holds the pane's input lease. A control client takes the lease with `input.acquire` or through `block.run`, and while it holds it other writers get `Busy`.
 
 ### Server to client
 
 ```
-Result       { req_id, error? }
-Snapshot     { pane, seq, buffer: primary|alt, grid, cursor, modes, title, palette }
-GridDiff     { pane, seq, base_seq, buffer, rows, cursor, modes, palette? }
-Scrollback   { pane, raw_off, rows }
-LayoutState  { tree, input_leases, size_owners }
-BlockEvent   { pane, block_id, grid_seq, kind: Started|OutputRange|Finished|Updated|Aborted }
-AgentState   { pane, occupant, grid_seq, state, reason? }
-AskEvent     { grid_seq, ask }
-Notify       { pane, grid_seq, level, text }
-Bell | TitleChanged | ClipboardSet
+Welcome          { proto, server_version, connection_id, caps_accepted }   # JSON line
+type 1 Snapshot  { pane, seq, buffer: primary|alt, rows, palette }
+type 2 GridDiff  { pane, seq, base_seq, buffer, rows: [{ y, cells }] }
+type 3 Image     { pane, seq, id, row, col, format, width, height, bytes }  # `images` cap only
+type 7 Scrollback  u64 raw_off, then the raw output bytes from that offset  # not CBOR
 ```
 
-`buffer` is mandatory on `Snapshot` and `GridDiff`. A diff that does not name primary versus alternate will paint vim over the shell.
+Types 1 to 3 are CBOR. `buffer` is mandatory on `Snapshot` and `GridDiff`. A diff that does not name primary versus alternate will paint vim over the shell.
 
 ### Sync
 
@@ -528,27 +527,63 @@ pane.read             { pane, target: live|block|scrollback, block_id?, raw_off?
 pane.pending_input    { pane }
 pane.wait_for         { pane, until: exit|idle_ms|regex|prompt|block, block_id?, timeout }
 pane.send_keys        { pane, keys }
+pane.move             { pane, tab, focus? }
+pane.zoom             { pane, focus? }
+
+tab.create            { workspace? }
+tab.rename            { tab, title }
+
+input.acquire         { pane }
+input.release         { pane }
+input.paste           { pane, text }           # lease holder, not at the prompt
 
 block.run             { pane, command, wait?, timeout?, idempotency_key? }
 block.get             { id, output: { mode: head|tail|range|collapsed, max_bytes } }
 block.list            { pane?, workspace?, since?, filter? }
 block.rerun           { id, pane? }
+block.ack             { id }                   # acknowledges a wait; does not finish the command
+block.record          { pane?, text }          # agent text as a block, writes nothing
 
 occupant.list
 occupant.report_state { name, state }          # from the agent client
-occupant.start        # local process in an existing shell pane; does not create layout
+occupant.start        { pane?, name, command, timeout? }   # local process; does not create layout
+
+subagent.register     { occupant, name }
+subagent.report       { occupant, name, state }
+subagent.list
+
+task.create           { title, pane? }
+task.list
+task.move             { id, column: open|done }
+
+telemetry.opt         { in: true|false }       # needs a stored account
+model.complete        { prompt }
 
 ask.open              { prompt, occupant?, choices?: [{ label, keys }] }
 ask.list
 ask.answer            always Rejected
-view.answer           { client, token, id, choice }
 
-events.subscribe      { filter, since? }       # blocks, occupants, asks, notifications
+view.attach           { secret, caps?, appearance? }   # returns id and token
+view.frame            { client, after? }
+view.input            { client, token, keys | paste }
+view.click            { client, token, row, col }
+view.answer           { client, token, id, choice }
+view.appearance       { client, token, appearance: light|dark }
+view.scroll           { client, rows, line | delta }
+view.select           { client, text? }
+view.copy             { client }
+view.search           { client, query }
+view.jump             { client, to: next|previous }
+view.look             { client }
+view.inspect          { client, row, col }
+view.image            { client, id, pane? }
+
+events.subscribe      { filter, since? }       # blocks, occupants, asks, notifications, layout
 ```
 
 `pane.wait_for` with `regex` runs against derived text, never raw ANSI, and uses a linear-time matcher. `until: block` requires `block_id`. `until: idle_ms` is a quiet-period on the output log and does not imply the occupant is idle.
 
-`events.subscribe` filter values are `blocks`, `occupants`, `asks`, `notifications`. There is no `approvals` alias. Asks are the approval object.
+`events.subscribe` filter values are `blocks`, `occupants`, `asks`, `notifications`, and `layout`. There is no `approvals` alias. Asks are the approval object.
 
 `ask.open` may declare `choices`. Each one has a non-empty `label` and the `keys` that choice types into the pane: non-empty, at most the pane's line limit, with unique labels. The server never derives keys from the screen or the label. `view.answer` with a declared label writes that choice's keys into the pane that owns the ask, once, through the normal input path, then marks the ask answered. An undeclared label returns `Rejected` and the ask stays open. An ask without `choices` stores the answer and writes nothing. The write ignores the input lease, because an open ask already returns `Busy` for every other submit path on that pane. `ask.list` and the view show the labels, not the keys (M28).
 
