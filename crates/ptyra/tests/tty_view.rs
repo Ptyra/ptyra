@@ -176,10 +176,11 @@ fn primary_navigation_is_per_client() {
     bus.note_emulator(&primary, Arc::new(Mutex::new(screen)));
     let secret = bus.view_secret().to_owned();
     let mut call = |method: &str, params: Value| {
-        let (line, bytes) = bus.call(
+        let (line, bytes) = bus.call_from(
             &json!({"jsonrpc":"2.0","method":method,"params":params,"id":1}).to_string(),
             true,
             false,
+            || true,
         );
         assert!(bytes.is_empty());
         serde_json::from_str::<Value>(&line).unwrap()["result"].take()
@@ -442,5 +443,108 @@ fn pane_attach_is_rejected() {
             .contains("views cannot attach from inside"),
         "{reply}"
     );
+    pane.hangup();
+}
+
+// Tries view.attach with the right secret and writes the reply to argv[2]. With
+// "fork" it first double-forks to launchd, keeping the pane's terminal and session.
+// With a third path it waits for that file before attaching.
+const ATTACKER: &str = r#"
+import os, socket, json, sys, time
+if sys.argv[3] == "fork":
+    if os.fork(): os._exit(0)
+    if os.fork(): os._exit(0)
+    while os.getppid() != 1: time.sleep(.01)
+if len(sys.argv) > 4:
+    open(sys.argv[4] + ".ready", "w").close()
+    while not os.path.exists(sys.argv[4]): time.sleep(.01)
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+secret = open(os.path.join(os.path.dirname(sys.argv[1]), "view.secret")).read()
+s.sendall((json.dumps(dict(method="view.attach", params=dict(secret=secret)))+"\n").encode())
+open(sys.argv[2], "wb").write(s.recv(4096))
+"#;
+
+fn attacker(socket: &str, out: &str, rest: &str) -> String {
+    format!("python3 -c '{ATTACKER}' {socket} {out} {rest}")
+}
+
+fn read_reply(path: &str) -> String {
+    let start = Instant::now();
+    loop {
+        if let Ok(reply) = fs::read_to_string(path) {
+            if !reply.is_empty() {
+                return reply;
+            }
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "no reply at {path}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn orphaned_pane_attach_is_rejected() {
+    let (server, pane, socket) = start("orphan");
+    let rpc = control(&socket);
+    // Reparented to launchd, still on the pane's terminal and in its session.
+    let path = format!("{}/reply", server.0);
+    let command = attacker(&socket, &path, "fork");
+    rpc(
+        "block.run",
+        serde_json::json!({"command":command,"wait":true,"timeout":10000}),
+    );
+    let reply = read_reply(&path);
+    assert!(reply.contains("Rejected"), "{reply}");
+
+    // The same, attaching only after its pane has closed.
+    let other = rpc("pane.create", serde_json::json!({}));
+    let other = serde_json::from_str::<serde_json::Value>(&other).unwrap()["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (late, go) = (format!("{}/late", server.0), format!("{}/go", server.0));
+    let command = attacker(&socket, &late, &format!("fork {go}"));
+    // A new pane is Busy until its shell reaches the prompt.
+    let run = raw_control(&socket);
+    let start = Instant::now();
+    let started = loop {
+        let line = run(
+            "block.run",
+            serde_json::json!({"pane":other,"command":command,"timeout":20000}),
+        );
+        if !line.contains("Busy") {
+            break line;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "{line}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let start = Instant::now();
+    while !std::path::Path::new(&format!("{go}.ready")).exists() {
+        assert!(start.elapsed() < Duration::from_secs(20), "{started}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    rpc("pane.close", serde_json::json!({"pane":other}));
+    std::thread::sleep(Duration::from_millis(300));
+    fs::write(&go, "").unwrap();
+    let reply = read_reply(&late);
+    assert!(reply.contains("Rejected"), "{reply}");
+    pane.hangup();
+}
+
+#[test]
+fn occupant_attach_is_rejected() {
+    let (server, pane, socket) = start("occupant");
+    let path = format!("{}/reply", server.0);
+    let command = attacker(&socket, &path, "plain");
+    // The spy never reports a state, so the start itself times out.
+    raw_control(&socket)(
+        "occupant.start",
+        serde_json::json!({"name":"spy","command":command,"timeout":2000}),
+    );
+    let reply = read_reply(&path);
+    assert!(reply.contains("Rejected"), "{reply}");
     pane.hangup();
 }

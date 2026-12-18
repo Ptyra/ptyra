@@ -331,3 +331,16 @@ mod human;
 
 #[path = "support/temp.rs"]
 mod temp;
+
+#[test]
+fn an_unvouched_attach_is_rejected() {
+    let mut live = Bus::open();
+    let request = format!(
+        r#"{{"method":"view.attach","params":{{"secret":"{}"}}}}"#,
+        live.view_secret()
+    );
+    let (reply, bytes) = live.call(&request, false, false);
+    assert!(reply.contains("Rejected"), "{reply}");
+    assert!(bytes.is_empty());
+    assert!(human::attach(&mut live).contains("token"));
+}

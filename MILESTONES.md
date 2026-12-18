@@ -804,6 +804,8 @@ Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by t
 
 - [x] A pane cannot attach a view even with the correct secret.
   Proof: `pane_attach_is_rejected` in tests/tty_view.rs.
+- [x] A process that double-forks out of a pane cannot attach, before or after that pane closes. An occupant the server runs cannot attach. A reused pid and an unvouched in-process call are refused.
+  Proof: `orphaned_pane_attach_is_rejected` and `occupant_attach_is_rejected` in tests/tty_view.rs, the `peer::tests` unit tests, and `an_unvouched_attach_is_rejected` in tests/approval.rs.
 - [x] Missing and wrong attach secrets get Rejected.
   Proof: `view_tokens` in tests/tty_view.rs.
 - [x] Control `ask.answer` writes nothing and leaves the ask open.

@@ -148,6 +148,9 @@ fn serve() -> ExitCode {
     let mut telem = telemetry::Telemetry::open(&state, account.is_some());
     let mut board = tasks::Board::open(&state);
     let mut panes: HashMap<String, PtyPane> = HashMap::new();
+    // The server and every pane shell it starts, closed ones too: no view attaches
+    // from their process trees or sessions (M39).
+    let mut inside = vec![std::process::id() as i32];
     let primary = bus.primary().to_string();
     if let Some(name) = &account {
         bus.set_account(name);
@@ -214,6 +217,12 @@ fn serve() -> ExitCode {
         // The calls this pass answers. They see every pane's screen as it is now.
         let lines: Vec<ControlRequest> = ctrl_rx.try_iter().collect();
         bring_up(&mut bus, &mut panes, &hooks, &shell, grid_rows, cols, &wake);
+        // Panes are only added by bring_up and only removed below, so none is missed.
+        for pane in panes.values() {
+            if !inside.contains(&(pane.pid() as i32)) {
+                inside.push(pane.pid() as i32);
+            }
+        }
         if let Some((rows, cols)) = hub.resize.lock().expect("resize").take() {
             if let Some(pane) = panes.get_mut(&primary) {
                 pane.resize(rows, cols);
@@ -420,7 +429,8 @@ fn serve() -> ExitCode {
                 }
                 None => {
                     let (response, write) = bus.call_from(&line, alt, mouse, || {
-                        peer::outside(peer, |pid| panes.values().any(|p| p.pid() == pid))
+                        let live: Vec<i32> = panes.values().map(|p| p.pid() as i32).collect();
+                        peer::outside(peer, &live, &inside, peer::info)
                     });
                     store.remember(&line, &response);
                     telem.note(&line, &response);
@@ -1668,7 +1678,7 @@ fn stored_account(root: &Path) -> Option<String> {
 }
 
 mod peer;
-type ControlRequest = (String, Sender<String>, Option<i32>);
+type ControlRequest = (String, Sender<String>, Option<peer::Peer>);
 fn accept_control(
     listener: UnixListener,
     tx: Sender<ControlRequest>,
@@ -1708,7 +1718,7 @@ fn handle_conn(
         Ok(write) => write,
         Err(_) => return,
     };
-    let peer = peer::pid(&conn);
+    let peer = peer::peer(&conn);
     let mut lines = BufReader::new(conn);
     let mut line = String::new();
     if let Some(account) = account {

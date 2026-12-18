@@ -989,8 +989,9 @@ impl Bus {
         }))
     }
 
+    /// A call with no known peer: `view.attach` is refused. Use `call_from` to vouch.
     pub fn call(&mut self, request: &str, alt: bool, mouse: bool) -> (String, Vec<u8>) {
-        self.call_from(request, alt, mouse, || true)
+        self.call_from(request, alt, mouse, || false)
     }
     pub fn call_from(
         &mut self,
