@@ -115,6 +115,15 @@ impl Grid {
         }
     }
 
+    pub fn set_primary(&mut self, pane: &str) {
+        self.pane = pane.to_string();
+        self.raw.clear();
+        for client in &mut self.clients {
+            client.force_snapshot = true;
+            client.dirty = None;
+        }
+    }
+
     pub fn restarted(&self) -> bool {
         self.restarted
     }

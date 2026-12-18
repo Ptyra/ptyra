@@ -82,22 +82,12 @@ pub struct Bus {
     saved_layout: String,
 }
 
-fn saved_primary(layout: &Layout) -> String {
-    if let Some(id) = layout.keyboard() {
-        if layout
-            .record(id)
-            .is_some_and(|record| !record.ended && !record.aborted)
-        {
-            return id.to_string();
-        }
-    }
+fn first_open(layout: &Layout) -> Option<String> {
     layout
         .pane_infos()
         .into_iter()
         .find(|pane| !pane.ended && !pane.aborted)
-        .or_else(|| layout.pane_infos().into_iter().find(|pane| !pane.ended))
         .map(|pane| pane.id)
-        .unwrap_or_else(|| layout.pane().to_string())
 }
 
 impl Bus {
@@ -113,7 +103,7 @@ impl Bus {
     /// Loads a saved tree when one exists. Otherwise starts a fresh workspace.
     pub fn resume(shell: &str, socket: &str, cwd: Option<PathBuf>, saved: &Path) -> Self {
         if let Ok(mut layout) = Layout::load(saved) {
-            if layout.pane_infos().iter().any(|pane| !pane.ended) {
+            if first_open(&layout).is_some() {
                 layout.retarget(socket);
                 return Self::from_layout(layout);
             }
@@ -122,15 +112,12 @@ impl Bus {
     }
 
     fn from_layout(layout: Layout) -> Self {
-        let primary = saved_primary(&layout);
+        let primary = first_open(&layout).unwrap_or_default();
         let mut lives = HashMap::new();
         for pane in layout.pane_infos() {
             if !pane.ended {
                 lives.insert(pane.id, Live::new());
             }
-        }
-        if !lives.contains_key(&primary) {
-            lives.insert(primary.clone(), Live::new());
         }
         Self {
             view_secret: credential().expect("view secret entropy"),
@@ -155,7 +142,18 @@ impl Bus {
 
     pub fn process_exited(&mut self, pane: &str) {
         if let Some(live) = self.lives.get_mut(pane) {
-            live.process_exited();
+            live.close_pane();
+        }
+        self.layout.close(pane);
+        self.advance_primary(pane);
+    }
+
+    fn advance_primary(&mut self, pane: &str) {
+        if self.primary == pane {
+            self.primary = first_open(&self.layout).unwrap_or_default();
+            if !self.primary.is_empty() {
+                self.push("layout", json!({"kind":"primary","pane":self.primary}));
+            }
         }
     }
 
@@ -260,6 +258,7 @@ impl Bus {
 
     pub fn mark_aborted(&mut self, id: &str) {
         self.layout.mark_aborted(id);
+        self.advance_primary(id);
     }
 
     /// Writes `layout.json` when the tree changed since the last write (M36).
@@ -1383,10 +1382,7 @@ impl Bus {
                 if !open {
                     Err("UnknownPane")
                 } else {
-                    self.layout.close(pane);
-                    if let Some(live) = self.lives.get_mut(pane) {
-                        live.close_pane();
-                    }
+                    self.process_exited(pane);
                     Ok(json!({"id": pane, "closed": true}))
                 }
             }

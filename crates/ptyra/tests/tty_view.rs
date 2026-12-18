@@ -548,3 +548,25 @@ fn occupant_attach_is_rejected() {
     assert!(reply.contains("Rejected"), "{reply}");
     pane.hangup();
 }
+
+#[test]
+fn terminal_exits_when_its_pane_closes() {
+    use serde_json::{json, Value};
+    let (_server, mut terminal, socket) = start("lifetime");
+    let rpc = control(&socket);
+    let first = serde_json::from_str::<Value>(&rpc("pane.list", json!({}))).unwrap()["result"][0]
+        ["id"]
+        .clone();
+    let second = serde_json::from_str::<Value>(&rpc("pane.create", json!({}))).unwrap()["result"]
+        ["id"]
+        .clone();
+    rpc("pane.close", json!({"pane":first}));
+    assert!(terminal
+        .wait_timeout(Duration::from_secs(5))
+        .unwrap()
+        .success());
+    assert_eq!(
+        serde_json::from_str::<Value>(&rpc("pane.list", json!({}))).unwrap()["result"][0]["id"],
+        second
+    );
+}

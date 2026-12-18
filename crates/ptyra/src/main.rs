@@ -151,7 +151,7 @@ fn serve() -> ExitCode {
     // The server and every pane shell it starts, closed ones too: no view attaches
     // from their process trees or sessions (M39).
     let mut inside = vec![std::process::id() as i32];
-    let primary = bus.primary().to_string();
+    let mut primary = bus.primary().to_string();
     if let Some(name) = &account {
         bus.set_account(name);
     }
@@ -217,6 +217,17 @@ fn serve() -> ExitCode {
         // The calls this pass answers. They see every pane's screen as it is now.
         let lines: Vec<ControlRequest> = ctrl_rx.try_iter().collect();
         bring_up(&mut bus, &mut panes, &hooks, &shell, grid_rows, cols, &wake);
+        if bus.primary().is_empty() {
+            bus.save_layout(&layout_path);
+            break;
+        }
+        if primary != bus.primary() {
+            primary = bus.primary().to_string();
+            hub.grid.lock().expect("grid").set_primary(&primary);
+            stale.insert(primary.clone());
+            last_read.remove(&primary);
+            dirty = true;
+        }
         // Panes are only added by bring_up and only removed below, so none is missed.
         for pane in panes.values() {
             if !inside.contains(&(pane.pid() as i32)) {
@@ -237,6 +248,8 @@ fn serve() -> ExitCode {
             .collect();
         for id in gone {
             panes.remove(&id);
+            stale.remove(&id);
+            last_read.remove(&id);
             bus.note_images(&id, Vec::new());
         }
         let ids: Vec<String> = panes.keys().cloned().collect();
@@ -305,11 +318,6 @@ fn serve() -> ExitCode {
                     }
                     bus.note_images(id, images);
                 }
-            }
-            // The primary's exit stops the server below. Any other pane's exit aborts its block.
-            if id != &primary && panes.get_mut(id).is_some_and(PtyPane::try_exited) {
-                bus.process_exited(id);
-                touched.insert(id.clone());
             }
             if let Some(text) = &text {
                 bus.note_screen(id, text);
@@ -439,12 +447,13 @@ fn serve() -> ExitCode {
                 }
             }
         }
-        let primary_done = panes
-            .get_mut(&primary)
-            .and_then(|pane| pane.wait_timeout(Duration::ZERO))
-            .is_some();
-        if primary_done {
-            break;
+        for (id, pane) in &mut panes {
+            if pane.try_exited() {
+                bus.process_exited(id);
+                store.sync(id, &bus.blocks(id), at);
+                touched.insert(id.clone());
+                called = true;
+            }
         }
         // Sleep until a wake, or the earliest thing that is due on a clock (M36).
         let frames_due = {
@@ -1135,6 +1144,7 @@ fn tty_view(socket: &Path) -> ExitCode {
     let reserved = navigation::key(&env::var("PTYRA_VIEW_KEY").unwrap_or_default());
     let mut panel = navigation::Panel::default();
     let mut current = String::new();
+    let mut shown = None;
     loop {
         let line = match rx.recv() {
             Ok(Input::Keys(params)) => {
@@ -1182,6 +1192,12 @@ fn tty_view(socket: &Path) -> ExitCode {
             }
         };
         let value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+        if let Some(pane) = value["result"]["text_pane"].as_str() {
+            if shown.get_or_insert_with(|| pane.to_string()) != pane {
+                restore_cursor(&mut stdout, mirrored);
+                return ExitCode::SUCCESS;
+            }
+        }
         if let Some((text, paint, history, mut status)) = frame(&value) {
             let asks = value["result"]["asks"]
                 .as_array()
