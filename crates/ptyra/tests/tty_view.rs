@@ -173,6 +173,7 @@ fn primary_navigation_is_per_client() {
     assert!(screen.alternate_screen());
     let primary = bus.primary().to_owned();
     bus.note_emulator(&primary, Arc::new(Mutex::new(screen)));
+    let secret = bus.view_secret().to_owned();
     let mut call = |method: &str, params: Value| {
         let (line, bytes) = bus.call(
             &json!({"jsonrpc":"2.0","method":method,"params":params,"id":1}).to_string(),
@@ -182,8 +183,8 @@ fn primary_navigation_is_per_client() {
         assert!(bytes.is_empty());
         serde_json::from_str::<Value>(&line).unwrap()["result"].take()
     };
-    let a = call("view.attach", json!({}))["id"].clone();
-    let b = call("view.attach", json!({}))["id"].clone();
+    let a = call("view.attach", json!({"secret":secret}))["id"].clone();
+    let b = call("view.attach", json!({"secret":secret}))["id"].clone();
     let page = call("view.scroll", json!({"client":a,"rows":2,"line":0}));
     assert_eq!(page["lines"], json!(["first", "prompt"]));
     assert_eq!(call("view.frame", json!({"client":a}))["navigation"], page);
@@ -197,7 +198,13 @@ fn primary_navigation_is_per_client() {
 
 fn control(socket: &str) -> impl Fn(&str, serde_json::Value) -> String + '_ {
     let send = raw_control(socket);
-    move |method, params| {
+    move |method, mut params: serde_json::Value| {
+        if method == "view.attach" {
+            params["secret"] =
+                fs::read_to_string(std::path::Path::new(socket).with_file_name("view.secret"))
+                    .unwrap()
+                    .into();
+        }
         let line = send(method, params);
         assert!(!line.contains("\"error\""), "{line}");
         line
@@ -230,40 +237,34 @@ fn answer_history() {
     let (_server, pane, socket) = start("answers");
     let rpc = control(&socket);
     let attached: serde_json::Value = serde_json::from_str(&rpc("view.attach", json!({}))).unwrap();
-    for (method, via, principal) in [
-        ("ask.answer", "api", "api"),
-        ("view.answer", "client", "native"),
-    ] {
-        let command = format!("echo ANSWERED-{via}");
-        let opened: serde_json::Value = serde_json::from_str(&rpc(
-            "ask.open",
-            json!({"prompt":"Run?","choices":[{"label":"yes","keys":format!("{command}\r")}]}),
-        ))
-        .unwrap();
-        let mut params = json!({"id":opened["result"]["id"],"choice":"yes"});
-        if method == "view.answer" {
-            params["client"] = attached["result"]["id"].clone();
-            params["token"] = attached["result"]["token"].clone();
-        }
-        rpc(method, params);
-        wait(&pane, |s| {
-            s.lines()
-                .any(|line| line.trim() == format!("ANSWERED-{via}"))
-                && s.lines().last().unwrap().starts_with("edit")
-        });
-        let blocks: serde_json::Value =
-            serde_json::from_str(&rpc("block.list", json!({}))).unwrap();
-        assert!(
-            blocks["result"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|b| b["command_typed"] == command
-                    && b["via"] == via
-                    && b["principal"] == principal),
-            "{blocks}"
-        );
-    }
+    let (via, principal) = ("client", "native");
+    let command = format!("echo ANSWERED-{via}");
+    let opened: serde_json::Value = serde_json::from_str(&rpc(
+        "ask.open",
+        json!({"prompt":"Run?","choices":[{"label":"yes","keys":format!("{command}\r")}]}),
+    ))
+    .unwrap();
+    let mut params = json!({"id":opened["result"]["id"],"choice":"yes"});
+
+    params["client"] = attached["result"]["id"].clone();
+    params["token"] = attached["result"]["token"].clone();
+    rpc("view.answer", params);
+    wait(&pane, |s| {
+        s.lines()
+            .any(|line| line.trim() == format!("ANSWERED-{via}"))
+            && s.lines().last().unwrap().starts_with("edit")
+    });
+    let blocks: serde_json::Value = serde_json::from_str(&rpc("block.list", json!({}))).unwrap();
+    assert!(
+        blocks["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["command_typed"] == command
+                && b["via"] == via
+                && b["principal"] == principal),
+        "{blocks}"
+    );
     pane.hangup();
 }
 
@@ -276,6 +277,9 @@ fn view_tokens() {
     let result = |method, params| {
         serde_json::from_str::<Value>(&rpc(method, params)).unwrap()["result"].clone()
     };
+    for params in [json!({}), json!({"secret":"0".repeat(32)})] {
+        assert!(send("view.attach", params).contains("Rejected"));
+    }
     let view = result("view.attach", json!({}));
     let other = result("view.attach", json!({}));
     let token = view["token"].as_str().unwrap();
@@ -299,6 +303,7 @@ fn view_tokens() {
         "ask.open",
         json!({"prompt":"Run?","choices":[{"label":"yes","keys":"echo approved42\r"}]}),
     );
+    assert!(send("ask.answer", json!({"id":ask["id"],"choice":"yes"})).contains("Rejected"));
     for (method, mut params) in [
         ("view.input", json!({"keys":"bad\r"})),
         ("view.input", json!({"paste":"bad"})),
@@ -349,4 +354,73 @@ fn paste_history() {
                 && row.contains("client  native")
         })
     });
+}
+
+#[test]
+fn human_views() {
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    fn check(dir: &Path, secret: &str) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                check(&path, secret);
+            } else if path.is_file() && path.file_name().unwrap() != "view.secret" {
+                assert!(
+                    !fs::read(&path)
+                        .unwrap()
+                        .windows(secret.len())
+                        .any(|w| w == secret.as_bytes()),
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+    }
+    let (server, mut pane, socket) = start("human");
+    let root = Path::new(&server.0);
+    let path = root.join("view.secret");
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let secret = fs::read_to_string(path).unwrap();
+    assert_eq!(secret.len(), 32);
+    pane.write_all(format!("umask 077; env > {}/environment\r", server.0).as_bytes());
+    wait(&pane, |s| s.contains("exit 0"));
+    let env = fs::read_to_string(root.join("environment")).unwrap();
+    assert!(!env.contains("PTYRA_STATE=") && !env.contains(&secret));
+    for key in [
+        "PTYRA_SOCKET",
+        "PTYRA_PANE_ID",
+        "PTYRA_TAB_ID",
+        "PTYRA_WORKSPACE_ID",
+    ] {
+        assert!(env.contains(&format!("{key}=")), "{key}");
+    }
+    let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
+    cmd.arg("attach");
+    cmd.env("PTYRA_SOCKET", &socket);
+    cmd.env_remove("PTYRA_STATE");
+    let mut second = PtyPane::start(14, 60, cmd).unwrap();
+    wait(&second, |s| s.contains("exit 0"));
+    let rpc = control(&socket);
+    rpc(
+        "ask.open",
+        json!({"prompt":"Continue?","choices":[{"label":"Yes","keys":"echo approved39\r"}]}),
+    );
+    wait(&second, |s| s.contains("Continue?"));
+    second.write_all(b"\x1d");
+    wait(&second, |s| s.contains("1 Yes"));
+    second.write_all(b"1");
+    wait(&pane, |s| s.lines().any(|l| l.trim() == "approved39"));
+    assert!(rpc("ask.list", json!({})).contains("answered"));
+    assert!(!rpc("view.frame", json!({})).contains(&secret));
+    for filter in ["asks", "blocks", "notifications", "layout", "occupants"] {
+        assert!(!rpc("events.subscribe", json!({"filter":filter,"since":0})).contains(&secret));
+    }
+    check(root, &secret);
+    second.hangup();
+    pane.hangup();
 }

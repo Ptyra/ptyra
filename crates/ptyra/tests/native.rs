@@ -63,10 +63,10 @@ fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
         "prompt",
     );
 
-    let first = rpc(&socket, 3, "view.attach", "{}");
+    let first = rpc(&socket, 3, "view.attach", &attach::params(&socket, "{}"));
     let client = field(&first, "id");
     assert!(first.contains("\"focused\":true"), "{first}");
-    let second = rpc(&socket, 4, "view.attach", "{}");
+    let second = rpc(&socket, 4, "view.attach", &attach::params(&socket, "{}"));
     let other = field(&second, "id");
     assert_ne!(client, other, "{second}");
     assert!(second.contains("\"focused\":false"), "{second}");
@@ -387,3 +387,6 @@ impl Drop for Reap {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;

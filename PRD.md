@@ -33,7 +33,7 @@ Remote collaborators and multi-user hosts are out of scope. v1 is one Unix user.
 2. At a verified shell prompt, the human and `block.run` submit through the same server operation. The stored command is the bytes the server wrote.
 3. When vim, ssh, or an agent TUI owns the screen, the pane is a raw tty. Selection, scroll, and find in the native client keep working for the primary screen and for shell blocks.
 4. An agent can list panes, run one command, read its output in bounded text, and wait on that command's id. A timeout or a visible prompt is not success.
-5. A question from an agent freezes that occupant's submit path until a human answers it from any client. A click on the live screen cannot answer it.
+5. A question from an agent freezes that occupant's submit path until a human answers it from an authenticated view. A click on the live screen cannot answer it.
 6. A slow or SSH-forwarded client never stalls the PTY reader.
 7. History that a human searches, and that an agent reads, is the block. The raw PTY byte log is a capped debug trace.
 
@@ -53,14 +53,14 @@ These stay out of the product. A built-in model, an account, telemetry, a task b
 Break any one of these and the product collapses back into tmux, Warp, or Herdr.
 
 1. **Editor yield.** The prompt editor is on screen only when shell integration says the shell is at a prompt, the alternate screen is off, and the foreground program has not enabled mouse tracking. Missing OSC 133, an SSH session without integration, vim, and an agent TUI are a raw tty. Tab, history navigation, vi-mode, and custom widgets stay inside the shell. The editor shows the shell's completion candidates or it shows no completion UI. Selecting a past block moves the selection and leaves the keyboard on the prompt.
-2. **Asks sit beside the tty.** An ask freezes that occupant's submit path and no other pane. It does not move the human's keyboard. A click or key delivered to the live screen is never mapped onto an answer. Notification helpers follow the same rule. M28 lets an approval client write its choice into that pane. The live grid still cannot answer.
+2. **Asks sit beside the tty.** An ask freezes that occupant's submit path and no other pane. It does not move the human's keyboard. A click or key delivered to the live screen is never mapped onto an answer. Notification helpers follow the same rule. Only a human view can answer. M28 lets that view write its choice into that pane. The live grid still cannot answer.
 3. **State comes from the client that owns it.** `blocked` means that occupant has an open ask. `working`, `idle`, and `done` mean the agent client said so. Anything inferred from titles, hooks, or the grid is `unknown`. `unknown` must not render as idle and must not complete a wait. A wait completes when shell integration or the agent client acknowledges that submit. Bytes sitting on the screen are not acknowledgement.
 4. **One size owner, one keyboard.** The PTY size changes only from the pane's size owner: the native client that last focused that pane and is still attached. Other clients, including every JSON-RPC client, do not resize the PTY. An API focus call moves the calling client's view or returns an error. It does not move every client's keyboard, and it does not return success while the view stayed put. A client whose protocol is too new disables the actions it cannot perform. It is not offered a path that restarts the server.
 5. **The PTY reader never waits on a client write.** Each client has a writer task and one dirty frame. A full queue or an oversized diff becomes a snapshot. The child keeps running.
 6. **Durability matches process lifetime.** Detach keeps the session. Server death ends live PTYs. On startup, `running` blocks are marked `aborted` at the last durable output offset. Historical ids survive. Live panes do not. M27 is the milestone that brings saved processes back.
 7. **Blocks are the record.** Search, copy, and agent reads of command output use block text with a retention bound. The PTY byte log is capped, pinnable by copy-out, and is not the user-facing history. It will contain secrets if a program prints them. v1 does not promise redaction.
 8. **An ssh the user types stays a raw tty.** No remote shell extension, no edited rc, no Warpify-style wrapper on it. Local shells are started by the server, so local integration is on the argv the server already controls. Since M29, an ssh the server itself starts (`pane.create` or `pane.split` with `ssh`) carries integration on its remote command, and nothing is left on the remote host after it exits.
-9. **Single-user trust.** Both sockets are mode `0600` and owned by the user. Every principal the server records is a label inside that trust domain, not an isolation boundary. A view token stops one socket client from acting as another client's view, but processes of the same user can still attach their own views.
+9. **Single-user trust.** Both sockets are mode `0600` and owned by the user. Every principal the server records is a label inside that trust domain, not an isolation boundary. A view token stops one socket client from acting as another client's view, and the attach secret stops an agent using the documented socket API from posing as a view or answering its own ask. A process running as the same Unix user can deliberately read the mode 0600 secret file. Per-agent access control remains out of scope.
 10. **Copy-on-select defaults off.** OSC 52 from a pane is delivered only to the focused native client.
 
 ## 6. Concepts
@@ -107,7 +107,7 @@ The terminal view uses `view.frame.paint` for colored rows when present and fall
 
 **Blocks.** Rendered as a history view on the primary screen: command, cwd, exit, duration, via (`client` or `api`), principal. Failure is marked from the exit code. Clicking a block selects it and does not focus it. Re-run calls Submit with `command_typed` and the block's cwd. It does not reconstruct the shell's environment.
 
-**Asks.** Shown on the occupant and in a list the human can open without focusing the pane. Answering sends `ask.answer`. The server does not write the answer into the PTY as if it were the human's next key.
+**Asks.** Shown on the occupant and in a list the human can open without focusing the pane. Answering sends `view.answer`. Only a declared choice writes keys.
 
 **Focus and badges.** API splits, occupant starts, and notifications do not move the keyboard. "Done" and "failed" are per client. Looking at the pane clears that client's badge only.
 
@@ -123,7 +123,7 @@ Keys. While the window is key it takes keystrokes and sends each one to `view.in
 
 Fonts. The window shapes text with Core Text. The server never shapes. `PTYRA_FONT` names a family (default: the system monospaced font), `PTYRA_FONT_SIZE` the size in points (default 13), `PTYRA_FONT_FEATURES` a comma list of OpenType features (`calt`, `ss01=1`, `-liga` for off), and `PTYRA_FONT_VARIATIONS` a comma list of axes (`wght=600`). A row is shaped in runs of one style. Each glyph is placed at its cluster's cell column, so a ligature over n cells starts at its first cell. Core Text's fallback cascade supplies CJK and emoji glyphs, and color glyphs keep their colors.
 
-Appearance. The window reports the system appearance with `view.attach { appearance }` and again with `view.appearance` each time it changes. The server's default colors follow the focused view's appearance: dark is foreground `#d8d8d8` on `#1c1c1c`, light is `#1c1c1c` on `#f7f7f7`. Unknown is dark. Programs see the change through M33's DSR 996 and mode 2031, and through OSC 10 and 11 queries.
+Appearance. The window reports the system appearance with `view.attach { secret, appearance }` and again with `view.appearance` each time it changes. The server's default colors follow the focused view's appearance: dark is foreground `#d8d8d8` on `#1c1c1c`, light is `#1c1c1c` on `#f7f7f7`. Unknown is dark. Programs see the change through M33's DSR 996 and mode 2031, and through OSC 10 and 11 queries.
 
 Quick terminal. The window registers one global hotkey, control and backtick, with the system hotkey service, which needs no Accessibility permission. It shows and hides a floating panel titled Quick Terminal across the top 40% of the screen, with the same pane. No bus method shows it.
 
@@ -312,7 +312,7 @@ The emulator is `libghostty-vt` `vt-1.0.2` (section 15). `scripts/libghostty-vt.
 - Grapheme clusters. Each pane's emulator starts with mode 2027 on, as Ghostty does, so a cluster (ZWJ emoji, a flag, a skin tone) is one width-2 cell and its spacer. No bytes go to the program for this. A program that resets 2027 gets per-code-point widths. The M11 `wcwidth` mode stays a client choice.
 - Links. OSC 8 sets the cell `link`. `view.frame` lists the link spans of the text it sends as `links: [{row, start, end, url}]`, in character offsets of that row. The terminal view writes them back as OSC 8, without control characters, so the host terminal opens a link only on its own modifier click. In the native view a plain click opens nothing. Nothing opens a link by itself.
 - Progress. OSC 9;4 is pane state, shown on that pane in the tree as `progress: {state, value}` or `null`. It is not a notice.
-- Colors and appearance. OSC 10, 11, and 12 queries are answered from the server palette. A client reports its appearance with `view.attach { appearance }` or `view.appearance { client, token, appearance }`, `light` or `dark`. Mode 2031 and DSR 996 report the appearance of the pane's size owner, which is the focused view. With no report, DSR 996 gets no answer, as `unknown` gets no guess elsewhere.
+- Colors and appearance. OSC 10, 11, and 12 queries are answered from the server palette. A client reports its appearance with `view.attach { secret, appearance }` or `view.appearance { client, token, appearance }`, `light` or `dark`. Mode 2031 and DSR 996 report the appearance of the pane's size owner, which is the focused view. With no report, DSR 996 gets no answer, as `unknown` gets no guess elsewhere.
 - Underline color. SGR 58 and 59 set and reset the cell underline color.
 - Pointer shape. OSC 22 is sent only in the focused native client's `view.frame`, as `pointer`. Other clients get `null`.
 - Kitty keyboard. A client that attached with `caps: ["kitty"]` sees the keyboard pane's flags in `view.frame` as `kitty_flags` and encodes its input with them. Other clients get `null`. The terminal view pushes the same flags to a host that speaks the protocol. A client without the capability sends legacy encoding, which the protocol accepts.
@@ -513,7 +513,7 @@ Export to asciicast is a tool over the output log. The on-disk format is the chu
 
 JSON-RPC 2.0 on the control socket. Methods map one-to-one onto the command bus.
 
-`view.attach` returns `id` and `token` (128 random bits from the OS, in hex). Send both as `client` and `token` for `view.input` (keys or paste), `view.click`, `view.answer` and `view.appearance` (which can send a mode 2031 report). A missing or mismatched token gets `Rejected` without changing state or writing bytes. Other view calls need no token. No view call resizes a PTY. Tokens stay out of logs, frames, events and errors. `ask.answer` remains API input.
+**Human answers (M39).** At startup the server writes 128 fresh random bits in hex to `{PTYRA_STATE}/view.secret` (0600). Views locate it beside the resolved socket `.pid` file. Pane environments omit the secret and `PTYRA_STATE`. Only this file stores the secret. `view.attach` requires `secret` and rejects a missing or wrong value with `Rejected`. On success it returns `id` and `token` (128 random bits from the OS, in hex). Send both as `client` and `token` for `view.input` (keys or paste), `view.click`, `view.answer` and `view.appearance` (which can send a mode 2031 report). A missing or mismatched token gets `Rejected` without changing state or writing bytes. Other view calls need no token. No view call resizes a PTY. Tokens stay out of logs, frames, events and errors. `ask.answer` on the control socket always returns `Rejected` and writes nothing.
 
 ```
 workspace.list
@@ -539,7 +539,8 @@ occupant.start        # local process in an existing shell pane; does not create
 
 ask.open              { prompt, occupant?, choices?: [{ label, keys }] }
 ask.list
-ask.answer            { id, choice }
+ask.answer            always Rejected
+view.answer           { client, token, id, choice }
 
 events.subscribe      { filter, since? }       # blocks, occupants, asks, notifications
 ```
@@ -548,7 +549,7 @@ events.subscribe      { filter, since? }       # blocks, occupants, asks, notifi
 
 `events.subscribe` filter values are `blocks`, `occupants`, `asks`, `notifications`. There is no `approvals` alias. Asks are the approval object.
 
-`ask.open` may declare `choices`. Each one has a non-empty `label` and the `keys` that choice types into the pane: non-empty, at most the pane's line limit, with unique labels. The server never derives keys from the screen or the label. `ask.answer` with a declared label writes that choice's keys into the pane that owns the ask, once, through the normal input path, then marks the ask answered. An undeclared label returns `Rejected` and the ask stays open. An ask without `choices` stores the answer and writes nothing. The write ignores the input lease, because an open ask already returns `Busy` for every other submit path on that pane. `ask.list` and the view show the labels, not the keys (M28).
+`ask.open` may declare `choices`. Each one has a non-empty `label` and the `keys` that choice types into the pane: non-empty, at most the pane's line limit, with unique labels. The server never derives keys from the screen or the label. `view.answer` with a declared label writes that choice's keys into the pane that owns the ask, once, through the normal input path, then marks the ask answered. An undeclared label returns `Rejected` and the ask stays open. An ask without `choices` stores the answer and writes nothing. The write ignores the input lease, because an open ask already returns `Busy` for every other submit path on that pane. `ask.list` and the view show the labels, not the keys (M28).
 
 `occupant.start` requires a pane already at a shell prompt with no foreground command. It returns when the named occupant has reported a state, or fails on timeout. A timeout does not mean the process is absent. The caller lists occupants before starting a second one.
 

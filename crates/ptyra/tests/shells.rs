@@ -403,6 +403,13 @@ impl Server {
     }
 
     fn rpc(&self, method: &str, params: &str) -> String {
+        let authenticated;
+        let params = if method == "view.attach" {
+            authenticated = attach::params(&self.socket, params);
+            &authenticated
+        } else {
+            params
+        };
         let stream = UnixStream::connect(&self.socket).expect("connect");
         stream
             .set_read_timeout(Some(Duration::from_secs(30)))
@@ -577,3 +584,6 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;

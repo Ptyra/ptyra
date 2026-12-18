@@ -114,9 +114,25 @@ fn serve() -> ExitCode {
     let socket_path = control_path();
     let state = durable::dir();
     let _ = fs::create_dir_all(&state);
+    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+    let socket = socket_path.to_str().unwrap_or("").to_string();
+    let layout_path = state.join("layout.json");
+    let mut bus = Bus::resume(&shell, &socket, env::current_dir().ok(), &layout_path);
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = state.join("view.secret");
+    let temp = state.join(format!("view.secret.{}", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&temp)
+        .expect("create view secret");
+    file.write_all(bus.view_secret().as_bytes())
+        .expect("write view secret");
+    fs::rename(temp, path).expect("publish view secret");
     let account = stored_account(&state);
     // The pid file exists before the socket does, so a client that sees the socket can read it.
-    let _pid = PidFile::create(&socket_path);
+    let _pid = PidFile::create(&socket_path, &state).expect("publish server pid");
     let mut control = serve_control(&socket_path);
     if control.listener.is_none() {
         eprintln!("ptyra: could not listen on {}", socket_path.display());
@@ -126,12 +142,8 @@ fn serve() -> ExitCode {
     let mut grid_sock = serve_control(&grid_path);
     eprintln!("control {}", socket_path.display());
     let (rows, cols) = server_size();
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
     let hooks = ShellHooks::install();
     let (grid_rows, _) = Live::layout(rows);
-    let socket = socket_path.to_str().unwrap_or("").to_string();
-    let layout_path = state.join("layout.json");
-    let mut bus = Bus::resume(&shell, &socket, env::current_dir().ok(), &layout_path);
     let mut store = durable::Store::open(&state, bus.workspace());
     let mut telem = telemetry::Telemetry::open(&state, account.is_some());
     let mut board = tasks::Board::open(&state);
@@ -847,6 +859,7 @@ fn start_ssh(
     if let Some(dir) = cwd.filter(|dir| !dir.is_empty()) {
         command.cwd(dir);
     }
+    command.env_remove("PTYRA_STATE");
     for (key, value) in env {
         command.env(key, value);
     }
@@ -868,6 +881,7 @@ fn start_shell(
             command.cwd(dir);
         }
     }
+    command.env_remove("PTYRA_STATE");
     for (key, value) in env {
         command.env(key, value);
     }
@@ -995,11 +1009,14 @@ fn tty_view(socket: &Path) -> ExitCode {
     };
     let kitty = kitty_host();
     let caps = if kitty {
-        r#"{"caps":["images","kitty"]}"#
+        serde_json::json!({"caps":["images","kitty"]})
     } else {
-        "{}"
+        serde_json::json!({})
     };
-    let attached = rpc.call("view.attach", caps).unwrap_or_default();
+    let Ok(attached) = rpc.attach(socket, caps) else {
+        eprintln!("ptyra: cannot attach view");
+        return ExitCode::FAILURE;
+    };
     let client = json_field(&attached, "id");
     rpc.view = Some((client.clone(), crate::json_field(&attached, "token")));
     let mut placed = String::new();
@@ -1513,6 +1530,16 @@ impl Rpc {
         })
     }
 
+    fn attach(&mut self, socket: &Path, mut params: serde_json::Value) -> io::Result<String> {
+        let pid = fs::canonicalize(format!("{}.pid", socket.display()))?;
+        params["secret"] = fs::read_to_string(pid.with_file_name("view.secret"))?.into();
+        let reply = self.call("view.attach", &params.to_string())?;
+        if json_field(&reply, "token").is_empty() {
+            return Err(io::Error::other("view rejected"));
+        }
+        Ok(reply)
+    }
+
     fn call(&mut self, method: &str, params: &str) -> io::Result<String> {
         let authenticated;
         let params = if matches!(
@@ -1558,19 +1585,34 @@ impl Rpc {
 
 struct PidFile {
     path: PathBuf,
+    target: PathBuf,
 }
 
 impl PidFile {
-    fn create(socket: &Path) -> Self {
+    fn create(socket: &Path, state: &Path) -> io::Result<Self> {
+        // Keep the numeric PID readable and let later views locate custom state directories.
         let path = PathBuf::from(format!("{}.pid", socket.display()));
-        let _ = fs::write(&path, std::process::id().to_string());
-        Self { path }
+        let path = std::path::absolute(path)?;
+        let path = path
+            .parent()
+            .unwrap()
+            .canonicalize()?
+            .join(path.file_name().unwrap());
+        let target = state.canonicalize()?.join("ptyra.pid");
+        let _ = fs::remove_file(&target);
+        write!(fs::File::create_new(&target)?, "{}", std::process::id())?;
+        if path != target {
+            let _ = fs::remove_file(&path);
+            std::os::unix::fs::symlink(&target, &path)?;
+        }
+        Ok(Self { path, target })
     }
 }
 
 impl Drop for PidFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(&self.target);
     }
 }
 

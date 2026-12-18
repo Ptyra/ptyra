@@ -58,7 +58,7 @@ fn a_password_typed_with_echo_off_never_reaches_disk() {
         || frame().contains("\"secret\":true"),
         "the frame shows echo off",
     );
-    let attached = rpc(&socket, "{}", "view.attach");
+    let attached = rpc(&socket, &attach::params(&socket, "{}"), "view.attach");
     rpc(
         &socket,
         &view::params(&attached, r#"{"keys":"human-SECRET-1\n"}"#),
@@ -192,3 +192,6 @@ impl Drop for Reap {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;

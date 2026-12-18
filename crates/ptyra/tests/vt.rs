@@ -434,6 +434,13 @@ impl Server {
     }
 
     fn rpc(&self, method: &str, params: &str) -> String {
+        let authenticated;
+        let params = if method == "view.attach" {
+            authenticated = attach::params(&self.socket, params);
+            &authenticated
+        } else {
+            params
+        };
         rpc(&self.socket, method, params)
     }
 
@@ -664,3 +671,6 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;

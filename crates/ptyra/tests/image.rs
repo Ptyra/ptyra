@@ -178,10 +178,14 @@ fn a_server_sends_images_only_to_clients_that_accept_them() {
     let mut with = grid_client(&grid_path, r#"["images"]"#);
     let mut without = grid_client(&grid_path, "[]");
 
-    let shown = rpc(&socket, "view.attach", r#"{"caps":["images"]}"#);
+    let shown = rpc(
+        &socket,
+        "view.attach",
+        &attach::params(&socket, r#"{"caps":["images"]}"#),
+    );
     let viewer = id_of(&shown);
     assert!(shown.contains("\"caps_accepted\":[\"images\"]"), "{shown}");
-    let blind = id_of(&rpc(&socket, "view.attach", "{}"));
+    let blind = id_of(&rpc(&socket, "view.attach", &attach::params(&socket, "{}")));
 
     let cat = format!("cat {}", picture.display());
     let run = retry_run(&socket, None, &cat);
@@ -476,3 +480,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/attach.rs"]
+mod attach;

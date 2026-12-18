@@ -45,8 +45,14 @@ fn a_subscribed_client_hears_asks_failures_and_unseen_done() {
         "prompt",
     );
 
-    let alice = field(&rpc(&socket, 2, "view.attach", "{}"), "id");
-    let bob = field(&rpc(&socket, 3, "view.attach", "{}"), "id");
+    let alice = field(
+        &rpc(&socket, 2, "view.attach", &attach::params(&socket, "{}")),
+        "id",
+    );
+    let bob = field(
+        &rpc(&socket, 3, "view.attach", &attach::params(&socket, "{}")),
+        "id",
+    );
     let failed = rpc(&socket, 4, "block.run", r#"{"command":"fail"}"#);
     assert!(failed.contains("fail"), "{failed}");
     let _ = wait_value(|| rpc(&socket, 5, "block.list", "{}"), "\"exit_code\":1");
@@ -117,7 +123,10 @@ fn a_subscribed_client_hears_asks_failures_and_unseen_done() {
     assert!(bob_left.contains("\"kind\":\"done\""), "{bob_left}");
     assert!(bob_after.contains("\"failed\":true"), "{bob_after}");
 
-    let carol = field(&rpc(&socket, 22, "view.attach", "{}"), "id");
+    let carol = field(
+        &rpc(&socket, 22, "view.attach", &attach::params(&socket, "{}")),
+        "id",
+    );
     let joined = rpc(&socket, 23, "view.frame", &client(&carol));
     assert!(joined.contains("\"prompt\":\"ship?\""), "{joined}");
     assert!(joined.contains("codex"), "{joined}");
@@ -219,3 +228,6 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/attach.rs"]
+mod attach;

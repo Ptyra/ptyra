@@ -48,7 +48,7 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
         || rpc(&socket, 2, "view.frame", "{}").contains("\"status\":\"edit\""),
         "prompt",
     );
-    let attached = rpc(&socket, 2, "view.attach", "{}");
+    let attached = rpc(&socket, 2, "view.attach", &attach::params(&socket, "{}"));
     rpc(
         &socket,
         3,
@@ -285,3 +285,6 @@ impl Drop for Reap {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;

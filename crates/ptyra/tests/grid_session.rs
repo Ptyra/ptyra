@@ -328,7 +328,8 @@ fn first_id(text: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    // macOS can delay first launch of the server and the generated shell.
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }

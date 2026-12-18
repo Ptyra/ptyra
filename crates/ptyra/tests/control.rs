@@ -610,13 +610,13 @@ fn an_ask_freezes_that_occupants_pane_and_the_answer_stays_off_the_pty() {
         false,
     );
     assert!(answer_bytes.is_empty());
-    assert!(answered.contains("\"choice\":\"yes\""), "{answered}");
+    assert!(answered.contains("Rejected"), "{answered}");
     let (asks, _) = bus.call(
         r#"{"jsonrpc":"2.0","id":10,"method":"ask.list","params":{}}"#,
         false,
         false,
     );
-    assert!(asks.contains("\"choice\":\"yes\""), "{asks}");
+    assert!(asks.contains("\"state\":\"open\""), "{asks}");
     assert!(asks.contains("Ship it?"), "{asks}");
 }
 

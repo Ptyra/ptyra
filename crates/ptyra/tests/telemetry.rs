@@ -77,7 +77,12 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
 
     let opted = session.call(5, "telemetry.opt", r#"{"in":true}"#);
     assert!(opted.contains("\"in\":true"), "{opted}");
-    session.call(6, "ask.answer", r#"{"id":"1","choice":"yes"}"#);
+    let attached = session.call(20, "view.attach", &attach::params(&socket, "{}"));
+    session.call(
+        6,
+        "view.answer",
+        &view::params(&attached, r#"{"id":"1","choice":"yes"}"#),
+    );
     let second = session.call(7, "block.run", r#"{"command":"hidden-cmd"}"#);
     assert!(second.contains("hidden-cmd"), "{second}");
     wait_until(
@@ -108,7 +113,11 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
 
     let out = session.call(10, "telemetry.opt", r#"{"in":false}"#);
     assert!(out.contains("\"in\":false"), "{out}");
-    session.call(11, "ask.answer", r#"{"id":"2","choice":"no"}"#);
+    session.call(
+        11,
+        "view.answer",
+        &view::params(&attached, r#"{"id":"2","choice":"no"}"#),
+    );
     let later = session.call(12, "block.run", r#"{"command":"after-out"}"#);
     assert!(later.contains("after-out"), "{later}");
     wait_until(
@@ -208,3 +217,9 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+
+#[path = "support/attach.rs"]
+mod attach;
+
+#[path = "support/view.rs"]
+mod view;

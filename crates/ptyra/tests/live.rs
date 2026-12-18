@@ -144,8 +144,9 @@ fn rerun_repeats_the_typed_command_in_its_directory() {
 
 #[test]
 fn an_open_ask_is_shown_and_keys_do_not_answer_it() {
-    let mut live = Live::new();
-    live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+    let mut live = ptyra::Bus::open();
+    let pane = live.primary().to_owned();
+    live.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
     let (opened, bytes) = live.call(
         r#"{"jsonrpc":"2.0","id":1,"method":"ask.open","params":{"prompt":"Ship it?"}}"#,
         false,
@@ -165,16 +166,13 @@ fn an_open_ask_is_shown_and_keys_do_not_answer_it() {
     assert!(busy.contains("Busy"), "{busy}");
     assert!(bytes.is_empty());
 
-    let (answered, bytes) = live.call(
-        r#"{"jsonrpc":"2.0","id":3,"method":"ask.answer","params":{"id":"1","choice":"yes"}}"#,
-        false,
-        false,
-    );
+    let (answered, bytes) = human::answer(&mut live, r#"{"id":"1","choice":"yes"}"#);
     assert!(bytes.is_empty());
     assert!(answered.contains("\"choice\":\"yes\""), "{answered}");
     assert_eq!(live.status(false, false), "edit");
 
-    live.feed(b"\x1b]133;C\x07");
+    let pane = live.primary().to_owned();
+    live.feed(&pane, b"\x1b]133;C\x07");
     let (again, _) = live.call(
         r#"{"jsonrpc":"2.0","id":4,"method":"ask.open","params":{"prompt":"Again?"}}"#,
         false,
@@ -303,12 +301,13 @@ fn send_keys_reaches_a_running_program_and_stops_for_an_ask() {
 
 #[test]
 fn an_occupant_is_blocked_only_while_its_ask_is_open() {
-    let mut live = Live::new();
+    let mut live = ptyra::Bus::open();
     let start = r#"{"jsonrpc":"2.0","id":1,"method":"occupant.start","params":{"name":"codex","command":"sleep 30"}}"#;
     let closed = live.start_wait(start, false, false).unwrap().unwrap_err();
     assert!(closed.contains("Busy"), "{closed}");
 
-    live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+    let pane = live.primary().to_owned();
+    live.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
     let bad = live
         .start_wait(
             r#"{"jsonrpc":"2.0","id":2,"method":"occupant.start","params":{"name":"Codex","command":"sleep 30"}}"#,
@@ -384,11 +383,7 @@ fn an_occupant_is_blocked_only_while_its_ask_is_open() {
     );
     assert!(still.contains("\"state\":\"blocked\""), "{still}");
 
-    live.call(
-        r#"{"jsonrpc":"2.0","id":10,"method":"ask.answer","params":{"id":"1","choice":"yes"}}"#,
-        false,
-        false,
-    );
+    human::answer(&mut live, r#"{"id":"1","choice":"yes"}"#);
     let (after, _) = live.call(
         r#"{"jsonrpc":"2.0","id":11,"method":"occupant.list","params":{}}"#,
         false,
@@ -474,9 +469,7 @@ fn view_paste_uses_pane_mode_without_submitting() {
     let pane = bus.primary().to_owned();
     bus.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
     let request = r#"{"jsonrpc":"2.0","method":"view.input","id":1,"params":{"paste":"a\nb"}}"#;
-    let attached = bus
-        .call(r#"{"method":"view.attach","params":{}}"#, false, false)
-        .0;
+    let attached = human::attach(&mut bus);
     let mut value: serde_json::Value = serde_json::from_str(request).unwrap();
     value["params"] =
         serde_json::from_str(&view::params(&attached, &value["params"].to_string())).unwrap();
@@ -494,3 +487,6 @@ fn view_paste_uses_pane_mode_without_submitting() {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/human.rs"]
+mod human;

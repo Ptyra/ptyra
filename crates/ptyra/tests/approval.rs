@@ -9,16 +9,16 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ptyra::Live;
+use ptyra::Bus;
 
 const CHOICES: &str = r#"[{"label":"Allow","keys":"y\n"},{"label":"Deny","keys":"n\n"}]"#;
 
-fn call(live: &mut Live, method: &str, params: &str) -> (String, Vec<u8>) {
+fn call(live: &mut Bus, method: &str, params: &str) -> (String, Vec<u8>) {
     let request = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#);
     live.call(&request, false, false)
 }
 
-fn open_with(live: &mut Live, choices: &str) -> (String, Vec<u8>) {
+fn open_with(live: &mut Bus, choices: &str) -> (String, Vec<u8>) {
     call(
         live,
         "ask.open",
@@ -28,32 +28,32 @@ fn open_with(live: &mut Live, choices: &str) -> (String, Vec<u8>) {
 
 #[test]
 fn a_declared_choice_writes_its_keys_once() {
-    let mut live = Live::new();
+    let mut live = Bus::open();
     let (opened, bytes) = open_with(&mut live, CHOICES);
     assert!(bytes.is_empty(), "opening an ask writes nothing");
     assert!(opened.contains("\"state\":\"open\""), "{opened}");
 
-    let (answered, bytes) = call(&mut live, "ask.answer", r#"{"id":"1","choice":"Allow"}"#);
+    let (answered, bytes) = human::answer(&mut live, r#"{"id":"1","choice":"Allow"}"#);
     assert_eq!(bytes, b"y\n", "{answered}");
     assert!(answered.contains("\"state\":\"answered\""), "{answered}");
     assert!(answered.contains("\"choice\":\"Allow\""), "{answered}");
 
-    let (again, bytes) = call(&mut live, "ask.answer", r#"{"id":"1","choice":"Deny"}"#);
+    let (again, bytes) = human::answer(&mut live, r#"{"id":"1","choice":"Deny"}"#);
     assert!(again.contains("Rejected"), "{again}");
     assert!(bytes.is_empty(), "a second answer writes nothing");
 }
 
 #[test]
 fn an_undeclared_label_is_rejected_and_the_ask_stays_open() {
-    let mut live = Live::new();
+    let mut live = Bus::open();
     open_with(&mut live, CHOICES);
-    let (wrong, bytes) = call(&mut live, "ask.answer", r#"{"id":"1","choice":"y"}"#);
+    let (wrong, bytes) = human::answer(&mut live, r#"{"id":"1","choice":"y"}"#);
     assert!(wrong.contains("Rejected"), "{wrong}");
     assert!(bytes.is_empty());
     let (listed, _) = call(&mut live, "ask.list", "{}");
     assert!(listed.contains("\"state\":\"open\""), "{listed}");
 
-    let (unknown, bytes) = call(&mut live, "ask.answer", r#"{"id":"9","choice":"Allow"}"#);
+    let (unknown, bytes) = human::answer(&mut live, r#"{"id":"9","choice":"Allow"}"#);
     assert!(unknown.contains("Rejected"), "{unknown}");
     assert!(bytes.is_empty());
 }
@@ -70,7 +70,7 @@ fn malformed_choices_are_rejected_and_open_no_ask() {
         r#"[]"#.to_string(),
         format!(r#"[{{"label":"Allow","keys":"{long}"}}]"#),
     ];
-    let mut live = Live::new();
+    let mut live = Bus::open();
     for choices in &bad {
         let (opened, bytes) = open_with(&mut live, choices);
         assert!(opened.contains("Rejected"), "{choices}: {opened}");
@@ -82,16 +82,16 @@ fn malformed_choices_are_rejected_and_open_no_ask() {
 
 #[test]
 fn an_ask_without_choices_writes_nothing() {
-    let mut live = Live::new();
+    let mut live = Bus::open();
     call(&mut live, "ask.open", r#"{"prompt":"Ship it?"}"#);
-    let (answered, bytes) = call(&mut live, "ask.answer", r#"{"id":"1","choice":"yes"}"#);
+    let (answered, bytes) = human::answer(&mut live, r#"{"id":"1","choice":"yes"}"#);
     assert!(answered.contains("\"state\":\"answered\""), "{answered}");
     assert!(bytes.is_empty());
 }
 
 #[test]
 fn the_list_shows_labels_and_not_keys() {
-    let mut live = Live::new();
+    let mut live = Bus::open();
     open_with(
         &mut live,
         r#"[{"label":"Allow","keys":"secret-keys-1\n"},{"label":"Deny","keys":"n\n"}]"#,
@@ -106,8 +106,9 @@ fn the_list_shows_labels_and_not_keys() {
 
 #[test]
 fn the_grid_and_send_keys_still_cannot_answer() {
-    let mut live = Live::new();
-    live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+    let mut live = Bus::open();
+    let pane = live.primary().to_owned();
+    live.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
     open_with(&mut live, CHOICES);
     assert_eq!(live.handle_key("y", false, false), b"");
     assert_eq!(live.handle_key("\r", false, false), b"");
@@ -187,7 +188,7 @@ fn the_program_in_the_asking_pane_reads_the_choice() {
     assert!(!frame.contains("approve-7Q"), "{frame}");
 
     // The human answers from the view, without focusing the pane.
-    let attached = rpc(&socket, "view.attach", "{}");
+    let attached = rpc(&socket, "view.attach", &attach::params(&socket, "{}"));
     let answered = rpc(
         &socket,
         "view.answer",
@@ -206,8 +207,8 @@ fn the_program_in_the_asking_pane_reads_the_choice() {
 
     let again = rpc(
         &socket,
-        "ask.answer",
-        &format!(r#"{{"id":"{ask}","choice":"Deny"}}"#),
+        "view.answer",
+        &view::params(&attached, &format!(r#"{{"id":"{ask}","choice":"Deny"}}"#)),
     );
     assert!(again.contains("Rejected"), "{again}");
 
@@ -226,8 +227,11 @@ fn the_program_in_the_asking_pane_reads_the_choice() {
     rpc(&socket, "pane.close", &format!(r#"{{"pane":"{other}"}}"#));
     let late = rpc(
         &socket,
-        "ask.answer",
-        &format!(r#"{{"id":"{closing}","choice":"Allow"}}"#),
+        "view.answer",
+        &view::params(
+            &attached,
+            &format!(r#"{{"id":"{closing}","choice":"Allow"}}"#),
+        ),
     );
     assert!(
         late.contains("Rejected") || late.contains("UnknownPane"),
@@ -311,3 +315,9 @@ impl Drop for Reap {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;
+
+#[path = "support/human.rs"]
+mod human;

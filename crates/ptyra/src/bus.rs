@@ -58,6 +58,7 @@ struct View {
 const PRIMARY_LOG_CAP: usize = 4 << 20;
 
 pub struct Bus {
+    view_secret: String,
     layout: Layout,
     lives: HashMap<String, Live>,
     primary: String,
@@ -132,6 +133,7 @@ impl Bus {
             lives.insert(primary.clone(), Live::new());
         }
         Self {
+            view_secret: credential().expect("view secret entropy"),
             layout,
             lives,
             primary,
@@ -479,7 +481,17 @@ impl Bus {
         }
     }
 
+    pub fn view_secret(&self) -> &str {
+        &self.view_secret
+    }
+
     fn attach_view(&mut self, id: &Value, params: &Value) -> String {
+        if !matches_secret(
+            params["secret"].as_str().unwrap_or_default(),
+            &self.view_secret,
+        ) {
+            return rpc_error(id, "Rejected");
+        }
         let cap = |name: &str| {
             params
                 .get("caps")
@@ -491,15 +503,9 @@ impl Bus {
             Ok(appearance) => appearance,
             Err(message) => return rpc_error(id, message),
         };
-        use std::io::Read;
-        let mut random = [0u8; 16];
-        if std::fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut random))
-            .is_err()
-        {
+        let Ok(token) = credential() else {
             return rpc_error(id, "Rejected");
-        }
-        let token = format!("{:032x}", u128::from_be_bytes(random));
+        };
         let name = format!("v{}", self.next_view);
         self.next_view += 1;
         let focused = !self.views.iter().any(|view| view.focused);
@@ -1005,14 +1011,7 @@ impl Bus {
                 return (rpc_error(&id, "Rejected"), Vec::new());
             };
             let token = params["token"].as_str().unwrap_or_default();
-            // Length is public. Consume every byte even after a mismatch.
-            if token.len() != view.token.len()
-                || token
-                    .bytes()
-                    .zip(view.token.bytes())
-                    .fold(0u8, |diff, (a, b)| diff | std::hint::black_box(a ^ b))
-                    != 0
-            {
+            if !matches_secret(token, &view.token) {
                 return (rpc_error(&id, "Rejected"), Vec::new());
             }
             (method == "view.answer").then(|| view.principal.clone())
@@ -1278,7 +1277,8 @@ impl Bus {
                 let id = params.get("id").and_then(|id| id.as_str()).unwrap_or("");
                 self.pane_with_block(id).ok_or("Rejected")
             }
-            "ask.answer" | "view.answer" => {
+            "ask.answer" => Err("Rejected"),
+            "view.answer" => {
                 let id = params.get("id").and_then(|id| id.as_str()).unwrap_or("");
                 self.pane_with_ask(id).ok_or("Rejected")
             }
@@ -1611,7 +1611,7 @@ impl Bus {
                 self.push("asks", result);
                 self.push("notifications", json!({"text": text}));
             }
-            "ask.answer" | "view.answer" => self.push("asks", result),
+            "view.answer" => self.push("asks", result),
             "occupant.report_state" => {
                 let done = result.get("state").and_then(|state| state.as_str()) == Some("done");
                 let name = result.get("name").cloned().unwrap_or(Value::Null);
@@ -1702,4 +1702,21 @@ fn appearance_param(params: &Value) -> Result<Option<bool>, &'static str> {
         Some("light") => Ok(Some(false)),
         Some(_) => Err("Rejected"),
     }
+}
+
+fn credential() -> std::io::Result<String> {
+    use std::io::Read;
+    let mut bytes = [0; 16];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
+}
+
+fn matches_secret(input: &str, expected: &str) -> bool {
+    // Length is public. Consume every byte even after a mismatch.
+    input.len() == expected.len()
+        && input
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0u8, |diff, (a, b)| diff | std::hint::black_box(a ^ b))
+            == 0
 }

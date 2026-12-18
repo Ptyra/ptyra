@@ -281,7 +281,7 @@ impl Server {
     /// `view.input` of one key at a time, p50 and p99 in milliseconds.
     fn key_latency(&self) -> (f64, f64) {
         let mut rpc = self.connect();
-        let attached = rpc.call("view.attach", "{}");
+        let attached = rpc.call("view.attach", &attach::params(&self.socket, "{}"));
         let keys =
             [r#"{"keys":"x"}"#, r#"{"keys":"\u007f"}"#].map(|input| view::params(&attached, input));
         let mut times = Vec::new();
@@ -382,3 +382,6 @@ fn wait_until(mut ready: impl FnMut() -> bool, what: &str) {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;

@@ -86,7 +86,7 @@ fn an_explicit_prompt_returns_on_the_bus_and_leaves_the_pane_alone() {
         || rpc(&socket, 1, "view.frame", "{}").contains("\"status\":\"edit"),
         "prompt",
     );
-    let attached = rpc(&socket, 2, "view.attach", "{}");
+    let attached = rpc(&socket, 2, "view.attach", &attach::params(&socket, "{}"));
     let client = field(&attached, "id");
 
     rpc(
@@ -375,3 +375,6 @@ impl Drop for Reap {
 
 #[path = "support/view.rs"]
 mod view;
+
+#[path = "support/attach.rs"]
+mod attach;
