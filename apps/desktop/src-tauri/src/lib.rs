@@ -291,7 +291,12 @@ fn resize(rows: u16, cols: u16, state: State<AppState>) -> Result<(), String> {
 
 #[tauri::command]
 fn create_tab(state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| session.create_tab().map(|_| ()).map_err(|e| e.to_string()))
+    state.with_session(|session| {
+        session
+            .create_tab()
+            .and_then(|pane| session.show(&pane))
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]
