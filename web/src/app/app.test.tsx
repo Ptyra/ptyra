@@ -209,6 +209,16 @@ describe("desktop app UI", () => {
     expect(screen.getByText(/aborted/)).toBeInTheDocument();
   });
 
+  it("principal_that_repeats_via_is_shown_once", () => {
+    const blocks: Block[] = [
+      { id: "1", pane: "p1", command: "make", exit: 0, durationMs: null, via: "api", principal: "api", state: "finished" },
+      { id: "2", pane: "p1", command: "ls", exit: 0, durationMs: null, via: "client", principal: "native", state: "finished" },
+    ];
+    render(<HistoryDrawer source={createMockSource()} pane="p1" blocks={blocks} />);
+    expect(screen.getByText("exit 0 · api")).toBeInTheDocument();
+    expect(screen.getByText("exit 0 · client · native")).toBeInTheDocument();
+  });
+
   it("refused_attach_is_shown_once", async () => {
     const source = staticSource({
       status: {

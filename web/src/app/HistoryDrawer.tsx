@@ -79,7 +79,7 @@ export function HistoryDrawer({
                 {block.exit === null ? block.state : `exit ${block.exit}`}
                 {block.durationMs !== null ? ` · ${duration(block.durationMs)}` : ""}
                 {` · ${block.via}`}
-                {block.principal ? ` · ${block.principal}` : ""}
+                {block.principal && block.principal !== block.via ? ` · ${block.principal}` : ""}
               </span>
             </div>
           );
