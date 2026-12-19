@@ -170,15 +170,58 @@ function blankCell(): Cell {
   };
 }
 
-function editorCell(text: string): Cell {
+function editorCell(text: string, width: 0 | 1 | 2): Cell {
   return {
     text,
-    width: 1,
+    width,
     fg: { kind: "default" },
     bg: { kind: "default" },
     attrs: {},
     underline: { style: "none" },
   };
+}
+
+function graphemes(text: string): string[] {
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    return [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)].map((part) => part.segment);
+  }
+  return [...text];
+}
+
+function isCombining(cp: number): boolean {
+  return /\p{M}/u.test(String.fromCodePoint(cp));
+}
+
+function isWide(cp: number): boolean {
+  return (
+    (cp >= 0x1100 && cp <= 0x115f) ||
+    cp === 0x2329 ||
+    cp === 0x232a ||
+    (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
+    (cp >= 0xac00 && cp <= 0xd7a3) ||
+    (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0xfe10 && cp <= 0xfe19) ||
+    (cp >= 0xfe30 && cp <= 0xfe6f) ||
+    (cp >= 0xff00 && cp <= 0xff60) ||
+    (cp >= 0xffe0 && cp <= 0xffe6) ||
+    (cp >= 0x1f000 && cp <= 0x1faff) ||
+    (cp >= 0x20000 && cp <= 0x3fffd)
+  );
+}
+
+function clusterWidth(cluster: string): 0 | 1 | 2 {
+  const points = [...cluster].map((ch) => ch.codePointAt(0)!);
+  if (points.length > 0 && points.every(isCombining)) {
+    return 0;
+  }
+  if (
+    points.some(
+      (cp) => isWide(cp) || /\p{Emoji_Presentation}/u.test(String.fromCodePoint(cp)),
+    )
+  ) {
+    return 2;
+  }
+  return 1;
 }
 
 /// Overlay the prompt editor's pending text at the shell cursor.
@@ -198,8 +241,20 @@ export function withEditor(screen: Screen, editor: string | null | undefined): S
   const rows = screen.rows.map((row) => row.slice());
   let row = cursor.row;
   let col = cursor.col;
-  for (const ch of editor) {
-    if (col >= cols) {
+  let lastRow = -1;
+  let lastCol = -1;
+  for (const cluster of graphemes(editor)) {
+    const width = clusterWidth(cluster);
+    if (width === 0) {
+      if (lastRow >= 0 && lastCol >= 0) {
+        const line = rows[lastRow]!.slice();
+        const prev = line[lastCol]!;
+        line[lastCol] = { ...prev, text: prev.text + cluster };
+        rows[lastRow] = line;
+      }
+      continue;
+    }
+    if ((width === 2 && col + 1 >= cols) || col >= cols) {
       row += 1;
       col = 0;
     }
@@ -210,9 +265,14 @@ export function withEditor(screen: Screen, editor: string | null | undefined): S
     while (line.length < cols) {
       line.push(blankCell());
     }
-    line[col] = editorCell(ch);
+    line[col] = editorCell(cluster, width);
+    if (width === 2 && col + 1 < line.length) {
+      line[col + 1] = editorCell("", 0);
+    }
     rows[row] = line;
-    col += 1;
+    lastRow = row;
+    lastCol = col;
+    col += width;
   }
   if (col >= cols) {
     row += 1;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cell, Color, Screen } from "../source.ts";
-import { collectDirtyRows, drawScreen } from "./render.ts";
+import { collectDirtyRows, drawScreen, withEditor } from "./render.ts";
 
 type Call = {
   op: string;
@@ -119,6 +119,24 @@ describe("drawScreen", () => {
     const text = calls.find((call) => call.op === "fillText");
     expect(bgFill?.fillStyle).toBe("rgb(44, 55, 66)");
     expect(text?.fillStyle).toBe("rgb(11, 22, 33)");
+  });
+});
+
+describe("withEditor", () => {
+  it("gives_wide_characters_two_cells_and_keeps_combining_marks", () => {
+    const row = [cell(" ", 1), cell(" ", 1), cell(" ", 1), cell(" ", 1), cell(" ", 1), cell(" ", 1)];
+    const current = screen([row]);
+    current.cursor = { row: 0, col: 0, visible: true };
+    const next = withEditor(current, "漢e\u0301🙂");
+    expect(next.rows[0]!.map((item) => [item.text, item.width])).toEqual([
+      ["漢", 2],
+      ["", 0],
+      ["e\u0301", 1],
+      ["🙂", 2],
+      ["", 0],
+      [" ", 1],
+    ]);
+    expect(next.cursor).toEqual({ row: 0, col: 5, visible: true });
   });
 });
 
