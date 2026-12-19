@@ -48,6 +48,10 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M39 Human answers | done | Only authenticated views answer asks. |
 | M40 Desktop app | in progress | A Tauri app finds or starts the server and shows one chosen pane. |
 | M41 Orca plugin | done | An Orca panel shows asks, agents, and block history, and answers asks only from their buttons. |
+| M42 Split panes | in progress | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
+| M43 Notifications | not started | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
+| M44 Agent state from agent hooks | blocked | Claude Code and Codex panes show working or blocked. Blocked on a PRD principle 3 decision by the user. |
+| M45 Quick switcher | not started | Jump to any pane by name or by what needs the user. |
 
 ## How to read this
 
@@ -59,7 +63,7 @@ A check in a closed milestone covers only what that heading says. It does not co
 
 The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
 
-M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done. M40 runs while M35 is open by the user's decision on 2026-12-18. M41 ran while M35 and M40 were open by the user's decision on 2026-12-19 and is done.
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done. M40 runs while M35 is open by the user's decision on 2026-12-18. M41 ran while M35 and M40 were open by the user's decision on 2026-12-19 and is done. M42 through M45 were asked for by the user on 2026-12-19 to run while M35 and M40 wait on their benches, one at a time in order.
 
 M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That was the first exception to the order rule.
 
@@ -871,6 +875,25 @@ End-to-end record, 2026-12-19, Orca 1.4.315 on macOS (MacBookPro17,1), plugin lo
 6. In Orca's dark and light themes, with an open ask, no text was clipped or overlapping. In light, the secondary button and the ask badge first kept dark colors; that was fixed.
 
 The run found and fixed: stale sections while the server was down, a history row per pane for each prompt aborted at server stop, `via: "api"` on blocks nobody submitted after a restart, and the light theme colors above. Final checks on 8ed07b9: `cargo fmt --all --check` and clippy clean, `cargo test --workspace` 274 passed in each of 3 runs, `cargo test --release --test budgets` 3 of 3 (on 13b3d3b; later commits change only tests), apps/orca `npm test` 12 of 12 in 3 runs, `npm run e2e` 14 of 14 in 3 runs, web 36 of 36.
+
+## M42 Split panes
+
+Status: in progress. Started 2026-12-19 while M35 and M40 wait on their benches, by the user's decision. PRD section 7, "Split panes (M42)", and section 13, `tiles`. Design: [docs/superpowers/specs/2026-12-19-split-panes-design.md](docs/superpowers/specs/2026-12-19-split-panes-design.md).
+
+- [ ] `pane.split` tiles by direction up to two columns and two rows, and refuses any other split without starting a shell.
+  Proof: `splits_tile_up_to_two_by_two`, `split_past_two_by_two_is_rejected_without_a_shell` in tests/tiles.rs.
+- [ ] Closing, moving, and creating panes keep the arrangement whole, and a restart restores it.
+  Proof: `close_closes_up_the_group`, `create_fills_the_first_free_tile`, `tiles_survive_a_restart` in tests/tiles.rs.
+- [ ] The app draws a tab's tiles, each tile a view showing its pane, sized to its tile by its own grid client.
+  Proof: `tiles_render_each_pane` in web/src/app and `each_tile_sizes_its_pane` in crates/desk-core/tests/session.rs.
+- [ ] Keys and paste reach only the focused tile's pane, and clicking a tile writes nothing.
+  Proof: `keys_go_only_to_the_focused_tile`, `clicking_a_tile_sends_nothing` in web/src/app and `tile_keys_reach_only_their_pane` in crates/desk-core/tests/session.rs.
+- [ ] An ask shows only over its own pane's tile, and only its buttons answer it.
+  Proof: `ask_banner_over_its_tile_only` in web/src/app.
+- [ ] A split can run on another machine over ssh, and the app remembers the destination.
+  Proof: `split_on_another_machine_runs_ssh` in web/src/app and `split_with_ssh_tiles_the_remote_pane` in tests/tiles.rs.
+- [ ] The tiled app works end to end in the real app, recorded here with screenshots of one, two, three, and four tiles in both themes.
+  Proof: the run recorded here.
 
 ## Complaint record
 
