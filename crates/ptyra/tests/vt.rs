@@ -45,6 +45,11 @@ fn synchronized_output_holds_grid_frames_up_to_the_cap() {
         grid.any_row(|row| row.contains("AAABBB")),
         "the finished update was painted"
     );
+    // The gap row is printed after the update, so it can reach the grid a frame later.
+    assert!(
+        grid.any_row(|row| row.starts_with("gap=")),
+        "the gap row was painted"
+    );
     let open_ms = grid
         .frames()
         .iter()
