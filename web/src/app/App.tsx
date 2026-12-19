@@ -10,10 +10,6 @@ import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import "./app.css";
 
-function inTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
 export function App({
   source,
   panels: initial = DEFAULT_PANELS,
@@ -97,7 +93,9 @@ export function App({
     if (blocked || down) {
       return;
     }
-    const live = new Set(tree.flatMap((node) => node.tabs.flatMap((tab) => tab.panes.map((pane) => pane.id))));
+    const live = new Set(
+      tree.flatMap((node) => node.tabs.flatMap((tab) => tab.panes.map((pane) => pane.id))),
+    );
     const { slots } = slotsFor(tree, focusedRef.current, shownBySlot);
     const want = new Set(slots.map((slot) => slot.shown));
     for (const pane of want) {
@@ -177,15 +175,6 @@ export function App({
   const openSplit = (slot: string, direction: "right" | "below") => {
     if (!canSplit(tabOf(treeRef.current, slot)?.tiles, slot, direction)) {
       return;
-    }
-    if (inTauri()) {
-      const tiles = tabOf(treeRef.current, slot)?.tiles;
-      void import("@tauri-apps/api/core").then(({ invoke }) =>
-        invoke("set_split_menu", {
-          right: canSplit(tiles, slot, "right"),
-          down: canSplit(tiles, slot, "below"),
-        }),
-      );
     }
     setSplitError(null);
     setSplit({ slot, direction });
@@ -283,47 +272,33 @@ export function App({
   });
 
   useEffect(() => {
-    if (!inTauri()) {
-      return;
-    }
-    let stop: (() => void) | undefined;
-    void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen<string>("ptyra://menu", ({ payload }) => {
-        const slot = slotOf(focusedRef.current);
-        if (payload === "split-right" && slot) {
-          openSplit(slot, "right");
-        } else if (payload === "split-down" && slot) {
-          openSplit(slot, "below");
-        } else if (payload === "zoom" && focusedRef.current) {
-          zoomPane(focusedRef.current);
-        } else if (payload === "close-pane" && focusedRef.current) {
-          requestClose(focusedRef.current);
-        } else if (payload.startsWith("focus-") && slot && tiles) {
-          const dir = payload.slice("focus-".length) as "left" | "right" | "up" | "down";
-          const next = neighbor(tiles, slot, dir);
-          if (next) {
-            showPane(shownBySlot[next] ?? next);
-          }
+    return source.onMenu?.((payload) => {
+      const slot = slotOf(focusedRef.current);
+      if (payload === "split-right" && slot) {
+        openSplit(slot, "right");
+      } else if (payload === "split-down" && slot) {
+        openSplit(slot, "below");
+      } else if (payload === "zoom" && focusedRef.current) {
+        zoomPane(focusedRef.current);
+      } else if (payload === "close-pane" && focusedRef.current) {
+        requestClose(focusedRef.current);
+      } else if (payload.startsWith("focus-") && slot && tiles) {
+        const dir = payload.slice("focus-".length) as "left" | "right" | "up" | "down";
+        const next = neighbor(tiles, slot, dir);
+        if (next) {
+          showPane(shownBySlot[next] ?? next);
         }
-      }).then((unlisten) => {
-        stop = unlisten;
-      }),
-    );
-    return () => stop?.();
+      }
+    });
   }, [source, tiles, shownBySlot, blocks]);
 
   useEffect(() => {
-    if (!inTauri()) {
-      return;
-    }
     const slot = slotOf(focused);
-    void import("@tauri-apps/api/core").then(({ invoke }) =>
-      invoke("set_split_menu", {
-        right: slot ? canSplit(tiles, slot, "right") : false,
-        down: slot ? canSplit(tiles, slot, "below") : false,
-      }),
+    void source.setSplitMenu?.(
+      slot ? canSplit(tiles, slot, "right") : false,
+      slot ? canSplit(tiles, slot, "below") : false,
     );
-  }, [focused, tiles]);
+  }, [source, focused, tiles]);
 
   const focusedBlocks = useMemo(
     () => blocks.filter((block) => !shown || block.pane === shown),
@@ -359,7 +334,10 @@ export function App({
             </div>
           ) : down ? (
             <div className="overlay" data-testid="server-down">
-              <p>{status.message ?? (status.server === "mismatch" ? "protocol mismatch" : "server down")}</p>
+              <p>
+                {status.message ??
+                  (status.server === "mismatch" ? "protocol mismatch" : "server down")}
+              </p>
               <button type="button" className="btn" onClick={() => void source.restart?.()}>
                 Restart server
               </button>
@@ -385,7 +363,9 @@ export function App({
               onAnswer={(pane, id, choice) => void source.answer(pane, id, choice)}
             />
           )}
-          {panels.history ? <HistoryDrawer source={source} pane={shown} blocks={focusedBlocks} /> : null}
+          {panels.history ? (
+            <HistoryDrawer source={source} pane={shown} blocks={focusedBlocks} />
+          ) : null}
         </div>
       </div>
       <StatusLine status={status} />

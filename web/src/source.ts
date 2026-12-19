@@ -49,4 +49,8 @@ export interface PtyraSource {
   createTab(): Promise<void>;
   searchBlocks(pane: string, query: string): Promise<Block[]>;
   restart?(): Promise<void>;
+  /** Enables the app menu's split items (desktop only). */
+  setSplitMenu?(right: boolean, down: boolean): Promise<void>;
+  /** App menu commands such as `split-right` (desktop only). Returns an unsubscribe. */
+  onMenu?(listener: (id: string) => void): () => void;
 }

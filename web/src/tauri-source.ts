@@ -28,7 +28,13 @@ export function createTauriSource(): PtyraSource {
         if (delta && screen && screen.pane === delta.pane && screen.seq === delta.base_seq) {
           const rows = delta.rows.length ? screen.rows.slice() : screen.rows;
           for (const row of delta.rows) rows[row.y] = row.cells;
-          screen = { ...screen, rows, seq: delta.seq, buffer: delta.buffer, cursor: delta.cursor ?? undefined };
+          screen = {
+            ...screen,
+            rows,
+            seq: delta.seq,
+            buffer: delta.buffer,
+            cursor: delta.cursor ?? undefined,
+          };
           update.screen = screen;
         } else if (delta && !update.screen) {
           return;
@@ -110,6 +116,13 @@ export function createTauriSource(): PtyraSource {
     },
     restart() {
       return invoke("restart");
+    },
+    setSplitMenu(right, down) {
+      return invoke("set_split_menu", { right, down });
+    },
+    onMenu(listener) {
+      const stop = listen<string>("ptyra://menu", ({ payload }) => listener(payload));
+      return () => void stop.then((unlisten) => unlisten());
     },
   };
 }
