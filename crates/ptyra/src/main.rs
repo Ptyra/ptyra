@@ -107,6 +107,9 @@ fn serve() -> ExitCode {
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = on_stop as *const () as libc::sighandler_t;
+        // Without SA_RESTART a signal landing on the stop-pipe reader ends its read
+        // with EINTR, the reader exits, and the main loop never wakes to stop.
+        action.sa_flags = libc::SA_RESTART;
         libc::sigemptyset(&mut action.sa_mask);
         libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut());
         libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut());

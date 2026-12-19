@@ -191,3 +191,39 @@ fn racing_starts_leave_one_server() {
     );
     assert_answers();
 }
+
+/// A stop signal must stop the server even when it lands on the thread that
+/// reads the stop pipe. GNU `timeout` reliably hits that thread on macOS; the
+/// test is skipped where it is not installed.
+#[test]
+fn timeout_stops_the_server() {
+    let Some(timeout) = [
+        "/opt/homebrew/bin/timeout",
+        "/usr/local/bin/timeout",
+        "/usr/bin/timeout",
+    ]
+    .into_iter()
+    .find(|p| std::path::Path::new(p).exists()) else {
+        eprintln!("skipped: no GNU timeout");
+        return;
+    };
+    for _ in 0..3 {
+        let dir = temp::dir();
+        let mut run = Server(
+            Command::new(timeout)
+                .args(["-k", "8", "2"])
+                .arg(env!("CARGO_BIN_EXE_ptyra"))
+                .arg("serve")
+                .env("PTYRA_SOCKET", dir.join("control"))
+                .env("PTYRA_STATE", &dir)
+                .env("PTYRA_GRID_DIR", &dir)
+                .env("SHELL", "/bin/bash")
+                .env("PTYRA_SKIP_USER_RC", "1")
+                .spawn()
+                .unwrap(),
+        );
+        until(20, || run.0.try_wait().unwrap().is_some());
+        // 124: the server stopped on SIGTERM. 137 would mean it needed SIGKILL.
+        assert_eq!(run.0.wait().unwrap().code(), Some(124));
+    }
+}
