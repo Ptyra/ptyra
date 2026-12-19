@@ -22,7 +22,10 @@ export function HistoryDrawer({
 }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Block[] | null>(null);
-  const rows = (found ?? blocks).filter((block) => !pane || block.pane === pane);
+  // The `input` block is the prompt being typed: it is not history yet.
+  const rows = (found ?? blocks).filter(
+    (block) => block.state !== "input" && (!pane || block.pane === pane),
+  );
 
   return (
     <section className="drawer" data-testid="history">

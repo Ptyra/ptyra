@@ -1,0 +1,7 @@
+/* Nerd Font icons for prompt themes (p10k, starship), bundled because WebKit
+   does not show user-installed fonts to web content. MIT, see fonts/. */
+@font-face {
+  font-family: "ptyra-symbols";
+  src: url("./fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype");
+  font-display: block;
+}

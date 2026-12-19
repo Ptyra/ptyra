@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import "./cells.css";
 import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
 import { createGlPainter, type GlPainter } from "./gl.ts";
@@ -16,7 +17,10 @@ export function setPaintNotice(next: ((notice: PaintNotice) => void) | null): vo
   paintNotice = next;
 }
 
-const FONT = "13px ui-monospace, SFMono-Regular, Menlo, monospace";
+// Prompt themes (p10k, starship) draw icons from a Nerd Font's private-use area.
+// The system mono font sets the look; the bundled symbols font (cells.css)
+// supplies those icons by per-glyph fallback.
+const FONT = '13px ui-monospace, SFMono-Regular, Menlo, "ptyra-symbols", monospace';
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 
@@ -89,6 +93,21 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
   // A lost GPU context (sleep, GPU switch) leaves a WebGL canvas blank for good:
   // a fresh canvas gets a fresh context, and resubscribing repaints the screen.
   const [generation, setGeneration] = useState(0);
+  // Glyphs drawn before the symbols font loads are cached blank: repaint once it is in.
+  useEffect(() => {
+    let live = true;
+    document.fonts?.load(FONT, "\uf179").then(
+      (faces) => {
+        if (live && faces.length > 0) {
+          setGeneration((n) => n + 1);
+        }
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     const wrap = wrapRef.current;

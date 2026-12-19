@@ -241,4 +241,24 @@ describe("layout chrome", () => {
     expect(screen.getByTestId("status-line")).toHaveTextContent("server running");
     expect(screen.getByTitle("New tab")).toBeVisible();
   });
+
+  it("history_skips_the_prompt_being_typed", () => {
+    const block = (id: string, command: string, state: string): Block => ({
+      id,
+      pane: "p1",
+      command,
+      exit: state === "finished" ? 0 : null,
+      durationMs: null,
+      via: "input",
+      principal: "",
+      state,
+    });
+    const source = staticSource({
+      shown: "p1",
+      blocks: [block("1", "echo done", "finished"), block("2", "", "input")],
+    });
+    render(<App source={source} panels={{ navigator: false, history: true }} />);
+    expect(screen.getByText("echo done")).toBeVisible();
+    expect(document.querySelectorAll(".drawer .row")).toHaveLength(1);
+  });
 });
