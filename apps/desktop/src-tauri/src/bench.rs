@@ -10,6 +10,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -25,6 +26,7 @@ pub fn enabled() -> bool {
 pub struct BenchHome {
     pub loc: Location,
     dir: PathBuf,
+    keep: AtomicBool,
 }
 
 impl BenchHome {
@@ -39,7 +41,11 @@ impl BenchHome {
         };
         check_len(&loc.control)?;
         check_len(&dir.join("ptyra-2147483647.grid.sock"))?;
-        Ok(Self { loc, dir })
+        Ok(Self {
+            loc,
+            dir,
+            keep: AtomicBool::new(false),
+        })
     }
 
     pub fn panels_path(&self) -> PathBuf {
@@ -48,7 +54,15 @@ impl BenchHome {
 
     pub fn cleanup(&self) {
         stop_server(&self.loc);
-        let _ = fs::remove_dir_all(&self.dir);
+        if !self.keep.load(Ordering::SeqCst) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// Stops the server but keeps its logs for a failed run.
+    pub fn stop_keep(&self) {
+        self.keep.store(true, Ordering::SeqCst);
+        stop_server(&self.loc);
     }
 }
 
@@ -186,7 +200,10 @@ pub fn bench_fail(message: String, app: AppHandle) -> Result<(), String> {
         return Err("bench mode is off".into());
     }
     eprintln!("desk-bench: {message}");
-    cleanup_managed(&app);
+    if let Some(home) = app.try_state::<BenchHome>() {
+        home.stop_keep();
+        eprintln!("desk-bench: server logs kept in {}", home.dir.display());
+    }
     app.exit(1);
     Ok(())
 }

@@ -68,6 +68,7 @@ fi
 OUT=$(mktemp /tmp/desk-bench-out.XXXXXX)
 ERR=$(mktemp /tmp/desk-bench-err.XXXXXX)
 APP_PID=""
+KEEP=0
 cleanup_bench() {
   if [ -n "$APP_PID" ] && kill -0 "$APP_PID" 2>/dev/null; then
     kill -TERM "$APP_PID" 2>/dev/null || true
@@ -84,7 +85,9 @@ cleanup_bench() {
         kill -KILL "$SPID" 2>/dev/null || true
       fi
     fi
-    rm -rf "$DIR"
+    if [ "$KEEP" = 0 ]; then
+      rm -rf "$DIR"
+    fi
   fi
   rm -f "$OUT" "$ERR"
 }
@@ -107,6 +110,7 @@ wait "$APP_PID"
 STATUS=$?
 set -e
 if [ "$STATUS" -ne 0 ]; then
+  KEEP=1
   echo "desk-bench: app exited $STATUS" >&2
   cat "$ERR" >&2 || true
   cat "$OUT" >&2 || true

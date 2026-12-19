@@ -33,8 +33,12 @@ function fail(message: string): Promise<never> {
 let lastNotice: PaintNotice | null = null;
 let waiter: ((notice: PaintNotice) => void) | null = null;
 
+const trail: string[] = [];
 function onPaint(notice: PaintNotice): void {
   lastNotice = notice;
+  const c = notice.screen.cursor;
+  trail.push(`${Math.round(notice.at)}:seq${notice.screen.seq}:c${c ? `${c.row},${c.col}` : "-"}:r2=${JSON.stringify((notice.screen.rows[2] ?? []).map((cell) => cell.text).join("").trimEnd().slice(0, 8))}`);
+  if (trail.length > 30) trail.shift();
   waiter?.(notice);
 }
 
@@ -45,6 +49,7 @@ function armWait(
   immediate = false,
 ): Promise<PaintNotice> {
   return new Promise((resolve, reject) => {
+    let seen = 0;
     const timer = window.setTimeout(() => {
       waiter = null;
       const screen = lastNotice?.screen;
@@ -52,11 +57,12 @@ function armWait(
       const rows = screen?.rows.map((row) => row.map((cell) => cell.text).join("").replace(/\s+$/, "")) ?? [];
       reject(
         new Error(
-          `${label} timed out cursor=${cursor ? `${cursor.row},${cursor.col}` : "none"} rows=${JSON.stringify(rows.filter((row) => row.length > 0))}`,
+          `${label} trail=${trail.join(" ")} timed out seen=${seen} cursor=${cursor ? `${cursor.row},${cursor.col}` : "none"} rows=${JSON.stringify(rows.filter((row) => row.length > 0))}`,
         ),
       );
     }, timeoutMs);
     waiter = (notice) => {
+      seen += 1;
       if (!pred(notice)) {
         return;
       }
@@ -78,12 +84,24 @@ function cellText(screen: Screen, row: number, col: number): string {
 
 type MuxSource = PtyraSource & { push(screen: Screen): void };
 
+// The server reports the prompt editor (a string `editor`) only once the shell
+// has drawn a verified prompt. Keys sent before that reach a shell that is
+// still starting: the bare tty echoes them and the shell's first prompt then
+// clears the screen, so nothing typed earlier can be measured.
+let markPrompt: () => void = () => undefined;
+const promptReady = new Promise<void>((resolve) => {
+  markPrompt = resolve;
+});
+
 function muxSource(live: PtyraSource, allowLive: { current: boolean }): MuxSource {
   const listeners = new Set<Listener>();
   return {
     subscribe(listener: Listener) {
       listeners.add(listener);
       const stop = live.subscribe((update) => {
+        if (typeof update.editor === "string") {
+          markPrompt();
+        }
         if (!allowLive.current && update.screen && update.screen.pane !== "bench") {
           listener({
             tree: update.tree,
@@ -109,7 +127,10 @@ function muxSource(live: PtyraSource, allowLive: { current: boolean }): MuxSourc
       }
     },
     show: (pane) => live.show(pane),
-    sendKeys: (keys) => live.sendKeys(keys),
+    sendKeys: (keys) => {
+      trail.push(`${Math.round(performance.now())}:SEND${JSON.stringify(keys)}`);
+      return live.sendKeys(keys);
+    },
     paste: (text) => live.paste(text),
     answer: (id, choice) => live.answer(id, choice),
     focus: () => live.focus(),
@@ -118,6 +139,22 @@ function muxSource(live: PtyraSource, allowLive: { current: boolean }): MuxSourc
     searchBlocks: (query) => live.searchBlocks(query),
     restart: live.restart ? () => live.restart!() : undefined,
   };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        window.clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
 }
 
 async function waitUntilRunning(source: PtyraSource): Promise<Screen> {
@@ -167,6 +204,7 @@ async function leavePrompt(source: PtyraSource): Promise<void> {
   // At a verified prompt the server holds printable keys in the line editor
   // and writes nothing to the PTY, so the canvas never sees an echo. A
   // foreground sleep yields the editor; the tty still echoes each key.
+  await withTimeout(promptReady, ATTACH_TIMEOUT_MS, "first prompt");
   await source.sendKeys("sleep 120\r");
   await armWait(
     (notice) => notice.screen.rows.some((_, row) => rowText(notice.screen, row).includes("sleep 120")),
@@ -276,7 +314,7 @@ async function measureKeys(source: PtyraSource): Promise<number[]> {
         (cellText(notice.screen, row, col) === ch ||
           (col > 0 && cellText(notice.screen, row, col - 1) === ch)),
       KEY_TIMEOUT_MS,
-      `key ${i}`,
+      `key ${i} row=${row} col=${col} before=${JSON.stringify(beforeText.trimEnd())} cursorWas=${cursor.row},${cursor.col}`,
     );
     const t0 = performance.now();
     const sending = source.sendKeys(ch);
