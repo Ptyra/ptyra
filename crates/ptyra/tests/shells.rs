@@ -528,6 +528,7 @@ fn send(stream: &mut UnixStream, line: &str) {
 /// (text, width in cells) per row.
 fn last_screen(stream: &mut UnixStream) -> Vec<(String, usize)> {
     let mut screen = Vec::new();
+    let mut rows = Vec::new();
     stream
         .set_read_timeout(Some(Duration::from_millis(300)))
         .unwrap();
@@ -548,12 +549,17 @@ fn last_screen(stream: &mut UnixStream) -> Vec<(String, usize)> {
         let mut raw = len.to_vec();
         raw.extend(rest);
         for frame in decode_all(&raw).unwrap_or_default() {
-            let (seq, rows) = match frame {
-                ServerFrame::Snapshot(snap) => (snap.seq, snap.rows),
-                ServerFrame::GridDiff(diff) => (
-                    diff.seq,
-                    diff.rows.into_iter().map(|span| span.cells).collect(),
-                ),
+            let seq = match frame {
+                ServerFrame::Snapshot(snap) => {
+                    rows = snap.rows;
+                    snap.seq
+                }
+                ServerFrame::GridDiff(diff) => {
+                    for span in diff.rows {
+                        rows[usize::from(span.y)] = span.cells;
+                    }
+                    diff.seq
+                }
                 _ => continue,
             };
             screen = rows

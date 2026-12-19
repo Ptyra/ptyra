@@ -155,6 +155,15 @@ fn diffs_merge_and_a_lag_or_reconnect_or_a_large_diff_is_a_snapshot() {
     assert_eq!(overdue.kind, "snapshot", "an ack that never comes is lag");
     assert_eq!(overdue.text, "D");
 
+    grid.ack(&id, overdue.seq);
+    grid.paint(&id, 100, 0, "after another pane flooded");
+    assert_eq!(grid.flush(&id, 1020).unwrap().kind, "diff");
+    grid.ack(&id, 100);
+    for seq in 101..=132 {
+        grid.paint(&id, seq, 0, "coalesced");
+    }
+    assert_eq!(grid.flush(&id, 1040).unwrap().kind, "snapshot");
+
     let mut lagged = Grid::open("p1");
     let id = lagged
         .hello(&hello(1, None, &[]), Some(1))

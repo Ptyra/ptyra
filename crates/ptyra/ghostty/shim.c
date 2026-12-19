@@ -9,6 +9,8 @@
 
 typedef struct {
   GhosttyTerminal term;
+  GhosttyRenderState render;
+  GhosttyRenderStateRowIterator iter;
   uint8_t *replies;
   size_t replies_len;
   size_t replies_cap;
@@ -76,6 +78,8 @@ Ts *ts_new(uint16_t cols, uint16_t rows) {
 }
 
 void ts_free(Ts *ts) {
+  if (ts->iter) ghostty_render_state_row_iterator_free(ts->iter);
+  if (ts->render) ghostty_render_state_free(ts->render);
   ghostty_terminal_free(ts->term);
   free(ts->replies);
   free(ts);
@@ -259,3 +263,17 @@ int ts_tracked_row(void *ref) {
 }
 
 void ts_untrack(void *ref) { ghostty_tracked_grid_ref_free((GhosttyTrackedGridRef)ref); }
+
+// One consumer per terminal. Rust shares the resulting rows across clients.
+bool ts_dirty_rows(Ts *ts, uint8_t *dirty, size_t rows) {
+  if (!ts->render && ghostty_render_state_new(NULL, &ts->render) != GHOSTTY_SUCCESS) return false;
+  if (!ts->iter && ghostty_render_state_row_iterator_new(NULL, &ts->iter) != GHOSTTY_SUCCESS) return false;
+  if (ghostty_render_state_update(ts->render, ts->term) != GHOSTTY_SUCCESS ||
+      ghostty_render_state_get(ts->render, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &ts->iter) != GHOSTTY_SUCCESS)
+    return false;
+  uint16_t y;
+  while (ghostty_render_state_row_iterator_next_dirty(ts->iter, &y)) {
+    if (y < rows) dirty[y] = 1;
+  }
+  return ghostty_render_state_clean(ts->render) == GHOSTTY_SUCCESS;
+}

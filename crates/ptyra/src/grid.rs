@@ -67,6 +67,7 @@ struct HelloMsg {
 }
 
 struct Dirty {
+    paints: u64,
     seq: u64,
     text: String,
 }
@@ -360,7 +361,13 @@ impl Grid {
 
     pub fn paint(&mut self, id: &str, seq: u64, _col: u16, text: &str) {
         if let Some(client) = self.clients.iter_mut().find(|client| client.id == id) {
+            // Global sequence gaps include other panes. Only count paints for this client.
+            let paints = client
+                .dirty
+                .as_ref()
+                .map_or(1, |d| d.paints.saturating_add(1));
             client.dirty = Some(Dirty {
+                paints,
                 seq,
                 text: text.to_string(),
             });
@@ -394,7 +401,7 @@ impl Grid {
             }
         }
         let dirty = client.dirty.take()?;
-        let lag = dirty.seq.saturating_sub(client.acked) > LAG;
+        let lag = dirty.paints > LAG || (client.acked == 0 && dirty.seq > LAG);
         let oversized = dirty.text.len() > DIFF_CAP;
         let kind = if client.force_snapshot || lag || oversized {
             "snapshot"

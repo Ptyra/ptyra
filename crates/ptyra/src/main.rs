@@ -343,7 +343,7 @@ fn serve() -> ExitCode {
             }
             let clients = hub.grid.lock().expect("grid").ids_for(id);
             if !clients.is_empty() {
-                panes[id].with_screen(|screen| publish_grid(&hub, screen, id, clients, now, seq));
+                panes[id].with_screen(|screen| publish_grid(&hub, screen, id, clients, now));
             }
         }
         // Blocks change on output, on an exit, or on a call. Only those panes are synced.
@@ -511,7 +511,7 @@ fn frame_version(response: &str) -> Option<String> {
 
 struct Out {
     tx: SyncSender<Vec<u8>>,
-    last_sent: AtomicU64,
+    last_sent: Option<(u64, Arc<ptyra::GridScreen>)>,
     /// The newest image seq queued to this client. A client that connects later gets
     /// the table as it is.
     images_sent: AtomicU64,
@@ -558,7 +558,7 @@ fn accept_grid(listener: UnixListener, hub: Arc<GridHub>) {
 }
 
 fn grid_client(mut conn: UnixStream, hub: Arc<GridHub>) {
-    shrink_send(&conn);
+    size_grid_send_buffer(&conn);
     let Some(request) = read_client_line(&mut conn) else {
         return;
     };
@@ -597,7 +597,7 @@ fn grid_client(mut conn: UnixStream, hub: Arc<GridHub>) {
         id.clone(),
         Out {
             tx,
-            last_sent: AtomicU64::new(0),
+            last_sent: None,
             images_sent: AtomicU64::new(0),
         },
     );
@@ -724,82 +724,78 @@ fn publish_images(hub: &GridHub, pane: &str, images: &[ptyra::kitty::Image]) {
 
 /// Runs under the pane's screen lock: an open mode 2026 update flushes nothing,
 /// and the snapshot is built once, only if some client has a frame to flush.
-fn publish_grid(
-    hub: &GridHub,
-    screen: &ptyra::Screen,
-    pane: &str,
-    ids: Vec<String>,
-    now: u64,
-    seq: u64,
-) {
+fn publish_grid(hub: &GridHub, screen: &ptyra::Screen, pane: &str, ids: Vec<String>, now: u64) {
     if screen.held() {
         return;
     }
-    let mut built: Option<Snapshot> = None;
+    let mut built = None;
     for id in ids {
-        let last_sent = {
-            let outs = hub.outs.lock().expect("outs");
-            let Some(out) = outs.get(&id) else {
-                continue;
-            };
-            out.last_sent.load(Ordering::Relaxed)
+        let Some((tx, last)) = hub
+            .outs
+            .lock()
+            .expect("outs")
+            .get(&id)
+            .map(|out| (out.tx.clone(), out.last_sent.clone()))
+        else {
+            continue;
         };
-        if seq.saturating_sub(last_sent) > 30 {
+        let Some(flushed) = hub.grid.lock().expect("grid").flush(&id, now) else {
+            continue;
+        };
+        let screen = built.get_or_insert_with(|| Arc::new(screen.grid_screen(pane)));
+        let Ok(bytes) = encode_flushed(screen, &flushed, last.as_ref()) else {
             hub.grid.lock().expect("grid").reconnect(&id);
-        }
-        let flushed = hub.grid.lock().expect("grid").flush(&id, now);
-        let Some(flushed) = flushed else {
             continue;
         };
-        let screen = built.get_or_insert_with(|| screen.snapshot(pane, seq));
-        let Ok(bytes) = encode_flushed(screen, &flushed) else {
-            continue;
-        };
-        let queued = {
-            let outs = hub.outs.lock().expect("outs");
-            if let Some(out) = outs.get(&id) {
-                match out.tx.try_send(bytes) {
-                    Ok(()) => {
-                        out.last_sent.store(flushed.seq, Ordering::Relaxed);
-                        true
-                    }
-                    Err(_) => false,
-                }
-            } else {
-                false
+        if tx.try_send(bytes).is_ok() {
+            if let Some(out) = hub.outs.lock().expect("outs").get_mut(&id) {
+                out.last_sent = Some((flushed.seq, Arc::clone(screen)));
             }
-        };
-        if !queued {
+        } else {
             hub.grid.lock().expect("grid").reconnect(&id);
         }
     }
 }
 
-/// The shown pane's cells at the flushed seq (M33).
-// ponytail: a diff carries every row; send only changed rows when bandwidth matters.
-fn encode_flushed(screen: &Snapshot, flushed: &Flushed) -> Result<Vec<u8>, frame::FrameError> {
-    if flushed.kind == "snapshot" {
-        frame::encode(&ServerFrame::Snapshot(Snapshot {
-            seq: flushed.seq,
-            ..screen.clone()
-        }))
-    } else {
-        frame::encode(&ServerFrame::GridDiff(GridDiff {
-            pane: screen.pane.clone(),
-            seq: flushed.seq,
-            base_seq: flushed.seq.saturating_sub(1),
-            buffer: screen.buffer.clone(),
-            rows: screen
-                .rows
-                .iter()
-                .enumerate()
-                .map(|(y, cells)| RowSpan {
-                    y: u16::try_from(y).unwrap_or(u16::MAX),
-                    cells: cells.clone(),
-                })
-                .collect(),
-        }))
+fn encode_flushed(
+    screen: &ptyra::GridScreen,
+    flushed: &Flushed,
+    last: Option<&(u64, Arc<ptyra::GridScreen>)>,
+) -> Result<Vec<u8>, frame::FrameError> {
+    if let Some((base_seq, base)) = last.filter(|(_, base)| {
+        flushed.kind == "diff"
+            && base.pane == screen.pane
+            && base.buffer == screen.buffer
+            && base.rows.len() == screen.rows.len()
+            && base.rows.first().map(|r| r.len()) == screen.rows.first().map(|r| r.len())
+    }) {
+        let rows: Vec<_> = screen
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(y, row)| !Arc::ptr_eq(&base.rows[*y], row) && base.rows[*y] != **row)
+            .map(|(y, cells)| RowSpan {
+                y: y as u16,
+                cells: cells.as_ref().clone(),
+            })
+            .collect();
+        if rows.len() < screen.rows.len() {
+            return frame::encode(&ServerFrame::GridDiff(GridDiff {
+                pane: screen.pane.clone(),
+                seq: flushed.seq,
+                base_seq: *base_seq,
+                buffer: screen.buffer.clone(),
+                rows,
+            }));
+        }
     }
+    frame::encode(&ServerFrame::Snapshot(Snapshot {
+        seq: flushed.seq,
+        pane: screen.pane.clone(),
+        buffer: screen.buffer.clone(),
+        rows: screen.rows.iter().map(|r| r.as_ref().clone()).collect(),
+        palette: vec![],
+    }))
 }
 
 fn scroll_frame(raw_off: u64, bytes: &[u8]) -> Vec<u8> {
@@ -838,8 +834,9 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
     }
 }
 
-fn shrink_send(stream: &UnixStream) {
-    let size: libc::c_int = 1024;
+fn size_grid_send_buffer(stream: &UnixStream) {
+    // A 200-column row takes about 27 KiB. Avoid waking the writer per KiB.
+    let size: libc::c_int = 64 * 1024;
     unsafe {
         libc::setsockopt(
             stream.as_raw_fd(),

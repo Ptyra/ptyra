@@ -54,6 +54,9 @@ fn merge_update(dst: &mut Update, src: Update) {
     if src.screen.is_some() {
         dst.screen = src.screen;
     }
+    if let (Some(screen), Some(delta)) = (&mut dst.screen, src.screen_rows) {
+        delta.apply(screen);
+    }
     if src.tree.is_some() {
         dst.tree = src.tree;
     }

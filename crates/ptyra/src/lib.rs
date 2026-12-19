@@ -108,8 +108,18 @@ pub fn base64_decode(text: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+type SharedRow = std::sync::Arc<Vec<frame::WireCell>>;
+#[derive(Clone)]
+pub struct GridScreen {
+    pub pane: String,
+    pub buffer: frame::Buffer,
+    pub rows: Vec<SharedRow>,
+}
+
 /// One emulator grid plus the bytes that produced it.
 pub struct Screen {
+    cached: std::cell::RefCell<Vec<SharedRow>>,
+    stale: std::cell::Cell<bool>,
     term: ghostty::Terminal,
     /// Primary-screen scrolls so far, so an image anchor follows its row.
     scrolls: u64,
@@ -325,38 +335,65 @@ impl Screen {
             appearance: None,
             sync_since: None,
             sequences: Sequences::default(),
+            cached: Default::default(),
+            stale: true.into(),
+        }
+    }
+
+    fn rows(&self) -> std::cell::Ref<'_, Vec<SharedRow>> {
+        if self.stale.replace(false) {
+            let mut rows = self.cached.borrow_mut();
+            let dirty = self.term.dirty_rows(self.rows);
+            let palette = self.term.palette();
+            rows.resize_with(self.rows.into(), Default::default);
+            for (y, row) in rows.iter_mut().enumerate() {
+                if dirty[y] == 0 && !row.is_empty() {
+                    continue;
+                }
+                *row = std::sync::Arc::new(
+                    (0..self.cols)
+                        .map(|x| {
+                            let c = self.cell_in(palette.as_ref(), y as u16, x);
+                            frame::WireCell {
+                                text: c.text,
+                                width: c.width,
+                                attrs: c.attrs,
+                                underline: frame::Underline {
+                                    style: c.underline,
+                                    color: c.underline_color,
+                                },
+                                link: c.link,
+                                fg: c.fg,
+                                bg: c.bg,
+                            }
+                        })
+                        .collect(),
+                );
+            }
+        }
+        self.cached.borrow()
+    }
+
+    pub fn grid_screen(&self, pane: &str) -> GridScreen {
+        GridScreen {
+            pane: pane.to_owned(),
+            buffer: if self.alternate_screen() {
+                frame::Buffer::Alt
+            } else {
+                frame::Buffer::Primary
+            },
+            rows: self.rows().clone(),
         }
     }
 
     pub fn snapshot(&self, pane: &str, seq: u64) -> frame::Snapshot {
-        let buffer = if self.alternate_screen() {
-            frame::Buffer::Alt
-        } else {
-            frame::Buffer::Primary
-        };
-        let palette = self.term.palette();
-        let mut rows = Vec::with_capacity(usize::from(self.rows));
-        for y in 0..self.rows {
-            let mut row = Vec::with_capacity(usize::from(self.cols));
-            for x in 0..self.cols {
-                let cell = self.cell_in(palette.as_ref(), y, x);
-                let mut wire = frame::WireCell::new(&cell.text, cell.width);
-                wire.attrs = cell.attrs;
-                wire.underline.style = cell.underline;
-                wire.underline.color = cell.underline_color;
-                wire.link = cell.link;
-                wire.fg = cell.fg;
-                wire.bg = cell.bg;
-                row.push(wire);
-            }
-            rows.push(row);
-        }
+        let grid = self.grid_screen(pane);
         frame::Snapshot {
-            pane: pane.to_string(),
+            pane: grid.pane,
             seq,
-            buffer,
-            rows,
-            palette: Vec::new(),
+            buffer: grid.buffer,
+            rows: grid.rows.iter().map(|r| r.as_ref().clone()).collect(),
+            palette: vec![],
         }
     }
 
@@ -394,6 +431,8 @@ impl Screen {
     /// A new size for the emulator. Zero rows or columns is ignored.
     pub fn resize(&mut self, rows: u16, cols: u16) {
         if rows > 0 && cols > 0 && self.term.resize(rows, cols) {
+            self.cached.get_mut().clear();
+            self.stale.set(true);
             self.rows = rows;
             self.cols = cols;
             self.sync_since = None;
@@ -445,6 +484,7 @@ impl Screen {
     }
 
     fn feed_grid(&mut self, bytes: &[u8]) {
+        self.stale.set(true);
         for part in self.graphics.scan(bytes) {
             match part {
                 kitty::Part::Text(text) => {
@@ -523,10 +563,7 @@ impl Screen {
         for row in 0..self.rows {
             let mut at = 0usize;
             let mut open: Option<(usize, String)> = None;
-            for col in 0..self.cols {
-                let Some(cell) = self.term.cell(row, col) else {
-                    break;
-                };
+            for cell in self.rows()[usize::from(row)].iter() {
                 if cell.width == 0 {
                     continue;
                 }
@@ -534,7 +571,7 @@ impl Screen {
                     if let Some((start, url)) = open.take() {
                         spans.push((row, start, at, url));
                     }
-                    open = cell.link.map(|url| (at, url));
+                    open = cell.link.clone().map(|url| (at, url));
                 }
                 at += cell.text.chars().count().max(1);
             }
@@ -552,6 +589,8 @@ impl Screen {
             return Vec::new();
         }
         self.appearance = dark;
+        self.cached.get_mut().clear();
+        self.stale.set(true);
         self.term.set_appearance(dark);
         match dark {
             Some(dark) if self.term.mode(2031) == Some(true) => {
@@ -583,12 +622,13 @@ impl Screen {
 
     pub fn row(&self, row: u16) -> String {
         let mut text = String::new();
-        for col in 0..self.cols {
-            match self.term.cell(row, col) {
-                Some(cell) if cell.width == 0 => {}
-                Some(cell) if cell.text.is_empty() => text.push(' '),
-                Some(cell) => text.push_str(&cell.text),
-                None => break,
+        if let Some(cells) = self.rows().get(usize::from(row)) {
+            for cell in cells.iter().filter(|c| c.width != 0) {
+                if cell.text.is_empty() {
+                    text.push(' ')
+                } else {
+                    text.push_str(&cell.text)
+                }
             }
         }
         text.trim_end().to_string()

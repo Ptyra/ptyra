@@ -128,17 +128,23 @@ fn session_shows_a_pane_and_types() {
     let rx = v.updates();
     let pane = v.create_tab().unwrap();
     v.show(&pane).unwrap();
+    wait(&rx, 8, |u| u["screen"]["pane"] == pane);
     v.send_keys("echo desk\r").unwrap();
     wait(&rx, 8, |u| {
-        u["screen"]["pane"] == pane
-            && u["screen"]["rows"].as_array().unwrap().iter().any(|r| {
-                r.as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|c| c["text"].as_str().unwrap())
-                    .collect::<String>()
-                    .contains("desk")
-            })
+        u["screen_rows"]["pane"] == pane
+            && u["screen_rows"]["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| {
+                    let r = &row["cells"];
+                    r.as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|c| c["text"].as_str().unwrap())
+                        .collect::<String>()
+                        .contains("desk")
+                })
     });
 }
 #[test]

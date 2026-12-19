@@ -8,6 +8,7 @@ struct Ts {
 }
 
 extern "C" {
+    fn ts_dirty_rows(ts: *mut Ts, dirty: *mut u8, rows: usize) -> bool;
     fn ts_new(cols: u16, rows: u16) -> *mut Ts;
     fn ts_free(ts: *mut Ts);
     fn ts_feed(ts: *mut Ts, bytes: *const u8, len: usize);
@@ -98,6 +99,14 @@ impl Terminal {
     }
 
     /// The current 256-color palette, or `None` if the emulator gave none.
+    pub fn dirty_rows(&self, rows: u16) -> Vec<u8> {
+        let mut dirty = vec![0; usize::from(rows)];
+        if !unsafe { ts_dirty_rows(self.0, dirty.as_mut_ptr(), dirty.len()) } {
+            dirty.fill(1);
+        }
+        dirty
+    }
+
     pub fn palette(&self) -> Option<[[u8; 3]; 256]> {
         let mut flat = [0u8; 768];
         if !unsafe { ts_palette(self.0, flat.as_mut_ptr()) } {

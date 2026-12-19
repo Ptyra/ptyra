@@ -1,16 +1,37 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Block, PtyraSource } from "./source.ts";
+import type { Block, PtyraSource, Screen } from "./source.ts";
 
 type Listener = Parameters<PtyraSource["subscribe"]>[0];
+
+type Update = Parameters<Listener>[0] & {
+  screen_rows?: Pick<Screen, "pane" | "seq" | "buffer"> & {
+    base_seq: number;
+    cursor: Screen["cursor"] | null;
+    rows: { y: number; cells: Screen["rows"][number] }[];
+  };
+};
 
 export function createTauriSource(): PtyraSource {
   return {
     subscribe(listener: Listener) {
       let stop: (() => void) | undefined;
       let cancelled = false;
-      void listen("ptyra://update", (event) => {
-        listener(event.payload as Parameters<Listener>[0]);
+      let screen: Screen | undefined;
+      let pending: Update[] | undefined = [];
+      function deliver({ screen_rows: delta, ...update }: Update) {
+        if (update.screen) screen = update.screen;
+        if (delta && screen && screen.pane === delta.pane && screen.seq === delta.base_seq) {
+          const rows = delta.rows.length ? screen.rows.slice() : screen.rows;
+          for (const row of delta.rows) rows[row.y] = row.cells;
+          screen = { ...screen, rows, seq: delta.seq, buffer: delta.buffer, cursor: delta.cursor ?? undefined };
+          update.screen = screen;
+        }
+        listener(update);
+      }
+      void listen<Update>("ptyra://update", ({ payload }) => {
+        if (pending) pending.push(payload);
+        else if (!cancelled) deliver(payload);
       }).then(async (unlisten) => {
         if (cancelled) {
           unlisten();
@@ -19,7 +40,9 @@ export function createTauriSource(): PtyraSource {
         stop = unlisten;
         const latest = await invoke<Parameters<Listener>[0]>("snapshot");
         if (!cancelled) {
-          listener(latest);
+          deliver(latest);
+          pending?.forEach(deliver);
+          pending = undefined;
         }
       });
       return () => {

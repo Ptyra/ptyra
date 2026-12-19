@@ -15,6 +15,8 @@ pub struct Update {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screen: Option<Screen>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_rows: Option<ScreenRows>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tree: Option<Vec<TreeNode>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asks: Option<Vec<Ask>>,
@@ -147,5 +149,43 @@ impl From<WireCell> for Cell {
             },
             link: c.link,
         }
+    }
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct ScreenRows {
+    pub pane: String,
+    pub base_seq: u64,
+    pub seq: u64,
+    pub buffer: Buffer,
+    pub cursor: Option<Cursor>,
+    pub rows: Vec<ScreenRow>,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct ScreenRow {
+    pub y: u16,
+    pub cells: Vec<Cell>,
+}
+impl ScreenRows {
+    fn new(screen: &Screen, cursor: Option<Cursor>) -> Self {
+        Self {
+            pane: screen.pane.clone(),
+            base_seq: screen.seq,
+            seq: screen.seq,
+            buffer: screen.buffer.clone(),
+            cursor,
+            rows: vec![],
+        }
+    }
+    pub fn apply(&self, screen: &mut Screen) {
+        if screen.pane != self.pane || screen.seq != self.base_seq {
+            return;
+        }
+        for row in &self.rows {
+            screen.rows[usize::from(row.y)].clone_from(&row.cells);
+        }
+        screen.seq = self.seq;
+        screen.buffer = self.buffer.clone();
+        screen.cursor = self.cursor.clone();
     }
 }

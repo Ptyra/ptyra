@@ -107,10 +107,11 @@ fn the_grid_socket_welcomes_a_client_and_a_slow_writer_gets_a_snapshot() {
 
     let (ty, payload) = read_frame(&mut client).expect("first frame");
     assert_eq!(kind(ty, &payload), "snapshot");
-    let seq = frame_seq(ty, &payload);
+    let mut seq = frame_seq(ty, &payload);
     writeln!(client, r#"{{"ack":{seq}}}"#).expect("ack");
     client.flush().expect("flush");
 
+    // Both panes keep painting while this client catches up.
     let mut saw_diff = false;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(2) {
@@ -119,13 +120,21 @@ fn the_grid_socket_welcomes_a_client_and_a_slow_writer_gets_a_snapshot() {
         };
         if kind(ty, &payload) == "diff" {
             saw_diff = true;
-            let seq = frame_seq(ty, &payload);
+            let Some(ServerFrame::GridDiff(diff)) =
+                decode_all(&ptyra::frame::wrap(ty, &payload).unwrap())
+                    .unwrap()
+                    .pop()
+            else {
+                unreachable!()
+            };
+            assert_eq!(diff.base_seq, seq);
+            let seq = diff.seq;
             writeln!(client, r#"{{"ack":{seq}}}"#).expect("ack diff");
             client.flush().expect("flush");
             break;
         }
         if kind(ty, &payload) == "snapshot" {
-            let seq = frame_seq(ty, &payload);
+            seq = frame_seq(ty, &payload);
             writeln!(client, r#"{{"ack":{seq}}}"#).expect("ack snap");
             client.flush().expect("flush");
         }

@@ -226,6 +226,7 @@ fn read_grid(
         reader.read_exact(&mut raw[4..])?;
         for frame in decode_all(&raw).map_err(|_| Error::other("invalid grid frame"))? {
             let mut display = state.lock().unwrap();
+            let mut update = Update::default();
             let seq = match frame {
                 ServerFrame::Snapshot(s) => {
                     display.screen = Some(Screen {
@@ -240,9 +241,11 @@ fn read_grid(
                         palette: s.palette,
                         cursor: None,
                     });
+                    update.screen = display.visible();
                     s.seq
                 }
                 ServerFrame::GridDiff(d) => {
+                    let cursor = display.cursor.clone();
                     let Some(s) = display
                         .screen
                         .as_mut()
@@ -250,29 +253,33 @@ fn read_grid(
                     else {
                         continue;
                     };
-                    for row in d.rows {
-                        let y = row.y as usize;
-                        if y >= s.rows.len() {
-                            s.rows.resize(y + 1, vec![])
-                        }
-                        s.rows[y] = row.cells.into_iter().map(Cell::from).collect();
+                    if d.rows.iter().any(|r| usize::from(r.y) >= s.rows.len()) {
+                        continue;
                     }
-                    s.seq = d.seq;
-                    s.buffer = d.buffer;
+                    let delta = ScreenRows {
+                        seq: d.seq,
+                        buffer: d.buffer,
+                        rows: d
+                            .rows
+                            .into_iter()
+                            .map(|row| ScreenRow {
+                                y: row.y,
+                                cells: row.cells.into_iter().map(Cell::from).collect(),
+                            })
+                            .collect(),
+                        ..ScreenRows::new(s, cursor)
+                    };
+                    delta.apply(s);
+                    if display.shown == d.pane {
+                        update.screen_rows = Some(delta);
+                    }
                     d.seq
                 }
                 ServerFrame::Image(_) => continue,
             };
-            if let Some(screen) = display.visible() {
-                if tx
-                    .send(Update {
-                        screen: Some(screen),
-                        ..Update::default()
-                    })
-                    .is_err()
-                {
-                    return Ok(());
-                }
+            if (update.screen.is_some() || update.screen_rows.is_some()) && tx.send(update).is_err()
+            {
+                return Ok(());
             }
             drop(display);
             writeln!(writer.lock().unwrap(), "{}", json!({"ack":seq}))?;
@@ -349,12 +356,18 @@ fn read_frames(
         }
         let mut display = state.lock().unwrap();
         let cursor = serde_json::from_value(frame["cursor"].take())?;
-        let changed = shown != pane || display.cursor != cursor;
+        let changed = shown != pane;
+        let screen_rows = display
+            .screen
+            .as_ref()
+            .filter(|s| !changed && s.pane == pane && display.cursor != cursor)
+            .map(|s| ScreenRows::new(s, cursor.clone()));
         shown = pane.clone();
         display.shown = pane.clone();
         display.cursor = cursor;
         let update = Update {
             shown: Some(pane),
+            screen_rows,
             screen: if changed { display.visible() } else { None },
             tree: Some(tree),
             agents: Some(agents),

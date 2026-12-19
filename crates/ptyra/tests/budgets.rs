@@ -20,6 +20,9 @@ const GHOSTTY_SECONDS: f64 = 1.20;
 /// The budgets. Throughput is a multiple of Ghostty's time.
 const THROUGHPUT_X_GHOSTTY: f64 = 3.0;
 const KEY_P99_MS: f64 = 5.0;
+const ECHO_P99_MS: f64 = 8.0;
+// Best of three 200-key rounds on 2026-12-19, including grid decode.
+const RECORDED_ECHO_P99_MS: f64 = 7.26;
 const IDLE_PERCENT: f64 = 1.0;
 /// The recorded numbers in MILESTONES.md, the worst of three runs. More than 20%
 /// worse fails. Idle is read from `ps`, whose resolution over 10 s is 0.1% of a
@@ -54,6 +57,9 @@ fn the_budgets_hold_and_nothing_stalls_under_load() {
             (best.0.min(p50), best.1.min(p99))
         });
     let idle = server.idle_percent();
+    let echo_p99 = (0..3)
+        .map(|_| echo_latency(200, false))
+        .fold(f64::INFINITY, f64::min);
     eprintln!(
         "budgets: 100 MB {seconds:.2} s ({:.1}x Ghostty), key p50 {p50:.2} ms p99 {p99:.2} ms, idle {idle:.2}% of a core",
         seconds / GHOSTTY_SECONDS
@@ -61,7 +67,7 @@ fn the_budgets_hold_and_nothing_stalls_under_load() {
 
     let (loaded_seconds, loaded_p99) = {
         let _load = Load::start(4);
-        let _stalled = server.stalled_grid_client();
+        let _stalled = server.grid_client();
         (server.throughput(&text), server.key_latency().1)
     };
     eprintln!("budgets under 4x load: 100 MB {loaded_seconds:.2} s, key p99 {loaded_p99:.2} ms");
@@ -91,6 +97,13 @@ fn the_budgets_hold_and_nothing_stalls_under_load() {
         IDLE_PERCENT,
         RECORDED_IDLE_PERCENT,
         IDLE_TICK,
+    );
+    check(
+        "echo p99 ms",
+        echo_p99,
+        ECHO_P99_MS.next_down(),
+        RECORDED_ECHO_P99_MS,
+        0.0,
     );
     if loaded_seconds > LOADED_SECONDS {
         failed.push(format!("under load, 100 MB took {loaded_seconds:.2} s"));
@@ -229,8 +242,8 @@ impl Server {
         }
     }
 
-    /// A grid client that says hello and then never reads.
-    fn stalled_grid_client(&self) -> UnixStream {
+    /// Send hello. Leaving the returned socket unread simulates a stalled client.
+    fn grid_client(&self) -> UnixStream {
         let pid = fs::read_to_string(format!("{}.pid", self.socket)).expect("pid");
         let mut stream = UnixStream::connect(format!(
             "{}/ptyra-{}.grid.sock",
@@ -399,3 +412,98 @@ mod attach;
 
 #[path = "support/temp.rs"]
 mod temp;
+
+#[test]
+fn sparse_echo_across_panes() {
+    echo_latency(4, true);
+}
+
+/// Alternate a printable key and erase at a cadence below the 60 Hz frame cap.
+/// Time through decoding the first frame containing the new character.
+fn echo_latency(samples: usize, check: bool) -> f64 {
+    use ptyra::frame::{decode_all, ServerFrame};
+    use std::io::Read;
+    let server = Server::start(if check { "sparse" } else { "echo" });
+    let mut rpc = server.connect();
+    let attached = rpc.call("view.attach", &attach::params(&server.socket, "{}"));
+    std::thread::sleep(Duration::from_millis(250));
+    let mut input = |keys: &str| {
+        let params = view::params(&attached, &serde_json::json!({"keys":keys}).to_string());
+        assert!(rpc.call("view.input", &params).contains("result"));
+    };
+    input("sleep 120\r");
+    std::thread::sleep(Duration::from_millis(150));
+    let mut grid = BufReader::new(server.grid_client());
+    grid.get_ref()
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    grid.read_line(&mut String::new()).unwrap();
+    writeln!(grid.get_mut(), r#"{{"resize":{{"rows":60,"cols":200}}}}"#).unwrap();
+    let mut last = None;
+    let mut times = vec![];
+    let mut sizes = vec![];
+    for i in 0..=samples * 2 {
+        if check && i == 1 {
+            server.connect().call("pane.create", "{}");
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let echo = i % 2 == 1;
+        let start = Instant::now();
+        if i > 0 {
+            input(if echo { "Z" } else { "\x7f" });
+        }
+        loop {
+            let mut h = [0; 4];
+            grid.read_exact(&mut h).unwrap();
+            let mut raw = h.to_vec();
+            raw.resize(4 + u32::from_le_bytes(h) as usize, 0);
+            grid.read_exact(&mut raw[4..]).unwrap();
+            let frame = decode_all(&raw).unwrap().pop().unwrap();
+            let (seq, found) = match frame {
+                ServerFrame::Snapshot(s) => {
+                    if check && echo {
+                        panic!("expected a diff")
+                    }
+                    (
+                        s.seq,
+                        s.rows.len() == 60
+                            && s.rows[0].len() == 200
+                            && s.rows.iter().flatten().any(|c| c.text == "Z") == echo,
+                    )
+                }
+                ServerFrame::GridDiff(d) => {
+                    assert_eq!(Some(d.base_seq), last);
+                    if check {
+                        assert!(d.rows.len() <= 2, "{} rows", d.rows.len());
+                    }
+                    (
+                        d.seq,
+                        !d.rows.is_empty()
+                            && d.rows.iter().flat_map(|r| &r.cells).any(|c| c.text == "Z") == echo,
+                    )
+                }
+                _ => continue,
+            };
+            last = Some(seq);
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            writeln!(grid.get_mut(), r#"{{"ack":{seq}}}"#).unwrap();
+            if found {
+                if echo {
+                    times.push(elapsed);
+                    sizes.push(raw.len());
+                }
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    times.sort_by(f64::total_cmp);
+    sizes.sort();
+    let p99 = times[samples * 99 / 100];
+    eprintln!(
+        "echo {} bytes p50 {:.2} ms p99 {p99:.2} ms",
+        sizes[samples / 2],
+        times[samples / 2]
+    );
+    p99
+}

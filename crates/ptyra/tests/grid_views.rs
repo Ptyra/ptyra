@@ -54,16 +54,26 @@ fn grid_follows_shown_pane() {
     let (mut s, w) = hello(&server, &a);
     assert_eq!(w["proto"], 1);
     run(&call, &second, "echo grid-two");
+    let mut rows = Vec::new();
+    let mut last = None;
     loop {
         let bytes = read_frame(&mut s);
         let frame = decode_all(&bytes).unwrap().pop().unwrap();
-        let (pane, seq, rows) = match frame {
-            ServerFrame::Snapshot(f) => (f.pane, f.seq, f.rows),
+        let (pane, seq) = match frame {
+            ServerFrame::Snapshot(f) => {
+                rows = f.rows;
+                (f.pane, f.seq)
+            }
             ServerFrame::GridDiff(f) => {
-                (f.pane, f.seq, f.rows.into_iter().map(|r| r.cells).collect())
+                assert_eq!(last, Some(f.base_seq));
+                for row in f.rows {
+                    rows[usize::from(row.y)] = row.cells;
+                }
+                (f.pane, f.seq)
             }
             _ => panic!(),
         };
+        last = Some(seq);
         assert_ne!(pane, first);
         assert_eq!(pane, second);
         if rows
