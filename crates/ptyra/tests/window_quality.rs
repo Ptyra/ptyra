@@ -183,6 +183,8 @@ fn shaping_applies_variable_axes() {
 /// on a release build by `scripts/window-bench.sh`.
 #[test]
 fn the_bench_mode_prints_p50_and_p99() {
+    // The bench opens a window, which would take the front from a test that types.
+    let _focus = FOCUS.lock().unwrap_or_else(|e| e.into_inner());
     let out = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .args(["window", "--bench", "30"])
         .output()
@@ -244,11 +246,19 @@ fn secure_input_follows_the_secret_pane() {
         ax::raise(pid as i32);
     }
     assert_ne!(secure_input_pid(), Some(pid), "on before any secret");
-    let reply = server.rpc(
-        "block.run",
-        r#"{"command":"stty -echo; read -r answer; stty echo","wait":false}"#,
+    // The next prompt may not be up yet when `run` returns, and block.run is Busy until it is.
+    wait_until(
+        || {
+            server
+                .rpc(
+                    "block.run",
+                    r#"{"command":"stty -echo; read -r answer; stty echo","wait":false}"#,
+                )
+                .contains(r#""result""#)
+        },
+        "block.run at the next prompt",
+        10,
     );
-    assert!(reply.contains(r#""result""#), "{reply}");
     while !next() {}
     // Secure input is on only while the window is key. Without Accessibility the test
     // cannot raise it, and macOS may keep another app in front on a shared desktop.
@@ -352,10 +362,10 @@ fn the_window_is_readable_and_drivable_with_accessibility() {
     ax::press(&find("AXButton", "Inspector"));
     find("AXStaticText", r"\e]133;");
 
-    // Typed keys reach the pane through view.input.
+    // Typed keys reach the pane through view.input. They are posted to the window's
+    // process, so another app in front can neither drop them nor receive them.
     ax::raise(pid);
-    thread::sleep(Duration::from_millis(500));
-    keys::type_text("echo m35-typed\r");
+    keys::type_text_to(pid, "echo m35-typed\r");
     wait_until(
         || server.rpc("block.list", "{}").contains("echo m35-typed"),
         "typed command",
@@ -684,6 +694,11 @@ mod keys {
     use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventTapLocation};
 
     fn post(code: u16, flags: CGEventFlags, text: Option<&str>) {
+        post_to(None, code, flags, text);
+    }
+
+    /// `pid` posts to that process. `None` posts system-wide, the way a keyboard does.
+    fn post_to(pid: Option<i32>, code: u16, flags: CGEventFlags, text: Option<&str>) {
         for down in [true, false] {
             let event = CGEvent::new_keyboard_event(None, code, down).expect("event");
             CGEvent::set_flags(Some(&event), flags);
@@ -697,15 +712,23 @@ mod keys {
                     );
                 }
             }
-            CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+            match pid {
+                Some(pid) => CGEvent::post_to_pid(pid, Some(&event)),
+                None => CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event)),
+            }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 
-    pub fn type_text(text: &str) {
+    pub fn type_text_to(pid: i32, text: &str) {
         for ch in text.chars() {
             let code = if ch == '\r' { 36 } else { 0 };
-            post(code, CGEventFlags::empty(), Some(&ch.to_string()));
+            post_to(
+                Some(pid),
+                code,
+                CGEventFlags::empty(),
+                Some(&ch.to_string()),
+            );
         }
     }
 

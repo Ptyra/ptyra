@@ -38,18 +38,26 @@ fn a_query_from_the_program_gets_the_terminal_reply() {
 fn synchronized_output_holds_grid_frames_up_to_the_cap() {
     let server = Server::start("sync");
     let grid = server.grid();
-    server.run(r"printf '\033[?2026h\101\101\101'; sleep 0.05; printf '\102\102\102\033[?2026l\n'");
+    // The program prints how long the update stayed open. On a loaded machine that can
+    // pass the cap, and then the cap must paint the first half.
+    server.run(r"zmodload zsh/datetime; t=$EPOCHREALTIME; printf '\033[?2026h\101\101\101'; sleep 0.05; printf '\102\102\102\033[?2026l\n'; printf '\147\141\160=%d\n' $(( (EPOCHREALTIME - t) * 1000 ))");
+    assert!(
+        grid.any_row(|row| row.contains("AAABBB")),
+        "the finished update was painted"
+    );
+    let open_ms = grid
+        .frames()
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .find_map(|row| row.strip_prefix("gap=")?.trim().parse::<u128>().ok())
+        .expect("the program printed how long the update was open");
     let half = grid.frames().into_iter().find(|(_, rows)| {
         rows.iter()
             .any(|row| row.contains("AAA") && !row.contains("AAABBB"))
     });
     assert!(
-        half.is_none(),
-        "a half-painted frame reached the client: {half:?}"
-    );
-    assert!(
-        grid.any_row(|row| row.contains("AAABBB")),
-        "the finished update was painted"
+        half.is_none() || open_ms >= ptyra::SYNC_CAP.as_millis(),
+        "a half-painted frame reached the client while the update was open {open_ms} ms: {half:?}"
     );
 
     // Left open for 2 s: painted anyway, long before the reset.
