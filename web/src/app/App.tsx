@@ -71,7 +71,9 @@ export function App({
   }, [source]);
 
   const shownAsk = useMemo(
-    () => asks.find((ask) => !shown || ask.pane === shown) ?? asks[0],
+    // Only the shown pane's ask: its buttons write into that pane. Another
+    // pane's ask shows as a dot on its tab and in the navigator.
+    () => asks.find((ask) => !shown || ask.pane === shown),
     [asks, shown],
   );
 

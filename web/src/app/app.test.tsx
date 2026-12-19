@@ -154,6 +154,15 @@ describe("desktop app UI", () => {
     expect(screen.getByTestId("tab-tab-1")).toHaveAttribute("data-needs-you", "true");
   });
 
+  it("ask_banner_shows_only_over_its_own_pane", async () => {
+    const user = userEvent.setup();
+    render(<App source={createMockSource()} panels={{ navigator: true, history: true }} />);
+    expect(screen.getByTestId("ask-banner")).toHaveTextContent("Allow the write?");
+    // pane-2 has no ask: the banner must not offer pane-1's question over it.
+    await user.click(screen.getByRole("button", { name: /pane-2/ }));
+    await waitFor(() => expect(screen.queryByTestId("ask-banner")).toBeNull());
+  });
+
   it("ask_is_answered_only_by_its_buttons", async () => {
     const user = userEvent.setup();
     const source = spySource();
