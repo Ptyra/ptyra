@@ -340,7 +340,7 @@ fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .menu(|handle| tauri::menu::Menu::default(handle))
+        .menu(tauri::menu::Menu::default)
         .setup(|app| {
             let bench_home = if bench::enabled() {
                 Some(bench::BenchHome::prepare().map_err(std::io::Error::other)?)
