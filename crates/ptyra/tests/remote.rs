@@ -161,7 +161,7 @@ fn ssh_args_are_validated_and_saved() {
 
     let (out, _) = bus.call(
         &format!(
-            r#"{{"jsonrpc":"2.0","id":3,"method":"pane.split","params":{{"pane":"{created}","direction":"right","ssh":["other"]}}}}"#
+            r#"{{"jsonrpc":"2.0","id":3,"method":"pane.split","params":{{"pane":"{created}","direction":"below","ssh":["other"]}}}}"#
         ),
         false,
         false,

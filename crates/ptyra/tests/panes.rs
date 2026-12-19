@@ -69,7 +69,12 @@ fn create_and_split_start_shells_and_layout_stays_on_the_server() {
         "{pane_view}"
     );
 
-    let split = rpc(&socket, 3, "pane.split", r#"{"direction":"right"}"#);
+    let split = rpc(
+        &socket,
+        3,
+        "pane.split",
+        &format!(r#"{{"pane":"{pane}","direction":"below"}}"#),
+    );
     let split_id = first_id(&split);
     assert!(
         split.contains(&format!("\"keyboard\":\"{primary}\"")),
@@ -90,7 +95,7 @@ fn create_and_split_start_shells_and_layout_stays_on_the_server() {
         &socket,
         4,
         "pane.split",
-        r#"{"direction":"down","focus":true}"#,
+        &format!(r#"{{"pane":"{primary}","direction":"below","focus":true}}"#),
     );
     let focused_id = first_id(&focused);
     assert!(

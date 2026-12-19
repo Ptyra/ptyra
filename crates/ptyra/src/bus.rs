@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::blocks::BlockIds;
-use crate::layout::{Layout, Record};
+use crate::layout::{Layout, Record, SplitError};
 use crate::live::{rpc_error, rpc_ok, Live, PendingWait, Wait};
 use crate::Index;
 
@@ -1406,7 +1406,7 @@ impl Bus {
                 .into_iter()
                 .filter(|pane| !pane.ended)
                 .map(|pane| {
-                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "cwd": pane.cwd, "aborted": pane.aborted})
+                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "cwd": pane.cwd, "aborted": pane.aborted, "tiles": pane.tiles})
                 })
                 .collect::<Vec<_>>())),
             "pane.create" => {
@@ -1473,7 +1473,7 @@ impl Bus {
                                 .and_then(|focus| focus.as_bool())
                                 .unwrap_or(false);
                             match self.layout.split_at(&pane, direction, focus, cwd) {
-                                Some(created) => {
+                                Ok(created) => {
                                     if let Ok(Some(args)) = ssh {
                                         self.layout.set_ssh(&created, args);
                                     }
@@ -1485,7 +1485,8 @@ impl Bus {
                                         "layout": layout,
                                     }))
                                 }
-                                None => Err("UnknownPane"),
+                                Err(SplitError::UnknownPane) => Err("UnknownPane"),
+                                Err(SplitError::Full) => Err("Rejected"),
                             }
                         }
                     }
