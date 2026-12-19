@@ -11,6 +11,21 @@ function duration(ms: number | null): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+function caretCommand(command: string): string {
+  let out = "";
+  for (const ch of command) {
+    const code = ch.codePointAt(0)!;
+    if (code < 32) {
+      out += `^${String.fromCharCode(code + 64)}`;
+    } else if (code === 127) {
+      out += "^?";
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 export function HistoryDrawer({
   source,
   pane,
@@ -51,7 +66,7 @@ export function HistoryDrawer({
           const failed = block.exit !== null && block.exit !== 0;
           return (
             <div key={block.id} className="row">
-              <span className="cmd">{block.command}</span>
+              <span className="cmd">{caretCommand(block.command)}</span>
               <span className={failed ? "meta err" : "meta"}>
                 {block.exit === null ? block.state : `exit ${block.exit}`}
                 {block.durationMs !== null ? ` · ${duration(block.durationMs)}` : ""}

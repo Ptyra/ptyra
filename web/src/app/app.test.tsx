@@ -284,4 +284,24 @@ describe("layout chrome", () => {
     expect(screen.getByText("echo done")).toBeVisible();
     expect(document.querySelectorAll(".drawer .row")).toHaveLength(1);
   });
+
+  it("history_renders_control_characters_as_caret_notation", () => {
+    const source = staticSource({
+      shown: "p1",
+      blocks: [
+        {
+          id: "1",
+          pane: "p1",
+          command: "echo \x05\x03\x0f\x7f",
+          exit: 0,
+          durationMs: null,
+          via: "keyboard",
+          principal: "",
+          state: "finished",
+        },
+      ],
+    });
+    render(<App source={source} panels={{ navigator: false, history: true }} />);
+    expect(screen.getByText("echo ^E^C^O^?")).toBeVisible();
+  });
 });
