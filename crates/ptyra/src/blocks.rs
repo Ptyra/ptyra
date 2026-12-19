@@ -47,6 +47,12 @@ pub struct Block {
 }
 
 impl Block {
+    /// At a prompt and not yet submitted: the prompt editor may hold keys.
+    /// After Enter, keys before 133;C are type-ahead for the command.
+    pub(crate) fn takes_edits(&self) -> bool {
+        matches!(self.state, "prompt" | "input") && !self.from_submit
+    }
+
     pub(crate) fn duration_ms(&self, now: Option<u64>) -> Option<u64> {
         let end = self.closed_ms.or(now)?;
         Some(end.saturating_sub(self.started_ms?))

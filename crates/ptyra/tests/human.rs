@@ -119,6 +119,7 @@ fn clicking_a_block_selects_it_and_leaves_the_prompt_the_keyboard() {
     let again = desk.rerun(&id).unwrap();
     assert_eq!(again.command, "ls");
     assert_eq!(again.cwd.as_deref(), Some("/home/proj"));
+    desk.feed(b"\x1b]133;B\x07\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07");
     desk.paste(client, "pwd");
     assert_eq!(desk.pending_input(), "pwd");
     assert!(!desk.written().ends_with(b"pwd"));

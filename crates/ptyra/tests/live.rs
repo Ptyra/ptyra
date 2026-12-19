@@ -27,6 +27,35 @@ fn a_prompt_holds_the_line_until_enter_and_records_the_exit() {
     assert_eq!(live.status(false, false), "done exit 1");
 }
 
+// Keys typed after Enter but before the shell reports the command started
+// (133;C) are type-ahead for that command. They go to the PTY, as in any
+// terminal, and never sit in the editor after it closes.
+#[test]
+fn keys_after_enter_reach_the_command_before_it_starts() {
+    let mut live = Live::new();
+    live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+    live.handle_key("read v", false, false);
+    assert_eq!(live.handle_key("\r", false, false), b"read v\n");
+    assert_eq!(live.handle_key("abc", false, false), b"abc");
+    assert_eq!(live.pending(), "");
+    live.feed(b"\x1b]133;C\x07");
+    assert_eq!(live.handle_key("\r", false, false), b"\r");
+    assert_eq!(live.pending(), "");
+}
+
+// A line the shell read as raw type-ahead starts without the editor's Enter.
+// Keys the editor held until 133;C are type-ahead for that command: feed hands
+// them back to be written, and nothing stays pending.
+#[test]
+fn keys_held_when_the_command_starts_go_to_the_command() {
+    let mut live = Live::new();
+    live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+    assert_eq!(live.handle_key("x", false, false), b"");
+    assert_eq!(live.feed(b"\x1b]133;C\x07"), b"x");
+    assert_eq!(live.pending(), "");
+    assert_eq!(live.feed(b"more output"), b"");
+}
+
 #[test]
 fn tab_and_escape_yield_the_partial_line_to_the_shell() {
     let mut live = Live::new();

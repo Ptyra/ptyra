@@ -108,6 +108,28 @@ fn click_to_move_works_only_at_the_prompt() {
     assert!(click.contains(r#""moved":0"#), "{click}");
 }
 
+/// Keys typed right after Enter, before the shell starts the command, are
+/// type-ahead for that command, as in any terminal. They used to sit in the
+/// prompt editor and vanish when the command started.
+#[test]
+fn keys_typed_right_after_enter_reach_the_command() {
+    // One call: the server handles `abc` before the shell can report 133;C.
+    let server = Server::start("typeahead", Path::new("/bin/zsh"), &[]);
+    let attached = server.rpc("view.attach", "{}");
+    let me = json(&attached)["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    server.run("true");
+    server.rpc(
+        "view.input",
+        &view::params(&attached, r#"{"keys":"read v; echo got:$v\rabc"}"#),
+    );
+    thread::sleep(Duration::from_millis(500));
+    server.rpc("view.input", &view::params(&attached, r#"{"keys":"\r"}"#));
+    server.find_text(&me, "got:abc");
+}
+
 /// A jump moves only that client's scroll, by block, and writes nothing.
 #[test]
 fn prompt_jumps_move_one_clients_scroll_by_block() {

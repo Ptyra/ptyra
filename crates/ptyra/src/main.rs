@@ -331,7 +331,15 @@ fn serve() -> ExitCode {
                     grid.paint(&client, seq, 0, "");
                 }
             }
-            bus.feed(id, &output);
+            let typed = bus.feed(id, &output);
+            if let Some(pane) = panes.get_mut(id).filter(|_| !typed.is_empty()) {
+                if pane.secret_input() {
+                    store.redact_in(id);
+                } else {
+                    store.append_in(&typed);
+                }
+                pane.write_all(&typed);
+            }
             bus.note_flags(id, pane_alt, pane_mouse);
             if text.is_some() {
                 if let Some(pane) = panes.get(id) {

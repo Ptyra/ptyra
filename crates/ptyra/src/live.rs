@@ -205,12 +205,24 @@ impl Live {
         &self.screen
     }
 
-    pub fn feed(&mut self, bytes: &[u8]) {
+    /// Feeds shell output. Returns keys the editor still held when the shell
+    /// left the prompt: they are type-ahead for the command, as in any terminal,
+    /// and the caller writes them to the PTY.
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
         if !bytes.is_empty() {
             self.last_output = Some(Instant::now());
         }
         self.refresh_clock();
         self.machine.feed(bytes);
+        let editing = self
+            .machine
+            .blocks()
+            .last()
+            .is_some_and(|block| block.takes_edits());
+        if editing {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.pending).into_bytes()
     }
 
     fn refresh_clock(&mut self) {
@@ -247,7 +259,7 @@ impl Live {
             .machine
             .blocks()
             .last()
-            .is_some_and(|block| matches!(block.state, "prompt" | "input"));
+            .is_some_and(|block| block.takes_edits());
         at_prompt && !alt && !mouse
     }
 

@@ -173,7 +173,7 @@ impl Desk {
             .machine
             .blocks()
             .last()
-            .is_some_and(|block| matches!(block.state, "prompt" | "input"));
+            .is_some_and(|block| block.takes_edits());
         at_prompt && !self.screen.alternate_screen() && !self.screen.mouse_tracking()
     }
 

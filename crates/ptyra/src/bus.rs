@@ -371,23 +371,25 @@ impl Bus {
             .unwrap_or_else(|| self.primary.clone())
     }
 
-    pub fn feed(&mut self, pane: &str, bytes: &[u8]) {
+    /// Returns keys to write to `pane`: see `Live::feed`.
+    pub fn feed(&mut self, pane: &str, bytes: &[u8]) -> Vec<u8> {
         if let Some(text) = crate::client::osc52_text(bytes) {
             if let Some(view) = self.views.iter_mut().find(|view| view.focused) {
                 view.clipboard = Some(text);
             }
         }
-        let changed = {
+        let (changed, typed) = {
             let Some(live) = self.lives.get_mut(pane) else {
-                return;
+                return Vec::new();
             };
             let before = live.listed(None, None).unwrap_or_default();
-            live.feed(bytes);
+            let typed = live.feed(bytes);
             let after = live.listed(None, None).unwrap_or_default();
-            after
+            let changed = after
                 .into_iter()
                 .filter(|row| !before.contains(row))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (changed, typed)
         };
         for row in changed {
             let failed = row.get("state").and_then(|state| state.as_str()) == Some("finished")
@@ -400,6 +402,7 @@ impl Bus {
             }
             self.push("blocks", row);
         }
+        typed
     }
 
     pub fn note_screen(&mut self, pane: &str, text: &str) {

@@ -101,7 +101,7 @@ Server-tracked pane context, updated from OSC 7 and the local launch argv: `cwd`
 
 The native client shows the workspace tree, panes, and occupant names with a state that obeys invariant 3. `unknown` is labeled unknown.
 
-**At a verified prompt.** An editor is bound to the prompt line. Submit sends the line through Submit. A dirty line is visible to API clients as `pending_input`. The shell's own history keys keep working because the editor has yielded them.
+**At a verified prompt.** An editor is bound to the prompt line. Submit sends the line through Submit. A dirty line is visible to API clients as `pending_input`. The shell's own history keys keep working because the editor has yielded them. Once a line is submitted, the prompt is no longer waiting: keys typed before the shell starts the command go to the PTY as type-ahead, as in any terminal. Keys the editor still holds when the shell starts a command are written to the PTY then, not dropped.
 
 **Anywhere else.** The pane is the emulator grid. Mouse selection is a client gesture. Mouse reporting still goes to the program when the program asked for it. Those are different paths, which is the bug tmux cannot fix from inside the xterm mouse mode. Scroll position is per client. Search in the primary screen searches that client's scrollback and the block index. Search does not search alternate-screen redraws.
 
