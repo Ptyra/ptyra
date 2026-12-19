@@ -244,6 +244,13 @@ fn shown_pane_secret_follows_echo() {
     let s = Server::new();
     let v = s.session();
     let rx = v.updates();
+    // Keys typed before the shell's first prompt can be flushed by the shell's startup.
+    let pane = s.call("pane.list", json!({}))[0]["id"].clone();
+    let ready = s.call(
+        "pane.wait_for",
+        json!({"pane":pane,"until":"prompt","timeout":10000}),
+    );
+    assert_eq!(ready["ready"], true, "{ready}");
     wait(&rx, 5, |u| u["status"]["server"] == "running");
     v.send_keys("stty -echo\r").unwrap();
     wait(&rx, 5, |u| u["secret"] == true);
