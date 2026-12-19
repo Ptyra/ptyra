@@ -67,9 +67,10 @@ async function rpc(path, account, connection) {
 }
 
 function dashboard(frame) {
-  const agents = frame.tree.flatMap(p => p.occupants.map(a => ({
-    pane: p.id, name: a.name, state: a.state ?? "unknown",
-  })));
+  // An occupant's state wins over the pane's reported agent (M44).
+  const agents = frame.tree.flatMap(p => p.occupants.length
+    ? p.occupants.map(a => ({ pane: p.id, name: a.name, state: a.state ?? "unknown" }))
+    : p.agent ? [{ pane: p.id, name: p.agent.name, state: p.agent.state }] : []);
   const workspaces = new Map();
   for (const { id, title, workspace } of frame.layout.tabs) {
     const panes = [];

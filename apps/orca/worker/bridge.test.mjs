@@ -124,6 +124,27 @@ test("relays_tree_agents_asks_and_blocks", async (t) => {
   await assert.rejects(b.handle("select", { pane: "missing" }), /UnknownPane/);
 });
 
+test("worker_carries_reported_agent", async (t) => {
+  const f = fixture(t);
+  const { call, pane, prompt } = await f.startServer();
+  const b = f.startBridge();
+  await b.wait(s => s.status.server === "running");
+  // The agent's report lasts while its command runs; a wrong token changes nothing.
+  const report = (token, state) => String.raw`printf '\033]7701;%s;claude;${state}\007' "${token}"`;
+  await call("block.run", {
+    pane,
+    command: `${report("$PTYRA_REPORT", "working")}; sleep 1; ${report("wrong", "blocked")}; sleep 2`,
+  });
+  await b.wait(s => s.agents.length);
+  assert.deepEqual(b.last().agents, [{ pane, name: "claude", state: "working" }]);
+  assert.equal(b.last().tree[0].tabs[0].panes[0].state, "working");
+  await sleep(1500);
+  assert.deepEqual(b.last().agents, [{ pane, name: "claude", state: "working" }]);
+  await call("input.release", { pane });
+  await prompt(pane);
+  await b.wait(s => !s.agents.length);
+});
+
 test("answer_only_from_request", async (t) => {
   const f = fixture(t);
   const { call, dir } = await f.startServer();
