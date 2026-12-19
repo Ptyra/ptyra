@@ -138,7 +138,7 @@
   - `refused_split_explains_why`: a `Rejected` from `pane.split` maps to the error text above.
 
   Split the routing behind a trait or a map so it is testable without Tauri.
-- [ ] **Step 2: Run** `cargo test -p ptyra-desktop`. Use the crate's real package name from its Cargo.toml. Expected: FAIL.
+- [ ] **Step 2: Run** `cargo test -p ptyra-desktop`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
   - `Inner { sessions: HashMap<String, Session>, refused: bool }`.
   - Each tile's update thread tags its pane.
