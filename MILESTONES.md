@@ -50,7 +50,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M41 Orca plugin | done | An Orca panel shows asks, agents, and block history, and answers asks only from their buttons. |
 | M42 Split panes | in progress | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
 | M43 Notifications | not started | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
-| M44 Agent state from agent hooks | blocked | Claude Code and Codex panes show working or blocked. Blocked on a PRD principle 3 decision by the user. |
+| M44 Agent state from agent hooks | in progress | Claude Code and Codex panes show working or blocked. |
 | M45 Quick switcher | not started | Jump to any pane by name or by what needs the user. |
 
 ## How to read this
@@ -893,6 +893,25 @@ Status: in progress. Started 2026-12-19 while M35 and M40 wait on their benches,
 - [ ] A split can run on another machine over ssh, and the app remembers the destination.
   Proof: `split_on_another_machine_runs_ssh` in web/src/app and `split_with_ssh_tiles_the_remote_pane` in tests/tiles.rs.
 - [ ] The tiled app works end to end in the real app, recorded here with screenshots of one, two, three, and four tiles in both themes.
+  Proof: the run recorded here.
+
+## M44 Agent state from agent hooks
+
+Status: in progress. Started 2026-12-19 beside M42, by the user's decision, after the user amended PRD principle 3 for `ptyra report`. PRD section 5, invariant 3, and section 11, "Agent reports (M44)". Design: [docs/superpowers/specs/2026-12-19-agent-reports-design.md](docs/superpowers/specs/2026-12-19-agent-reports-design.md).
+
+- [ ] A report with the pane's token sets that pane's `agent`, and anything else changes nothing.
+  Proof: `report_with_token_sets_pane_agent`, `report_without_token_changes_nothing` in tests/agent_report.rs.
+- [ ] A report sequence never reaches cells, block text, `pty_out`, search, or a client, even split across reads.
+  Proof: `report_never_reaches_cells_or_logs` in tests/agent_report.rs.
+- [ ] The next prompt, the process exiting, and closing the pane clear the agent, and a report never completes a wait, touches an ask, or moves the lease.
+  Proof: `next_prompt_and_exit_clear_the_agent`, `report_does_not_complete_a_wait_or_touch_the_lease` in tests/agent_report.rs.
+- [ ] An ssh pane the server starts reports through its bootstrap.
+  Proof: `ssh_pane_reports_through_the_bootstrap` in tests/agent_report.rs.
+- [ ] `ptyra report` writes nothing and exits 0 outside a pane, and `ptyra hooks claude|codex` print portable configuration.
+  Proof: `report_outside_a_pane_is_silent`, `hooks_print_portable_config` in tests/agent_report.rs.
+- [ ] The desktop app and the Orca plugin show the reported agent, and an occupant's state wins over it.
+  Proof: `tile_header_shows_reported_agent`, `navigator_prefers_occupant_state` in web/src/app and `worker_carries_reported_agent` in apps/orca.
+- [ ] Real Claude Code in a pane, with the printed hooks, shows working, blocked, and done in the real app, recorded here with screenshots.
   Proof: the run recorded here.
 
 ## Complaint record
