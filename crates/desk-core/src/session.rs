@@ -337,6 +337,10 @@ fn read_frames(
                     state: agent.map(|a| a.state.clone()),
                 });
             }
+            let tiles = t
+                .get("tiles")
+                .filter(|tiles| !tiles.is_null())
+                .and_then(|tiles| serde_json::from_value(tiles.clone()).ok());
             let tab = Tab {
                 id: text(&t["id"]),
                 title: t["title"]
@@ -344,6 +348,7 @@ fn read_frames(
                     .unwrap_or_else(|| t["id"].as_str().unwrap_or_default())
                     .into(),
                 panes,
+                tiles,
             };
             if let Some(node) = tree.iter_mut().find(|n| n.workspace == workspace) {
                 node.tabs.push(tab)

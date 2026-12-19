@@ -55,11 +55,20 @@ pub struct TreeNode {
     pub workspace: String,
     pub tabs: Vec<Tab>,
 }
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Tiles {
+    #[serde(default)]
+    pub dir: String,
+    #[serde(default)]
+    pub groups: Vec<Vec<String>>,
+}
 #[derive(Serialize, Clone, Debug)]
 pub struct Tab {
     pub id: String,
     pub title: String,
     pub panes: Vec<Pane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiles: Option<Tiles>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Pane {

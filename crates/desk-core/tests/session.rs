@@ -285,3 +285,151 @@ fn typing_at_prompt_puts_pending_text_on_the_update() {
     v.send_keys("echo hi").unwrap();
     wait(&rx, 8, |u| u["editor"] == "echo hi");
 }
+fn first_pane(s: &Server) -> String {
+    s.call("pane.list", json!({}))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+fn wait_prompt(s: &Server, pane: &str) {
+    let ready = s.call(
+        "pane.wait_for",
+        json!({"pane":pane,"until":"prompt","timeout":10000}),
+    );
+    assert_eq!(ready["ready"], true, "{ready}");
+}
+fn split_right(s: &Server) -> (String, String) {
+    let p1 = first_pane(s);
+    wait_prompt(s, &p1);
+    let p2 = s.call("pane.split", json!({"pane":p1,"direction":"right"}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_prompt(s, &p2);
+    (p1, p2)
+}
+fn live_text(s: &Server, pane: &str) -> String {
+    s.call(
+        "pane.read",
+        json!({"pane":pane,"target":"live","max_bytes":8192}),
+    )["text"]
+        .as_str()
+        .unwrap_or("")
+        .to_string()
+}
+fn commands(s: &Server, pane: &str) -> Vec<String> {
+    s.call("block.list", json!({"pane":pane}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|b| b["command_typed"].as_str().map(str::to_string))
+        .collect()
+}
+fn wait_until(secs: u64, mut check: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < end {
+        if check() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("condition not met in {secs}s");
+}
+fn wait_size(s: &Server, session: &Session, pane: &str, expect: &str) {
+    wait_until(8, || {
+        wait_prompt(s, pane);
+        session.send_keys("stty size\r").unwrap();
+        wait_prompt(s, pane);
+        live_text(s, pane).contains(expect)
+    });
+}
+fn two_tiles(
+    s: &Server,
+) -> (
+    String,
+    String,
+    Session,
+    Session,
+    Receiver<Update>,
+    Receiver<Update>,
+) {
+    assert_eq!(s.start(), Start::Started);
+    let (p1, p2) = split_right(s);
+    let a = Session::attach(&s.0).unwrap();
+    let b = Session::attach(&s.0).unwrap();
+    let rx_a = a.updates();
+    let rx_b = b.updates();
+    a.show(&p1).unwrap();
+    b.show(&p2).unwrap();
+    wait(&rx_a, 8, |u| u["shown"] == p1);
+    wait(&rx_b, 8, |u| u["shown"] == p2);
+    (p1, p2, a, b, rx_a, rx_b)
+}
+#[test]
+fn each_tile_sizes_its_pane() {
+    let s = Server::new();
+    let (p1, p2, a, b, _rx_a, _rx_b) = two_tiles(&s);
+    a.resize(30, 80).unwrap();
+    b.resize(30, 40).unwrap();
+    wait_size(&s, &a, &p1, "30 80");
+    wait_size(&s, &b, &p2, "30 40");
+}
+#[test]
+fn tile_keys_reach_only_their_pane() {
+    let s = Server::new();
+    let (p1, p2, a, b, _rx_a, _rx_b) = two_tiles(&s);
+    a.send_keys("echo only-a\r").unwrap();
+    b.send_keys("echo only-b\r").unwrap();
+    wait_until(8, || {
+        commands(&s, &p1).iter().any(|c| c == "echo only-a")
+            && commands(&s, &p2).iter().any(|c| c == "echo only-b")
+    });
+    let a_cmds = commands(&s, &p1);
+    let b_cmds = commands(&s, &p2);
+    assert!(a_cmds.iter().any(|c| c == "echo only-a"), "{a_cmds:?}");
+    assert!(!a_cmds.iter().any(|c| c == "echo only-b"), "{a_cmds:?}");
+    assert!(b_cmds.iter().any(|c| c == "echo only-b"), "{b_cmds:?}");
+    assert!(!b_cmds.iter().any(|c| c == "echo only-a"), "{b_cmds:?}");
+}
+#[test]
+fn second_client_does_not_resize_a_tiled_pane() {
+    let s = Server::new();
+    let (p1, _p2, a, _b, _rx_a, _rx_b) = two_tiles(&s);
+    a.resize(30, 80).unwrap();
+    wait_size(&s, &a, &p1, "30 80");
+    let c = Session::attach(&s.0).unwrap();
+    let rx_c = c.updates();
+    c.show(&p1).unwrap();
+    wait(&rx_c, 8, |u| u["shown"] == p1);
+    c.resize(10, 20).unwrap();
+    wait_size(&s, &a, &p1, "30 80");
+    assert!(
+        !live_text(&s, &p1).contains("10 20"),
+        "{}",
+        live_text(&s, &p1)
+    );
+}
+#[test]
+fn tree_carries_tiles() {
+    let s = Server::new();
+    let v = s.session();
+    let rx = v.updates();
+    wait(&rx, 8, |u| u["status"]["server"] == "running");
+    let (p1, p2) = split_right(&s);
+    wait(&rx, 8, |u| {
+        let tiles = &u["tree"][0]["tabs"][0]["tiles"];
+        tiles["dir"] == "right"
+            && tiles["groups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g.as_array().into_iter().flatten())
+                .any(|id| id == &p1)
+            && tiles["groups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g.as_array().into_iter().flatten())
+                .any(|id| id == &p2)
+    });
+}
