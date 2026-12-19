@@ -1,0 +1,126 @@
+use crate::{login_env, Location};
+use serde_json::{json, Value};
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Error, ErrorKind, Result, Write},
+    os::unix::{fs::DirBuilderExt, net::UnixStream, process::CommandExt},
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+#[derive(Debug, PartialEq)]
+pub enum Start {
+    Attached,
+    Started,
+    Refused(String),
+    Mismatch { server: u32, app: u32 },
+}
+pub(crate) const PROTO: u32 = 1;
+fn validate(path: &Path) -> Result<()> {
+    let limit = if cfg!(target_os = "macos") { 104 } else { 108 };
+    if path.as_os_str().len() >= limit {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "Unix socket path too long (maximum {} bytes): {}",
+                limit - 1,
+                path.display()
+            ),
+        ));
+    }
+    Ok(())
+}
+pub(crate) fn grid(loc: &Location, mut hello: Value) -> Result<(BufReader<UnixStream>, u32)> {
+    let pid = fs::read_to_string(loc.control.with_added_extension("pid"))?;
+    let pid = pid.trim().parse::<u32>().map_err(Error::other)?;
+    let path = loc.grid_dir.join(format!("ptyra-{pid}.grid.sock"));
+    validate(&path)?;
+    let mut socket = UnixStream::connect(path)?;
+    socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+    hello["proto"] = PROTO.into();
+    hello["caps"] = json!([]);
+    if let Ok(account) = fs::read_to_string(loc.state.join("account")) {
+        hello["principal"] = account.trim().into()
+    }
+    writeln!(socket, "{hello}")?;
+    let mut reader = BufReader::new(socket);
+    let mut line = String::new();
+    if reader.read_line(&mut line)? == 0 {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            "grid hello rejected",
+        ));
+    }
+    let welcome: Value = serde_json::from_str(&line)?;
+    match welcome["error"].as_str() {
+        // The server speaks another proto and does not say which: 0 is unknown.
+        Some("ProtocolMismatch") => return Ok((reader, 0)),
+        Some(error) => {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                format!("grid hello rejected: {error}"),
+            ))
+        }
+        None => {}
+    }
+    let proto = serde_json::from_value(welcome["proto"].clone())?;
+    Ok((reader, proto))
+}
+pub fn find_or_start(loc: &Location, ptyra: &Path) -> Result<Start> {
+    validate(&loc.control)?;
+    let start = match UnixStream::connect(&loc.control) {
+        Ok(_) => Start::Attached,
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+            for path in [&loc.grid_dir, &loc.state] {
+                fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(path)?
+            }
+            let mut cmd = Command::new(ptyra);
+            cmd.arg("serve")
+                .env_clear()
+                .envs(login_env())
+                .env("PTYRA_SOCKET", &loc.control)
+                .env("PTYRA_GRID_DIR", &loc.grid_dir)
+                .env("PTYRA_STATE", &loc.state)
+                .current_dir(env::var_os("HOME").ok_or_else(|| Error::other("HOME missing"))?)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            unsafe {
+                cmd.pre_exec(|| {
+                    if libc::setsid() == -1 {
+                        Err(io::Error::last_os_error())
+                    } else {
+                        Ok(())
+                    }
+                });
+            }
+            let mut child = cmd.spawn()?;
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+            Start::Started
+        }
+        Err(e) => return Err(e),
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match UnixStream::connect(&loc.control).and_then(|_| grid(loc, json!({}))) {
+            Ok((_, PROTO)) => return Ok(start),
+            Ok((_, server)) => return Ok(Start::Mismatch { server, app: PROTO }),
+            Err(e)
+                if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused)
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(20))
+            }
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => {
+                return Ok(Start::Refused(e.to_string()))
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}

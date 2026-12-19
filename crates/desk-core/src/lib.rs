@@ -1,0 +1,149 @@
+mod env;
+mod location;
+mod server;
+mod session;
+pub use env::login_env;
+pub use location::*;
+use ptyra::frame::{Attrs, Buffer, WireCell};
+use serde::{Deserialize, Serialize};
+pub use server::{find_or_start, Start};
+pub use session::Session;
+pub use std::io::Error;
+
+#[derive(Default, Serialize, Clone, Debug)]
+pub struct Update {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen: Option<Screen>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<Vec<TreeNode>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asks: Option<Vec<Ask>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<Vec<Block>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Vec<Agent>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Status {
+    pub lease: Option<String>,
+    pub server: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct TreeNode {
+    pub workspace: String,
+    pub tabs: Vec<Tab>,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Tab {
+    pub id: String,
+    pub title: String,
+    pub panes: Vec<Pane>,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Pane {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occupant: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Agent {
+    pub pane: String,
+    pub name: String,
+    pub state: String,
+}
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Ask {
+    pub id: String,
+    pub pane: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occupant: Option<String>,
+    pub prompt: String,
+    pub choices: Vec<String>,
+}
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Block {
+    pub id: String,
+    pub pane: String,
+    pub command: String,
+    pub exit: Option<i64>,
+    pub duration_ms: Option<u64>,
+    pub via: String,
+    pub principal: String,
+    pub state: String,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Screen {
+    pub pane: String,
+    pub seq: u64,
+    pub buffer: Buffer,
+    pub rows: Vec<Vec<Cell>>,
+    pub palette: Vec<(u8, u8, u8, u8)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<Cursor>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Cursor {
+    pub row: u32,
+    pub col: u32,
+    pub visible: bool,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Cell {
+    pub text: String,
+    pub width: u8,
+    pub fg: Color,
+    pub bg: Color,
+    pub attrs: Attrs,
+    pub underline: Underline,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+#[derive(Serialize, Clone, Debug)]
+pub struct Underline {
+    pub style: String,
+    pub color: Color,
+}
+#[derive(Serialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Color {
+    Default,
+    Indexed { index: u8 },
+    Rgb { r: u8, g: u8, b: u8 },
+}
+impl From<ptyra::frame::Color> for Color {
+    fn from(c: ptyra::frame::Color) -> Self {
+        use ptyra::frame::Color::*;
+        match c {
+            Default => Self::Default,
+            Indexed(index) => Self::Indexed { index },
+            Rgb(r, g, b) => Self::Rgb { r, g, b },
+        }
+    }
+}
+impl From<WireCell> for Cell {
+    fn from(c: WireCell) -> Self {
+        Self {
+            text: c.text,
+            width: c.width,
+            fg: c.fg.into(),
+            bg: c.bg.into(),
+            attrs: c.attrs,
+            underline: Underline {
+                style: c.underline.style,
+                color: c.underline.color.into(),
+            },
+            link: c.link,
+        }
+    }
+}

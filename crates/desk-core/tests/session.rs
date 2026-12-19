@@ -1,0 +1,236 @@
+use desk_core::*;
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc::Receiver,
+        OnceLock,
+    },
+    time::{Duration, Instant},
+};
+
+struct Server(Location);
+impl Server {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = PathBuf::from(format!(
+            "/tmp/dc-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        Self(Location {
+            control: dir.join("c"),
+            grid_dir: dir.clone(),
+            state: dir,
+        })
+    }
+    fn start(&self) -> Start {
+        static BIN: OnceLock<PathBuf> = OnceLock::new();
+        let bin = BIN.get_or_init(|| {
+            assert!(std::process::Command::new("cargo")
+                .args(["build", "-p", "ptyra"])
+                .status()
+                .unwrap()
+                .success());
+            std::env::current_exe()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("ptyra")
+        });
+        find_or_start(&self.0, bin).unwrap()
+    }
+    fn session(&self) -> Session {
+        assert_eq!(self.start(), Start::Started);
+        Session::attach(&self.0).unwrap()
+    }
+    fn pid(&self) -> i32 {
+        fs::read_to_string(self.0.state.join("c.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+    fn stop(&self) {
+        let pid = self.pid();
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0)
+    }
+    fn request(&self, m: &str, p: Value) -> UnixStream {
+        let mut s = UnixStream::connect(&self.0.control).unwrap();
+        writeln!(
+            s,
+            "{}",
+            json!({"jsonrpc":"2.0","id":1,"method":m,"params":p})
+        )
+        .unwrap();
+        s
+    }
+    fn call(&self, m: &str, p: Value) -> Value {
+        let line = BufReader::new(self.request(m, p))
+            .lines()
+            .next()
+            .unwrap()
+            .unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()["result"].take()
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        if self.0.state.join("ptyra.pid").exists() {
+            self.stop();
+            let until = Instant::now() + Duration::from_secs(2);
+            while self.0.control.exists() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        fs::remove_dir_all(&self.0.state).unwrap();
+    }
+}
+fn wait(rx: &Receiver<Update>, secs: u64, check: impl Fn(&Value) -> bool) -> Value {
+    let end = Instant::now() + Duration::from_secs(secs);
+    loop {
+        let u = serde_json::to_value(
+            rx.recv_timeout(end.saturating_duration_since(Instant::now()))
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(u.get("secret").is_none() && u.get("token").is_none());
+        if check(&u) {
+            return u;
+        }
+    }
+}
+#[test]
+fn find_or_start_starts_then_attaches() {
+    let s = Server::new();
+    assert_eq!(s.start(), Start::Started);
+    let pid = s.pid();
+    assert_eq!(s.start(), Start::Attached);
+    assert_eq!(pid, s.pid())
+}
+#[test]
+fn session_shows_a_pane_and_types() {
+    let s = Server::new();
+    let v = s.session();
+    let rx = v.updates();
+    let pane = v.create_tab().unwrap();
+    v.show(&pane).unwrap();
+    v.send_keys("echo desk\r").unwrap();
+    wait(&rx, 8, |u| {
+        u["screen"]["pane"] == pane
+            && u["screen"]["rows"].as_array().unwrap().iter().any(|r| {
+                r.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c["text"].as_str().unwrap())
+                    .collect::<String>()
+                    .contains("desk")
+            })
+    });
+}
+#[test]
+fn answer_writes_declared_keys_once() {
+    let s = Server::new();
+    let v = s.session();
+    let rx = v.updates();
+    let a = s.call(
+        "ask.open",
+        json!({"prompt":"ok?","choices":[{"label":"Yes","keys":"ZZZ"}]}),
+    );
+    let id = a["id"].as_str().unwrap();
+    wait(&rx, 5, |u| u["asks"][0]["id"] == id);
+    v.send_keys("Yes").unwrap();
+    v.answer(id, "Yes").unwrap();
+    assert!(v.answer(id, "Yes").is_err());
+    wait(&rx, 5, |u| u["asks"] == json!([]));
+    let bytes = fs::read(s.0.state.join("pty_in/000000")).unwrap();
+    assert_eq!(bytes.windows(3).filter(|w| *w == b"ZZZ").count(), 1)
+}
+#[test]
+fn unknown_agent_stays_unknown() {
+    let s = Server::new();
+    let v = s.session();
+    let rx = v.updates();
+    let pane = s.call("pane.list", json!({}))[0]["id"].clone();
+    let ready = s.call(
+        "pane.wait_for",
+        json!({"pane":pane,"until":"prompt","timeout":10000}),
+    );
+    assert_eq!(ready["ready"], true, "{ready}");
+    let _pending = s.request(
+        "occupant.start",
+        json!({"pane":pane,"name":"agent","command":"sleep 10","timeout":5000}),
+    );
+    wait(&rx, 5, |u| {
+        u["agents"][0]["name"] == "agent" && u["agents"][0]["state"] == "unknown"
+    });
+}
+#[test]
+fn dropping_session_leaves_shells_running() {
+    let s = Server::new();
+    drop(s.session());
+    assert!(!s
+        .call("pane.list", json!({}))
+        .as_array()
+        .unwrap()
+        .is_empty())
+}
+#[test]
+fn mismatched_proto_is_reported() {
+    assert_eq!(
+        stub_hello(json!({"proto":99})),
+        Start::Mismatch { server: 99, app: 1 }
+    );
+    // A real server on another proto refuses the hello and does not say its own.
+    assert_eq!(
+        stub_hello(json!({"error":"ProtocolMismatch"})),
+        Start::Mismatch { server: 0, app: 1 }
+    );
+    assert!(matches!(
+        stub_hello(json!({"error":"Rejected"})),
+        Start::Refused(_)
+    ));
+}
+fn stub_hello(reply: Value) -> Start {
+    let s = Server::new();
+    let _c = UnixListener::bind(&s.0.control).unwrap();
+    fs::write(s.0.state.join("c.pid"), "123").unwrap();
+    let g = UnixListener::bind(s.0.grid_dir.join("ptyra-123.grid.sock")).unwrap();
+    std::thread::spawn(move || {
+        let (mut sock, _) = g.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&sock).read_line(&mut line).unwrap();
+        writeln!(sock, "{reply}").unwrap()
+    });
+    s.start()
+}
+#[test]
+fn server_exit_reports_down() {
+    let s = Server::new();
+    let v = s.session();
+    let rx = v.updates();
+    wait(&rx, 5, |u| u["status"]["server"] == "running");
+    s.stop();
+    wait(&rx, 2, |u| u["status"]["server"] == "down");
+    let until = Instant::now() + Duration::from_secs(2);
+    while s.0.control.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!s.0.control.exists())
+}
+#[test]
+fn long_socket_path() {
+    let mut s = Server::new();
+    s.0.control = s.0.state.join("x".repeat(108));
+    assert!(find_or_start(&s.0, &s.0.control)
+        .unwrap_err()
+        .to_string()
+        .contains("too long"))
+}

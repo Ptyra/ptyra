@@ -1,0 +1,373 @@
+use crate::*;
+use ptyra::frame::{decode_all, ServerFrame, MAX_FRAME};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Result, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
+    sync::{
+        mpsc::{self, Receiver, Sender},
+        Arc, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+
+struct Rpc(BufReader<UnixStream>);
+impl Rpc {
+    fn connect(loc: &Location) -> Result<Self> {
+        let stream = UnixStream::connect(&loc.control)?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut rpc = Self(BufReader::new(stream));
+        if let Ok(account) = fs::read_to_string(loc.state.join("account")) {
+            rpc.exchange(json!({"account":account.trim()}))?;
+        }
+        Ok(rpc)
+    }
+    fn exchange(&mut self, request: Value) -> Result<Value> {
+        writeln!(self.0.get_mut(), "{request}")?;
+        let mut line = String::new();
+        if self.0.read_line(&mut line)? == 0 {
+            return Err(Error::other("server closed"));
+        }
+        let reply: Value = serde_json::from_str(&line)?;
+        if reply["error"]["data"] == "pane_origin" {
+            return Err(Error::other(
+                "views cannot attach from inside a ptyra pane. Run this from another terminal",
+            ));
+        }
+        if let Some(err) = reply.get("error") {
+            return Err(Error::other(
+                err["message"]
+                    .as_str()
+                    .unwrap_or("request rejected")
+                    .to_owned(),
+            ));
+        }
+        Ok(reply)
+    }
+    fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        Ok(
+            self.exchange(json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))?
+                ["result"]
+                .take(),
+        )
+    }
+    fn blocks(&mut self, pane: &str, query: &str) -> Result<Vec<Block>> {
+        let list = self.call("block.list", json!({"pane":pane}))?;
+        Ok(items(&list)
+            .filter(|b| {
+                query.is_empty()
+                    || (b["fullscreen"] != true && text(&b["command_typed"]).contains(query))
+            })
+            .map(|b| Block {
+                id: text(&b["id"]),
+                pane: pane.into(),
+                command: text(&b["command_typed"]),
+                exit: b["exit_code"].as_i64(),
+                duration_ms: b["duration_ms"].as_u64(),
+                via: text(&b["via"]),
+                principal: text(&b["principal"]),
+                state: text(&b["state"]),
+            })
+            .collect())
+    }
+}
+
+pub struct Session {
+    rpc: Mutex<Rpc>,
+    client: String,
+    token: String,
+    grid: Arc<Mutex<UnixStream>>,
+    frames: UnixStream,
+    rx: Mutex<Option<Receiver<Update>>>,
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.frames.shutdown(Shutdown::Both);
+        let _ = self.grid.lock().unwrap().shutdown(Shutdown::Both);
+    }
+}
+impl Session {
+    pub fn attach(loc: &Location) -> Result<Self> {
+        let mut rpc = Rpc::connect(loc)?;
+        let pid = fs::canonicalize(loc.control.with_added_extension("pid"))?;
+        let secret = fs::read_to_string(pid.with_file_name("view.secret"))?;
+        let reply = rpc.call("view.attach", json!({"secret":secret}))?;
+        let client: String = serde_json::from_value(reply["id"].clone())?;
+        let token: String = serde_json::from_value(reply["token"].clone())?;
+        let (reader, proto) = server::grid(loc, json!({"view":client,"view_token":token}))?;
+        if proto != server::PROTO {
+            return Err(Error::other("grid protocol mismatch"));
+        }
+        reader.get_ref().set_read_timeout(None)?;
+        let grid = Arc::new(Mutex::new(reader.get_ref().try_clone()?));
+        let frames = Rpc::connect(loc)?;
+        let (tx, rx) = mpsc::channel();
+        let session = Self {
+            rpc: Mutex::new(rpc),
+            client: client.clone(),
+            token,
+            grid: grid.clone(),
+            frames: frames.0.get_ref().try_clone()?,
+            rx: Mutex::new(Some(rx)),
+        };
+        let state = Arc::new(Mutex::new(Display::default()));
+        let frame_socket = session.frames.try_clone()?;
+        let display = state.clone();
+        let output = tx.clone();
+        thread::spawn(move || {
+            if read_grid(reader, &grid, &display, &output).is_err() {
+                let _ = frame_socket.shutdown(Shutdown::Both);
+            }
+        });
+        thread::spawn(move || {
+            if let Err(e) = read_frames(frames, client, &state, &tx) {
+                let _ = tx.send(Update {
+                    status: Some(Status {
+                        server: "down".into(),
+                        lease: None,
+                        message: Some(e.to_string()),
+                    }),
+                    ..Update::default()
+                });
+            }
+        });
+        Ok(session)
+    }
+    /// Take the session's single update stream.
+    pub fn updates(&self) -> Receiver<Update> {
+        self.rx
+            .lock()
+            .unwrap()
+            .take()
+            .expect("updates already taken")
+    }
+    fn view(&self, method: &str, mut params: Value) -> Result<Value> {
+        params["client"] = json!(self.client);
+        params["token"] = json!(self.token);
+        self.rpc.lock().unwrap().call(method, params)
+    }
+    pub fn show(&self, pane: &str) -> Result<()> {
+        self.view("view.show", json!({"pane":pane}))?;
+        Ok(())
+    }
+    pub fn focus(&self) -> Result<()> {
+        self.view("view.focus", json!({}))?;
+        Ok(())
+    }
+    pub fn send_keys(&self, keys: &str) -> Result<()> {
+        self.view("view.input", json!({"keys":keys}))?;
+        Ok(())
+    }
+    pub fn paste(&self, text: &str) -> Result<()> {
+        self.view("view.input", json!({"paste":text}))?;
+        Ok(())
+    }
+    pub fn answer(&self, id: &str, choice: &str) -> Result<()> {
+        self.view("view.answer", json!({"id":id,"choice":choice}))?;
+        Ok(())
+    }
+    pub fn resize(&self, rows: u16, cols: u16) -> Result<()> {
+        writeln!(
+            self.grid.lock().unwrap(),
+            "{}",
+            json!({"resize":{"rows":rows,"cols":cols}})
+        )
+    }
+    pub fn create_tab(&self) -> Result<String> {
+        let mut rpc = self.rpc.lock().unwrap();
+        let tab = rpc.call("tab.create", json!({}))?;
+        let pane = rpc.call("pane.create", json!({}))?;
+        rpc.call("pane.move", json!({"pane":pane["id"],"tab":tab["id"]}))?;
+        Ok(serde_json::from_value(pane["id"].clone())?)
+    }
+    pub fn search_blocks(&self, query: &str) -> Result<Vec<Block>> {
+        let mut rpc = self.rpc.lock().unwrap();
+        let frame = rpc.call("view.frame", json!({"client":self.client}))?;
+        rpc.blocks(&text(&frame["shown"]), query)
+    }
+}
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_owned()
+}
+fn items(v: &Value) -> impl Iterator<Item = &Value> {
+    v.as_array().into_iter().flatten()
+}
+#[derive(Default)]
+struct Display {
+    screen: Option<Screen>,
+    shown: String,
+    cursor: Option<Cursor>,
+}
+impl Display {
+    fn visible(&mut self) -> Option<Screen> {
+        let s = self.screen.as_mut().filter(|s| s.pane == self.shown)?;
+        s.cursor = self.cursor.clone();
+        Some(s.clone())
+    }
+}
+fn read_grid(
+    mut reader: BufReader<UnixStream>,
+    writer: &Mutex<UnixStream>,
+    state: &Mutex<Display>,
+    tx: &Sender<Update>,
+) -> Result<()> {
+    loop {
+        let mut header = [0; 4];
+        reader.read_exact(&mut header)?;
+        let len = u32::from_le_bytes(header);
+        if !(2..=MAX_FRAME).contains(&len) {
+            return Err(Error::other("invalid grid frame length"));
+        }
+        let mut raw = header.to_vec();
+        raw.resize(4 + len as usize, 0);
+        reader.read_exact(&mut raw[4..])?;
+        for frame in decode_all(&raw).map_err(|_| Error::other("invalid grid frame"))? {
+            let mut display = state.lock().unwrap();
+            let seq = match frame {
+                ServerFrame::Snapshot(s) => {
+                    display.screen = Some(Screen {
+                        pane: s.pane,
+                        seq: s.seq,
+                        buffer: s.buffer,
+                        rows: s
+                            .rows
+                            .into_iter()
+                            .map(|r| r.into_iter().map(Cell::from).collect())
+                            .collect(),
+                        palette: s.palette,
+                        cursor: None,
+                    });
+                    s.seq
+                }
+                ServerFrame::GridDiff(d) => {
+                    let Some(s) = display
+                        .screen
+                        .as_mut()
+                        .filter(|s| s.pane == d.pane && s.seq == d.base_seq)
+                    else {
+                        continue;
+                    };
+                    for row in d.rows {
+                        let y = row.y as usize;
+                        if y >= s.rows.len() {
+                            s.rows.resize(y + 1, vec![])
+                        }
+                        s.rows[y] = row.cells.into_iter().map(Cell::from).collect();
+                    }
+                    s.seq = d.seq;
+                    s.buffer = d.buffer;
+                    d.seq
+                }
+                ServerFrame::Image(_) => continue,
+            };
+            if let Some(screen) = display.visible() {
+                if tx
+                    .send(Update {
+                        screen: Some(screen),
+                        ..Update::default()
+                    })
+                    .is_err()
+                {
+                    return Ok(());
+                }
+            }
+            drop(display);
+            writeln!(writer.lock().unwrap(), "{}", json!({"ack":seq}))?;
+        }
+    }
+}
+fn read_frames(
+    mut rpc: Rpc,
+    client: String,
+    state: &Mutex<Display>,
+    tx: &Sender<Update>,
+) -> Result<()> {
+    let mut after = Value::Null;
+    let mut shown = String::new();
+    let mut since = Value::Null;
+    loop {
+        let mut frame = rpc.call("view.frame", json!({"client":client,"after":after}))?;
+        let pane = text(&frame["shown"]);
+        let events = rpc.call("events.subscribe", json!({"filter":"blocks","since":since}))?;
+        let refresh = since.is_null() || pane != shown || items(&events["events"]).next().is_some();
+        since = events["cursor"].clone();
+        if !refresh && frame["version"] == after {
+            continue;
+        }
+        after = frame["version"].take();
+        let blocks = if refresh {
+            Some(rpc.blocks(&pane, "")?)
+        } else {
+            None
+        };
+        let mut agents = vec![];
+        for p in items(&frame["tree"]) {
+            for a in items(&p["occupants"]) {
+                agents.push(Agent {
+                    pane: text(&p["id"]),
+                    name: text(&a["name"]),
+                    state: a["state"].as_str().unwrap_or("unknown").into(),
+                });
+            }
+        }
+        let mut tree: Vec<TreeNode> = vec![];
+        for t in items(&frame["layout"]["tabs"]) {
+            let workspace = text(&t["workspace"]);
+            let mut panes = vec![];
+            for p in items(&frame["layout"]["panes"]).filter(|p| p["tab"] == t["id"]) {
+                let id = text(&p["id"]);
+                let Some(info) = items(&frame["panes"]).find(|i| i["id"] == id) else {
+                    continue;
+                };
+                let agent = agents.iter().find(|a| a.pane == id);
+                panes.push(Pane {
+                    id,
+                    cwd: info["cwd"].as_str().map(str::to_owned),
+                    occupant: agent.map(|a| a.name.clone()),
+                    state: agent.map(|a| a.state.clone()),
+                });
+            }
+            let tab = Tab {
+                id: text(&t["id"]),
+                title: t["title"]
+                    .as_str()
+                    .unwrap_or_else(|| t["id"].as_str().unwrap_or_default())
+                    .into(),
+                panes,
+            };
+            if let Some(node) = tree.iter_mut().find(|n| n.workspace == workspace) {
+                node.tabs.push(tab)
+            } else {
+                tree.push(TreeNode {
+                    workspace,
+                    tabs: vec![tab],
+                })
+            }
+        }
+        let mut display = state.lock().unwrap();
+        let cursor = serde_json::from_value(frame["cursor"].take())?;
+        let changed = shown != pane || display.cursor != cursor;
+        shown = pane.clone();
+        display.shown = pane.clone();
+        display.cursor = cursor;
+        let update = Update {
+            shown: Some(pane),
+            screen: if changed { display.visible() } else { None },
+            tree: Some(tree),
+            agents: Some(agents),
+            asks: Some(serde_json::from_value(frame["asks"].take())?),
+            blocks,
+            status: Some(Status {
+                lease: frame["lease"].as_str().map(str::to_owned),
+                server: "running".into(),
+                message: None,
+            }),
+        };
+        if tx.send(update).is_err() {
+            return Ok(());
+        }
+    }
+}
