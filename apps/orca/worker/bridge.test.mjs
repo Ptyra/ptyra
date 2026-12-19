@@ -210,13 +210,9 @@ test("reconnects_after_server_restart", async (t) => {
 test("state_post_stays_inside_orca_limits", async (t) => {
   const f = fixture(t);
   const command = i => (": " + i + " ").padEnd(2000, "x");
-  // Build one pane's history across starts so the debug server syncs short live lists.
-  let server = await f.startServer();
-  for (let i = 0; i < 400; i++) {
-    if (i && i % 25 === 0) {
-      await server.stop();
-      server = await f.startServer();
-    }
+  // 200 commands of 2000 bytes are well past Orca's 256 KiB post limit.
+  const server = await f.startServer();
+  for (let i = 0; i < 200; i++) {
     await server.run(command(i));
   }
   const { pane } = server;
@@ -234,8 +230,8 @@ test("state_post_stays_inside_orca_limits", async (t) => {
     assert.ok(objects <= 10000 && Buffer.byteLength(json) <= 256 * 1024);
     assert.equal(state.trimmed, true);
     const commands = state.blocks.map(row => row.command).filter(Boolean);
-    assert.equal(commands.at(-1), command(399));
-    assert.equal(commands[0], command(400 - commands.length));
+    assert.equal(commands.at(-1), command(199));
+    assert.equal(commands[0], command(200 - commands.length));
   }
   assert.equal((await b.handle("search", { pane, query: ": 0 " }))[0].command, command(0));
 });

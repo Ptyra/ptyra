@@ -204,7 +204,7 @@ export function createBridge({ location, post, log }) {
           return;
         }
         if (!link.signal.aborted && !["ENOENT", "ECONNREFUSED"].includes(err.code)) {
-          log(`ptyra connection failed (${err.code ?? err.name})`);
+          log(`ptyra connection failed: ${err.code ?? err.message}`);
         }
         update(empty({ server: "down" }));
       } finally {
