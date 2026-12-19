@@ -37,9 +37,12 @@ export function HistoryDrawer({
 }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Block[] | null>(null);
-  // The `input` block is the prompt being typed: it is not history yet.
+  // The `input` block is the prompt being typed: it is not history yet. A prompt that was
+  // aborted before anything started (the shell exited or the server stopped) never ran.
+  const neverRan = (block: Block) =>
+    block.state === "aborted" && !block.command && block.durationMs === null;
   const rows = (found ?? blocks).filter(
-    (block) => block.state !== "input" && (!pane || block.pane === pane),
+    (block) => block.state !== "input" && !neverRan(block) && (!pane || block.pane === pane),
   );
 
   return (
@@ -69,7 +72,7 @@ export function HistoryDrawer({
               {block.command ? (
                 <span className="cmd">{caretCommand(block.command)}</span>
               ) : (
-                // A prompt that ended before anything ran has no command: say so, not a blank.
+                // A block whose command text never arrived: say so, not a blank.
                 <span className="cmd none">no command</span>
               )}
               <span className={failed ? "meta err" : "meta"}>

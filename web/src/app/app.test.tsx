@@ -196,12 +196,16 @@ describe("desktop app UI", () => {
     }
   });
 
-  it("block_without_command_shows_placeholder", () => {
+  it("prompt_that_never_ran_is_not_history", () => {
     const blocks: Block[] = [
       { id: "1", pane: "p1", command: "", exit: null, durationMs: null, via: "api", principal: "", state: "aborted" },
+      { id: "2", pane: "p1", command: "", exit: 0, durationMs: 40, via: "client", principal: "", state: "finished" },
+      { id: "3", pane: "p1", command: "make", exit: null, durationMs: 900, via: "client", principal: "", state: "aborted" },
     ];
     render(<HistoryDrawer source={createMockSource()} pane="p1" blocks={blocks} />);
+    expect(screen.getAllByText("no command")).toHaveLength(1);
     expect(screen.getByText("no command")).toHaveClass("cmd", "none");
+    expect(screen.getByText("make")).toBeInTheDocument();
     expect(screen.getByText(/aborted/)).toBeInTheDocument();
   });
 
