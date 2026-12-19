@@ -247,18 +247,22 @@ fn secure_input_follows_the_secret_pane() {
     }
     assert_ne!(secure_input_pid(), Some(pid), "on before any secret");
     // The next prompt may not be up yet when `run` returns, and block.run is Busy until it is.
-    wait_until(
-        || {
-            server
-                .rpc(
-                    "block.run",
-                    r#"{"command":"stty -echo; read -r answer; stty echo","wait":false}"#,
-                )
-                .contains(r#""result""#)
-        },
-        "block.run at the next prompt",
-        10,
-    );
+    let start = Instant::now();
+    loop {
+        let reply = server.rpc(
+            "block.run",
+            r#"{"command":"stty -echo; read -r answer; stty echo","wait":false}"#,
+        );
+        if reply.contains(r#""result""#) {
+            break;
+        }
+        if start.elapsed() > Duration::from_secs(10) {
+            // A key typed into the raised window leaves the line dirty.
+            let screen = server.frame(&server.attach("{}"))["text"].clone();
+            panic!("block.run at the next prompt: {reply}\nscreen: {screen}");
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
     while !next() {}
     // Secure input is on only while the window is key. Without Accessibility the test
     // cannot raise it, and macOS may keep another app in front on a shared desktop.

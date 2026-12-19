@@ -83,8 +83,10 @@ impl Server {
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        if self.0.state.join("ptyra.pid").exists() {
-            self.stop();
+        // A server that is exiting removes its socket, then its pid file: no pid means stopped.
+        let pid = fs::read_to_string(self.0.state.join("c.pid"));
+        if let Some(pid) = pid.ok().and_then(|pid| pid.trim().parse::<i32>().ok()) {
+            unsafe { libc::kill(pid, libc::SIGTERM) };
             let until = Instant::now() + Duration::from_secs(2);
             while self.0.control.exists() && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(10));
