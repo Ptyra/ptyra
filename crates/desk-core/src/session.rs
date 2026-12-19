@@ -379,6 +379,7 @@ fn read_frames(
                 message: None,
             }),
             secret: frame["secret"].as_bool(),
+            editor: frame["status"].as_str().and_then(editor_from_status),
         };
         if tx.send(update).is_err() {
             return Ok(());

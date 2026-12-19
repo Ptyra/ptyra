@@ -9,7 +9,7 @@ export interface Agent { name: string; pane: string; state: string }   // "unkno
 export interface TreeNode { workspace: string; tabs: { id: string; title: string; panes: { id: string; cwd?: string; occupant?: string; state?: string }[] }[] }
 export interface Status { lease: string | null; server: "running" | "starting" | "down" | "refused" | "mismatch"; message?: string }
 export interface PtyraSource {
-  subscribe(listener: (u: { screen?: Screen; tree?: TreeNode[]; asks?: Ask[]; blocks?: Block[]; agents?: Agent[]; status?: Status; shown?: string; secret?: boolean }) => void): () => void;
+  subscribe(listener: (u: { screen?: Screen; tree?: TreeNode[]; asks?: Ask[]; blocks?: Block[]; agents?: Agent[]; status?: Status; shown?: string; secret?: boolean; editor?: string | null }) => void): () => void;
   show(pane: string): Promise<void>; sendKeys(keys: string): Promise<void>; paste(text: string): Promise<void>;
   answer(askId: string, choice: string): Promise<void>; focus(): Promise<void>; resize(rows: number, cols: number): Promise<void>;
   createTab(): Promise<void>; searchBlocks(query: string): Promise<Block[]>;

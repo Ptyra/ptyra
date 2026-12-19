@@ -3,7 +3,7 @@ import "./cells.css";
 import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
 import { createGlPainter, type GlPainter } from "./gl.ts";
-import { collectDirtyRows, defaultBackground, drawRows, type Metrics } from "./render.ts";
+import { collectDirtyRows, defaultBackground, drawRows, withEditor, type Metrics } from "./render.ts";
 
 export type PaintNotice = {
   screen: Screen;
@@ -89,6 +89,8 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastRef = useRef<Screen | null>(null);
+  const rawRef = useRef<Screen | null>(null);
+  const editorRef = useRef<string | null>(null);
   const metricsRef = useRef<Metrics | null>(null);
   // A lost GPU context (sleep, GPU switch) leaves a WebGL canvas blank for good:
   // a fresh canvas gets a fresh context, and resubscribing repaints the screen.
@@ -116,6 +118,8 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       return;
     }
     lastRef.current = null;
+    rawRef.current = null;
+    editorRef.current = null;
     const painter: GlPainter | null = createGlPainter(canvas);
     const ctx = painter ? null : canvas.getContext("2d");
     if (!painter && !ctx) {
@@ -129,6 +133,8 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     const dirty: number[] = [];
 
     const paint = (screen: Screen) => {
+      rawRef.current = screen;
+      screen = withEditor(screen, editorRef.current);
       const t0 = paintNotice ? performance.now() : 0;
       const dpr = currentDpr();
       let metrics = metricsRef.current;
@@ -228,8 +234,8 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     const onDpr = () => {
       metricsRef.current = null;
       reportSize();
-      if (lastRef.current) {
-        paint(lastRef.current);
+      if (rawRef.current) {
+        paint(rawRef.current);
       }
       armDpr();
     };
@@ -257,8 +263,8 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
         ? null
         : new ResizeObserver(() => {
             reportSize();
-            if (lastRef.current) {
-              paint(lastRef.current);
+            if (rawRef.current) {
+              paint(rawRef.current);
             }
           });
     observer?.observe(wrap);
@@ -266,8 +272,15 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     reportSize();
 
     const unsub = source.subscribe((update) => {
+      if (update.editor !== undefined) {
+        editorRef.current = update.editor;
+      } else if (update.status !== undefined) {
+        editorRef.current = null;
+      }
       if (update.screen) {
         paint(update.screen);
+      } else if (rawRef.current && (update.editor !== undefined || update.status !== undefined)) {
+        paint(rawRef.current);
       }
     });
     canvas.focus();

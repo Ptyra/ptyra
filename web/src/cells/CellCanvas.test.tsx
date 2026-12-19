@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
+import type { Cell, Color, PtyraSource, Screen } from "../source.ts";
 import { CellCanvas } from "./CellCanvas.tsx";
 
 const originalGetContext = HTMLCanvasElement.prototype.getContext;
@@ -8,7 +9,9 @@ const originalDpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
 const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
 const originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
 
-function stubContext(): CanvasRenderingContext2D {
+type DrawCall = { op: string; args: unknown[] };
+
+function stubContext(calls?: DrawCall[]): CanvasRenderingContext2D {
   const ctx = {
     canvas: null as unknown as HTMLCanvasElement,
     fillStyle: "",
@@ -19,7 +22,9 @@ function stubContext(): CanvasRenderingContext2D {
     globalAlpha: 1,
     lineWidth: 1,
     fillRect() {},
-    fillText() {},
+    fillText(...args: unknown[]) {
+      calls?.push({ op: "fillText", args });
+    },
     clearRect() {},
     drawImage() {},
     setTransform() {},
@@ -39,6 +44,55 @@ function stubContext(): CanvasRenderingContext2D {
     },
   };
   return ctx as unknown as CanvasRenderingContext2D;
+}
+
+const DEFAULT: Color = { kind: "default" };
+
+function cell(text: string): Cell {
+  return {
+    text,
+    width: 1,
+    fg: DEFAULT,
+    bg: DEFAULT,
+    attrs: {},
+    underline: { style: "none" },
+  };
+}
+
+function promptScreen(): Screen {
+  const cols = 8;
+  const blank = () => Array.from({ length: cols }, () => cell(" "));
+  const prompt = blank();
+  prompt[0] = cell("$");
+  prompt[1] = cell(" ");
+  return {
+    pane: "p1",
+    seq: 1,
+    buffer: "primary",
+    rows: [blank(), blank(), prompt, blank()],
+    palette: [],
+    cursor: { row: 2, col: 2, visible: true },
+  };
+}
+
+function editorSource(editor: string | undefined): PtyraSource {
+  const screen = promptScreen();
+  return {
+    subscribe(listener) {
+      listener({ screen, editor });
+      return () => {};
+    },
+    async show() {},
+    async sendKeys() {},
+    async paste() {},
+    async answer() {},
+    async focus() {},
+    async resize() {},
+    async createTab() {},
+    async searchBlocks() {
+      return [];
+    },
+  };
 }
 
 afterEach(() => {
@@ -100,5 +154,55 @@ describe("CellCanvas", () => {
     const second = (await screen.findByTestId("pane-canvas")) as HTMLCanvasElement;
     expect(second).not.toBe(first);
     await waitFor(() => expect(second.style.width).not.toBe(""));
+  });
+
+  it("draws_pending_editor_text_at_the_cursor", async () => {
+    const calls: DrawCall[] = [];
+    HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, kind: string) {
+      if (kind !== "2d") {
+        return null;
+      }
+      const ctx = stubContext(calls);
+      Object.defineProperty(ctx, "canvas", { configurable: true, value: this });
+      return ctx;
+    } as typeof HTMLCanvasElement.prototype.getContext;
+
+    render(<CellCanvas source={editorSource("echo hi")} />);
+    await waitFor(() => {
+      expect(calls.some((call) => call.op === "fillText" && call.args[0] === "e")).toBe(true);
+    });
+    const cellW = 8;
+    const cellH = 18;
+    const pending = [..."echo hi"];
+    for (let i = 0; i < pending.length; i += 1) {
+      const col = 2 + i;
+      const row = col < 8 ? 2 : 3;
+      const x = (col < 8 ? col : col - 8) * cellW;
+      const y = row * cellH;
+      expect(
+        calls.some(
+          (call) =>
+            call.op === "fillText" && call.args[0] === pending[i] && call.args[1] === x && call.args[2] === y,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("draws_nothing_extra_when_the_editor_is_closed", async () => {
+    const calls: DrawCall[] = [];
+    HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, kind: string) {
+      if (kind !== "2d") {
+        return null;
+      }
+      const ctx = stubContext(calls);
+      Object.defineProperty(ctx, "canvas", { configurable: true, value: this });
+      return ctx;
+    } as typeof HTMLCanvasElement.prototype.getContext;
+
+    render(<CellCanvas source={editorSource(undefined)} />);
+    await waitFor(() => {
+      expect(calls.some((call) => call.op === "fillText" && call.args[0] === "$")).toBe(true);
+    });
+    expect(calls.some((call) => call.op === "fillText" && call.args[0] === "e")).toBe(false);
   });
 });

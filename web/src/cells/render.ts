@@ -159,6 +159,77 @@ function colsOf(screen: Screen): number {
   return cols;
 }
 
+function blankCell(): Cell {
+  return {
+    text: " ",
+    width: 1,
+    fg: { kind: "default" },
+    bg: { kind: "default" },
+    attrs: {},
+    underline: { style: "none" },
+  };
+}
+
+function editorCell(text: string): Cell {
+  return {
+    text,
+    width: 1,
+    fg: { kind: "default" },
+    bg: { kind: "default" },
+    attrs: {},
+    underline: { style: "none" },
+  };
+}
+
+/// Overlay the prompt editor's pending text at the shell cursor.
+/// Empty or missing editor leaves the screen unchanged.
+export function withEditor(screen: Screen, editor: string | null | undefined): Screen {
+  if (!editor) {
+    return screen;
+  }
+  const cursor = screen.cursor;
+  if (!cursor) {
+    return screen;
+  }
+  const cols = colsOf(screen);
+  if (cols <= 0) {
+    return screen;
+  }
+  const rows = screen.rows.map((row) => row.slice());
+  let row = cursor.row;
+  let col = cursor.col;
+  for (const ch of editor) {
+    if (col >= cols) {
+      row += 1;
+      col = 0;
+    }
+    if (row < 0 || row >= rows.length) {
+      break;
+    }
+    const line = rows[row]!.slice();
+    while (line.length < cols) {
+      line.push(blankCell());
+    }
+    line[col] = editorCell(ch);
+    rows[row] = line;
+    col += 1;
+  }
+  if (col >= cols) {
+    row += 1;
+    col = 0;
+  }
+  const last = Math.max(0, rows.length - 1);
+  return {
+    ...screen,
+    rows,
+    cursor: {
+      row: Math.min(Math.max(row, 0), last),
+      col: row > last ? cols : col,
+      visible: cursor.visible,
+    },
+  };
+}
+
 function paintUnderline(
   ctx: CanvasRenderingContext2D,
   cell: Cell,

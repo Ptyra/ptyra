@@ -71,6 +71,9 @@ fn merge_update(dst: &mut Update, src: Update) {
     }
     if src.status.is_some() {
         dst.status = src.status;
+        dst.editor = src.editor;
+    } else if src.editor.is_some() {
+        dst.editor = src.editor;
     }
     if src.shown.is_some() {
         dst.shown = src.shown;

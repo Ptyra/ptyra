@@ -257,3 +257,29 @@ fn long_socket_path() {
         .to_string()
         .contains("too long"))
 }
+#[test]
+fn frame_status_edit_yields_editor_text() {
+    assert_eq!(
+        editor_from_status("edit echo hi"),
+        Some("echo hi".to_string())
+    );
+    assert_eq!(editor_from_status("edit"), Some(String::new()));
+    assert_eq!(editor_from_status("edit  exit 0"), Some(String::new()));
+    assert_eq!(editor_from_status("running echo hi"), None);
+    assert_eq!(editor_from_status("raw"), None);
+}
+#[test]
+fn typing_at_prompt_puts_pending_text_on_the_update() {
+    let s = Server::new();
+    let v = s.session();
+    let rx = v.updates();
+    let pane = s.call("pane.list", json!({}))[0]["id"].clone();
+    let ready = s.call(
+        "pane.wait_for",
+        json!({"pane":pane,"until":"prompt","timeout":10000}),
+    );
+    assert_eq!(ready["ready"], true, "{ready}");
+    wait(&rx, 8, |u| u["editor"] == "");
+    v.send_keys("echo hi").unwrap();
+    wait(&rx, 8, |u| u["editor"] == "echo hi");
+}

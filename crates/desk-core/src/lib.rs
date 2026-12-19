@@ -30,6 +30,18 @@ pub struct Update {
     pub shown: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<String>,
+}
+
+/// Pending prompt-editor text from a `view.frame` `status` string.
+/// `None` means the editor is closed. `Some("")` means it is open and empty.
+pub fn editor_from_status(status: &str) -> Option<String> {
+    if status == "edit" || status.starts_with("edit  exit ") {
+        Some(String::new())
+    } else {
+        status.strip_prefix("edit ").map(str::to_owned)
+    }
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Status {
