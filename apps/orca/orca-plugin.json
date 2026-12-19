@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "ptyra",
+  "name": "ptyra",
+  "version": "0.1.0",
+  "description": "Asks, agents, and block history from your ptyra terminal server.",
+  "author": { "name": "ptyra" },
+  "engines": { "orca": ">=1.4.291" },
+  "main": "worker/main.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "dashboard",
+        "title": "ptyra",
+        "icon": "blocks",
+        "entry": "panel/index.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ]
+  }
+}
