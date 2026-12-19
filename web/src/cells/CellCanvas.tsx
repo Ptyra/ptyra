@@ -337,11 +337,25 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     armDpr();
     reportSize();
 
+    let lastPane: string | null = null;
+    let lastShown: string | null = null;
     const unsub = source.subscribe((update) => {
       if (update.editor !== undefined) {
         editorRef.current = update.editor;
       } else if (update.status !== undefined) {
         editorRef.current = null;
+      }
+      const pane = update.screen?.pane;
+      const paneChanged = pane !== undefined && lastPane !== null && pane !== lastPane;
+      const shownChanged = update.shown !== undefined && lastShown !== null && update.shown !== lastShown;
+      if (paneChanged || shownChanged) {
+        reportSize();
+      }
+      if (pane !== undefined) {
+        lastPane = pane;
+      }
+      if (update.shown !== undefined) {
+        lastShown = update.shown;
       }
       if (update.screen) {
         paint(update.screen);

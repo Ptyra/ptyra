@@ -275,6 +275,48 @@ describe("CellCanvas", () => {
     expect(input.value).toBe("");
   });
 
+  it("switching_screen_pane_reports_the_canvas_grid_size", async () => {
+    stubCanvas();
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 400 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 240 });
+    const first = promptScreen();
+    const second = { ...promptScreen(), pane: "p2", seq: 2 };
+    const listeners = new Set<Parameters<PtyraSource["subscribe"]>[0]>();
+    const resized: { rows: number; cols: number }[] = [];
+    const source: PtyraSource = {
+      subscribe(listener) {
+        listeners.add(listener);
+        listener({ screen: first, shown: "p1" });
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      async show() {},
+      async sendKeys() {},
+      async paste() {},
+      async answer() {},
+      async focus() {},
+      async resize(rows, cols) {
+        resized.push({ rows, cols });
+      },
+      async createTab() {},
+      async searchBlocks() {
+        return [];
+      },
+    };
+    render(<CellCanvas source={source} />);
+    await screen.findByTestId("pane-canvas");
+    await waitFor(() => expect(resized.length).toBeGreaterThan(0));
+    const grid = resized.at(-1)!;
+    resized.length = 0;
+    act(() => {
+      for (const listener of listeners) {
+        listener({ screen: second, shown: "p2" });
+      }
+    });
+    expect(resized).toEqual([grid]);
+  });
+
   it("enter_keydown_sends_return_once", async () => {
     stubCanvas();
     const source = inputSource();
