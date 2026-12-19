@@ -118,6 +118,10 @@ Control-backtick shows or hides a second view of the same shell. Quit is in the 
 
 If both this window and a terminal view are open, the window owns the shell's size.
 
+## Orca plugin
+
+The Orca plugin shows the desktop app's server in a panel inside Orca: the panes, each agent's state, open asks with their choice buttons, and command history. See [apps/orca/README.md](apps/orca/README.md).
+
 ## Stop the server
 
 The server's pid is in `<socket>.pid`, next to the control socket:
