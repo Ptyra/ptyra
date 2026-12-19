@@ -54,7 +54,6 @@ impl Wake {
 /// A pane whose reader keeps the child moving when the client is not reading.
 pub struct PtyPane {
     screen: Arc<Mutex<Screen>>,
-    output: Arc<Mutex<Vec<u8>>>,
     rows: u16,
     exit_rx: Receiver<Result<ExitStatus, std::io::Error>>,
     reader: Option<JoinHandle<()>>,
@@ -121,8 +120,6 @@ impl PtyPane {
         let writer = pair.master.take_writer().expect("writer");
         let screen = Arc::new(Mutex::new(Screen::new(rows, cols)));
         let screen_for_reader = Arc::clone(&screen);
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let output_for_reader = Arc::clone(&output);
         let events = Arc::new(Mutex::new(Vec::new()));
         let events_for_reader = Arc::clone(&events);
         let reads = Arc::new(AtomicU64::new(0));
@@ -164,10 +161,6 @@ impl PtyPane {
                         }
                         if !clean.is_empty() {
                             screen_for_reader.lock().expect("screen").feed(&clean);
-                            output_for_reader
-                                .lock()
-                                .expect("output")
-                                .extend_from_slice(&clean);
                         }
                         if !batch.is_empty() {
                             events_for_reader.lock().expect("events").extend(batch);
@@ -196,7 +189,6 @@ impl PtyPane {
 
         Ok(Self {
             screen,
-            output,
             rows,
             exit_rx,
             reader: Some(reader_handle),
@@ -238,19 +230,25 @@ impl PtyPane {
         status
     }
 
-    /// Raw pty output since the last take, including shell-integration markers.
     /// The pane's Kitty image side table (M30).
     pub fn images(&self) -> Vec<crate::kitty::Image> {
         self.screen.lock().expect("screen").images()
     }
 
+    /// Pty output since the last take, including shell-integration markers, without
+    /// OSC 7701 reports (M44).
     pub fn take_output(&self) -> Vec<u8> {
-        std::mem::take(&mut *self.output.lock().expect("output"))
+        let mut out = Vec::new();
+        for event in self.take_events() {
+            if let OutEvent::Bytes(bytes) = event {
+                out.extend(bytes);
+            }
+        }
+        out
     }
 
     /// Stripped output and reports, in the order they arrived (M44).
     pub fn take_events(&self) -> Vec<OutEvent> {
-        let _ = self.take_output();
         std::mem::take(&mut *self.events.lock().expect("events"))
     }
 
