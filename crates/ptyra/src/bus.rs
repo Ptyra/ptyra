@@ -33,7 +33,19 @@ impl Navigation {
     }
 }
 
+impl View {
+    fn show(&mut self, pane: &str) {
+        if self.shown.as_deref() != Some(pane) {
+            self.shown = Some(pane.to_owned());
+            self.navigation = None;
+            self.scroll = 0;
+            self.selection = None;
+        }
+    }
+}
+
 struct View {
+    shown: Option<String>,
     token: String,
     principal: String,
     navigation: Option<Navigation>,
@@ -155,6 +167,12 @@ impl Bus {
                 self.push("layout", json!({"kind":"primary","pane":self.primary}));
             }
         }
+        for view in &mut self.views {
+            if view.shown.as_deref() == Some(pane) {
+                view.show(&self.primary);
+                view.notices.push(json!({"kind":"pane_gone","pane":pane}));
+            }
+        }
     }
 
     /// The emulator of a pane the main loop just started (M35).
@@ -188,7 +206,9 @@ impl Bus {
         let (Some(row), Some(col)) = (at("row"), at("col")) else {
             return (rpc_error(id, "Rejected"), Vec::new());
         };
-        let pane = self.primary.clone();
+        let pane = self
+            .view_pane(params, self.keyboard().unwrap_or(&self.primary))
+            .to_owned();
         let (alt, mouse) = self.screen_flags(&pane, alt, mouse);
         let state = self.vt.get(&pane).cloned().unwrap_or_default();
         let Some(live) = self.lives.get(&pane) else {
@@ -464,8 +484,30 @@ impl Bus {
             .unwrap_or_default()
     }
 
+    fn view_pane<'a>(&'a self, params: &Value, default: &'a str) -> &'a str {
+        self.view(params)
+            .and_then(|v| v.shown.as_deref())
+            .unwrap_or(default)
+    }
+
+    fn show_view(&mut self, id: &Value, params: &Value) -> String {
+        let pane = params["pane"].as_str().unwrap_or_default();
+        if !self
+            .layout
+            .record(pane)
+            .is_some_and(|p| !p.ended && !p.aborted)
+        {
+            return rpc_error(id, "UnknownPane");
+        }
+        self.view_mut(params)
+            .expect("authenticated view")
+            .show(pane);
+        rpc_ok(id, json!({"pane":pane}))
+    }
+
     fn view_call(&mut self, id: &Value, method: &str, params: &Value) -> Option<String> {
         match method {
+            "view.show" => Some(self.show_view(id, params)),
             "view.image" => Some(self.image_view(id, params)),
             "view.scroll" => Some(self.scroll_view(id, params)),
             "view.select" => Some(self.select_view(id, params)),
@@ -516,6 +558,7 @@ impl Bus {
         self.next_view += 1;
         let focused = !self.views.iter().any(|view| view.focused);
         self.views.push(View {
+            shown: None,
             token: token.clone(),
             principal: self.account.as_deref().unwrap_or("native").to_owned(),
             id: name.clone(),
@@ -554,7 +597,7 @@ impl Bus {
         let (Some(_), Some(row), Some(col)) = (self.view(params), at("row"), at("col")) else {
             return rpc_error(id, "Rejected");
         };
-        let Some(screen) = self.screens.get(&self.primary) else {
+        let Some(screen) = self.screens.get(self.view_pane(params, &self.primary)) else {
             return rpc_error(id, "UnknownPane");
         };
         let screen = screen.lock().expect("screen");
@@ -618,7 +661,7 @@ impl Bus {
         }
         let offsets = self
             .lives
-            .get(&self.primary)
+            .get(self.view_pane(params, &self.primary))
             .map(Live::prompt_offsets)
             .unwrap_or_default();
         let Some(view) = self.view_mut(params) else {
@@ -722,7 +765,7 @@ impl Bus {
                 rows,
                 ..Default::default()
             };
-            if let Some(screen) = self.screens.get(&self.primary) {
+            if let Some(screen) = self.screens.get(self.view_pane(params, &self.primary)) {
                 let screen = screen.lock().expect("screen");
                 let (text, prompts) = screen.primary_history();
                 nav.lines = text.lines().map(str::to_owned).collect();
@@ -730,7 +773,7 @@ impl Bus {
             } else {
                 nav.lines = self
                     .primary_log
-                    .get(&self.primary)
+                    .get(self.view_pane(params, &self.primary))
                     .map(|log| log.lines().map(str::to_owned).collect())
                     .unwrap_or_default();
             }
@@ -801,18 +844,9 @@ impl Bus {
         if query.is_empty() || !self.views.iter().any(|view| view.id == client) {
             return rpc_ok(id, json!({"hits": []}));
         }
-        let pane = self
-            .layout
-            .keyboard()
-            .unwrap_or(self.primary.as_str())
-            .to_string();
+        let pane = self.view_pane(params, &self.primary);
         let mut hits = Vec::new();
-        let primary = self
-            .primary_log
-            .get(&pane)
-            .or_else(|| self.primary_log.get(&self.primary))
-            .map(String::as_str)
-            .unwrap_or("");
+        let primary = self.primary_log.get(pane).map(String::as_str).unwrap_or("");
         if let Some(nav) = self.view(params).and_then(|v| v.navigation.as_ref()) {
             for (line, text) in nav.lines.iter().enumerate() {
                 if text.contains(query) {
@@ -822,7 +856,7 @@ impl Bus {
         } else if primary.contains(query) {
             hits.push(json!({"source": "scrollback", "text": query}));
         }
-        if let Some(live) = self.lives.get(&pane) {
+        if let Some(live) = self.lives.get(pane) {
             if let Ok(blocks) = live.listed(None, None) {
                 for block in blocks {
                     if block.get("fullscreen").and_then(|flag| flag.as_bool()) == Some(true) {
@@ -1021,7 +1055,7 @@ impl Bus {
         let params = value.get("params").cloned().unwrap_or(Value::Null);
         let view_principal = if matches!(
             method,
-            "view.input" | "view.click" | "view.answer" | "view.appearance"
+            "view.show" | "view.input" | "view.click" | "view.answer" | "view.appearance"
         ) {
             let Some(view) = self.view(&params) else {
                 return (rpc_error(&id, "Rejected"), Vec::new());
@@ -1050,10 +1084,8 @@ impl Bus {
                 .and_then(|keys| keys.as_str())
                 .unwrap_or("");
             let pane = self
-                .layout
-                .keyboard()
-                .unwrap_or(self.primary.as_str())
-                .to_string();
+                .view_pane(&params, self.keyboard().unwrap_or(&self.primary))
+                .to_owned();
             let (alt, mouse) = self.screen_flags(&pane, alt, mouse);
             let bytes = if let Some(paste) = params.get("paste") {
                 let Some(text) = paste.as_str().filter(|s| {
@@ -1072,6 +1104,7 @@ impl Bus {
             return (rpc_ok(&id, json!({"wrote": bytes.len()})), bytes);
         }
         if method == "view.frame" {
+            let tree = self.tree();
             let client = params
                 .get("client")
                 .and_then(|client| client.as_str())
@@ -1091,18 +1124,17 @@ impl Bus {
             } else {
                 Vec::new()
             };
-            let primary = self.primary.clone();
-            let keyboard = self.layout.keyboard().unwrap_or(primary.as_str());
-            let keyboard_vt = self.vt.get(keyboard);
-            let pointer = keyboard_vt
+            let shown = self.view_pane(&params, &self.primary);
+            let shown_vt = self.vt.get(shown);
+            let pointer = shown_vt
                 .filter(|_| view.is_some_and(|view| view.focused))
                 .and_then(|state| state.pointer.clone());
             let kitty_flags = view
                 .filter(|view| view.kitty)
-                .map(|_| keyboard_vt.map_or(0, |state| state.kitty_flags));
+                .map(|_| shown_vt.map_or(0, |state| state.kitty_flags));
             let links: Vec<Value> = self
                 .vt
-                .get(&primary)
+                .get(shown)
                 .map(|state| {
                     state
                         .links
@@ -1115,15 +1147,15 @@ impl Bus {
                 .unwrap_or_default();
             let text = self
                 .lives
-                .get(&primary)
+                .get(shown)
                 .map(|live| live.screen().to_string())
                 .unwrap_or_default();
             let paint = self
                 .screens
-                .get(&primary)
+                .get(shown)
                 .map(|screen| screen.lock().expect("screen").paint())
                 .unwrap_or_default();
-            let cursor = self.screens.get(&primary).map(|screen| {
+            let cursor = self.screens.get(shown).map(|screen| {
                 let (row, col, visible) = screen.lock().expect("screen").cursor();
                 json!({"row": row, "col": col, "visible": visible})
             });
@@ -1137,11 +1169,12 @@ impl Bus {
             let mut frame = json!({
                 "text": text,
                 "paint": paint,
-                "text_pane": primary,
+                "text_pane": shown,
+                "shown": shown,
                 "status": self.status(alt, mouse),
                 "history": self.history(8),
                 "panes": panes,
-                "tree": self.tree(),
+                "tree": tree,
                 "asks": self.open_asks(),
                 "scroll": scroll,
                 "selection": selection,
@@ -1155,9 +1188,7 @@ impl Bus {
                 "cursor": cursor,
                 "colors": self.default_colors(),
                 "layout": self.layout.tree(),
-                "secret": self.secret.contains(
-                    self.layout.keyboard().unwrap_or(self.primary.as_str())
-                ),
+                "secret": self.secret.contains(shown),
             });
             if let Some(nav) = self.view(&params).and_then(|v| v.navigation.as_ref()) {
                 frame["navigation"] = nav.page();
