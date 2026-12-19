@@ -473,7 +473,7 @@ CREATE TABLE blocks (
   started_at       INTEGER,
   ended_at         INTEGER,
   exit_code        INTEGER,
-  via              TEXT NOT NULL,     -- client | api
+  via              TEXT,              -- client | api | NULL when no source was recorded
   principal        TEXT,
   run_id           TEXT,
   idempotency_key  TEXT UNIQUE,

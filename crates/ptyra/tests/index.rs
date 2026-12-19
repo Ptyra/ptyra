@@ -190,6 +190,35 @@ fn a_pin_keeps_its_bytes_and_the_neighbor_is_cleared() {
 mod temp;
 
 #[test]
+fn migrating_via_preserves_old_values_and_allows_unsubmitted_blocks() {
+    let path = scratch("via").join("index.sqlite");
+    drop(Index::open(&path));
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "ALTER TABLE blocks DROP COLUMN via;
+         ALTER TABLE blocks ADD COLUMN via TEXT NOT NULL;
+         INSERT INTO blocks (id, workspace_id, pane_id, state, via) VALUES
+            ('old-api', 'w', 'p', 'aborted', 'api'),
+            ('old-client', 'w', 'p', 'finished', 'client');",
+    )
+    .unwrap();
+
+    let index = Index::open(&path);
+    index.put_block("new", "w", "p", 0, 1, 1, "run");
+    index.recover_records(r#"{"t":"block","id":"recovered","state":"aborted"}"#);
+    let via = |id: &str| {
+        db.query_row("SELECT via FROM blocks WHERE id=?1", [id], |row| {
+            row.get::<_, Option<String>>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(via("old-api").as_deref(), Some("api"));
+    assert_eq!(via("old-client").as_deref(), Some("client"));
+    assert_eq!(via("new"), None);
+    assert_eq!(via("recovered"), None);
+}
+
+#[test]
 fn routed_author_survives_restart_and_index_migration() {
     let dir = scratch("routed");
     let path = dir.join("index.sqlite");

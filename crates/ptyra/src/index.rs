@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS blocks (
   started_at       INTEGER,
   ended_at         INTEGER,
   exit_code        INTEGER,
-  via              TEXT NOT NULL,
+  via              TEXT,
   principal        TEXT,
   run_id           TEXT,
   idempotency_key  TEXT UNIQUE,
@@ -127,6 +127,28 @@ impl Index {
                 .conn
                 .execute_batch("ALTER TABLE blocks ADD COLUMN routed_by TEXT")
                 .expect("migrate routed_by");
+        }
+        let via_required: bool = index
+            .conn
+            .query_row(
+                r#"SELECT "notnull" FROM pragma_table_info('blocks') WHERE name = 'via'"#,
+                [],
+                |row| row.get(0),
+            )
+            .expect("check via constraint");
+        if via_required {
+            // Old API defaults cannot be distinguished from real submissions.
+            index
+                .conn
+                .execute_batch(
+                    "BEGIN IMMEDIATE;
+                     ALTER TABLE blocks RENAME COLUMN via TO old_via;
+                     ALTER TABLE blocks ADD COLUMN via TEXT;
+                     UPDATE blocks SET via = old_via;
+                     ALTER TABLE blocks DROP COLUMN old_via;
+                     COMMIT;",
+                )
+                .expect("migrate via");
         }
         index
     }
@@ -214,8 +236,8 @@ impl Index {
         self.conn
             .execute(
                 "INSERT INTO blocks (
-                    id, workspace_id, pane_id, state, via, out_start, out_end, started_at, run_id
-                 ) VALUES (?1, ?2, ?3, 'finished', 'api', ?4, ?5, ?6, ?7)",
+                    id, workspace_id, pane_id, state, out_start, out_end, started_at, run_id
+                 ) VALUES (?1, ?2, ?3, 'finished', ?4, ?5, ?6, ?7)",
                 params![id, workspace, pane, out_start, out_end, started_at, run_id],
             )
             .expect("insert block");
@@ -283,7 +305,7 @@ impl Index {
                 .execute(
                     "INSERT INTO blocks (
                         id, workspace_id, pane_id, state, via, out_start, out_end, exit_code, routed_by, principal
-                     ) VALUES (?1, 'recovered', 'recovered', ?2, COALESCE(?7,'api'), ?3, ?4, ?5, ?6, ?8)
+                     ) VALUES (?1, 'recovered', 'recovered', ?2, ?7, ?3, ?4, ?5, ?6, ?8)
                      ON CONFLICT(id) DO UPDATE SET
                         routed_by=COALESCE(excluded.routed_by,blocks.routed_by),
                         via=COALESCE(?7,blocks.via), principal=COALESCE(?8,blocks.principal)",
@@ -333,7 +355,7 @@ impl Index {
                 "command_typed": row.get::<_, Option<String>>(2)?,
                 "exit_code": row.get::<_, Option<i32>>(3)?,
                 "fullscreen": row.get::<_, bool>(4)?,
-                "via": row.get::<_, String>(5)?,
+                "via": row.get::<_, Option<String>>(5)?,
                 "principal": row.get::<_, Option<String>>(6)?,
                 "routed_by": row.get::<_, Option<String>>(7)?.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()),
             }))
@@ -483,8 +505,16 @@ impl Index {
             .execute(
                 "INSERT OR IGNORE INTO blocks (
                     id, workspace_id, pane_id, state, via, command_typed, fullscreen
-                 ) VALUES (?1, ?2, ?3, ?4, 'api', ?5, ?6)",
-                params![id, workspace, pane, state, command, fullscreen as i64],
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    id,
+                    workspace,
+                    pane,
+                    state,
+                    block.via,
+                    command,
+                    fullscreen as i64
+                ],
             )
             .expect("insert block");
         self.conn

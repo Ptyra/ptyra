@@ -11,6 +11,48 @@ use ptyra::{Index, Log};
 use serde_json::{json, Value};
 
 #[test]
+fn an_empty_prompt_keeps_null_via_after_restart() {
+    let dir = temp::dir();
+    let state = dir.join("state");
+    let path = dir.join("control");
+    let socket = path.to_str().unwrap();
+    let start = || {
+        let server = serve(&PathBuf::from("/bin/bash"), &state, socket);
+        let guard = Reap(server.id());
+        wait_until(|| path.exists(), "socket");
+        wait_value(|| rpc(socket, 1, "view.frame", "{}"), r#""status":"edit"#);
+        (server, guard)
+    };
+    let call = |method, params: Value| {
+        let reply = rpc(socket, 2, method, &params.to_string());
+        serde_json::from_str::<Value>(&reply).unwrap()["result"].clone()
+    };
+
+    let (mut server, guard) = start();
+    let pane = call("pane.list", json!({}))[0]["id"].clone();
+    let list = || call("block.list", json!({"pane":pane}));
+    let live = list();
+    assert!(live[0]["id"].is_string(), "{live}");
+    assert_eq!(live[0].get("via"), Some(&Value::Null));
+    assert!(Command::new("kill")
+        .args(["-TERM", &server.id().to_string()])
+        .status()
+        .unwrap()
+        .success());
+    wait_until(|| server.try_wait().unwrap().is_some(), "server exit");
+    drop(guard);
+
+    let (_server, _guard) = start();
+    let recovered = list();
+    assert_eq!(recovered[0]["id"], live[0]["id"]);
+    assert_eq!(recovered[0]["command_typed"], "");
+    assert_eq!(recovered[0]["state"], "aborted");
+    assert_eq!(recovered[0].get("via"), Some(&Value::Null), "{recovered}");
+    let events = call("events.subscribe", json!({"filter":"blocks"}));
+    assert_eq!(events["snapshot"][0], recovered[0]);
+}
+
+#[test]
 fn closing_every_pane_then_restarting_does_not_reuse_ids() {
     let dir = temp::dir();
     let state = dir.join("state");
@@ -61,6 +103,7 @@ fn closing_every_pane_then_restarting_does_not_reuse_ids() {
     assert_eq!(listed[0]["id"], kept, "{listed}");
     assert_eq!(listed[0]["command_typed"], "echo firstsession");
     assert_eq!(listed[0]["state"], "finished");
+    assert_eq!(listed[0]["via"], "api");
     close(second, &new);
 
     let after = Log::open(&state);

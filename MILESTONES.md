@@ -198,7 +198,7 @@ Proof: `tests/record.rs`.
 - [x] A remote shell gets no integration wrapper and no injected rc. If no markers arrive, the pane stays raw. The product may show a one-liner the user can run. It does not write to the remote machine. SSH inside the pane stays a raw tty.
 - [x] Bytes that arrive after D stay in the pane log and are absent from `block.get`.
 - [x] A pane with no integration has no blocks. `block.run` returns `NoIntegration` unless the caller passed an explicit `wait_for`.
-- [x] `via` is `client` or `api`. `principal` is the label of who connected.
+- [x] `via` is `client` or `api` when the source is known and null otherwise. `principal` is the label of who connected.
 - [x] A replayed `idempotency_key` returns the existing block and does not write to the PTY. The key survives a restart.
 
 ## M9 Storage index
