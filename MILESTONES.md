@@ -47,7 +47,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M38 View tokens | done | Require the attached view's token for PTY input. |
 | M39 Human answers | done | Only authenticated views answer asks. |
 | M40 Desktop app | in progress | A Tauri app finds or starts the server and shows one chosen pane. |
-| M41 Orca plugin | in progress | An Orca panel shows asks, agents, and block history, and answers asks only from their buttons. |
+| M41 Orca plugin | done | An Orca panel shows asks, agents, and block history, and answers asks only from their buttons. |
 
 ## How to read this
 
@@ -59,7 +59,7 @@ A check in a closed milestone covers only what that heading says. It does not co
 
 The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
 
-M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done. M40 runs while M35 is open by the user's decision on 2026-12-18. M41 runs while M35 and M40 are open by the user's decision on 2026-12-19.
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done. M40 runs while M35 is open by the user's decision on 2026-12-18. M41 ran while M35 and M40 were open by the user's decision on 2026-12-19 and is done.
 
 M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That was the first exception to the order rule.
 
@@ -846,20 +846,31 @@ Bench record, 2026-12-19, MacBook Pro (MacBookPro17,1, Apple M1), release build,
 
 ## M41 Orca plugin
 
-Status: in progress. Started 2026-12-19 while M35 and M40 wait on their benches, by the user's decision. PRD section 7, "Orca plugin (M41)". Design: [docs/superpowers/specs/2026-12-18-gui-client-design.md](docs/superpowers/specs/2026-12-18-gui-client-design.md). Plan: [docs/superpowers/plans/2026-12-19-m41-orca-plugin.md](docs/superpowers/plans/2026-12-19-m41-orca-plugin.md).
+Status: done. Started and finished 2026-12-19 while M35 and M40 wait on their benches, by the user's decision. PRD section 7, "Orca plugin (M41)". Design: [docs/superpowers/specs/2026-12-18-gui-client-design.md](docs/superpowers/specs/2026-12-18-gui-client-design.md). Plan: [docs/superpowers/plans/2026-12-19-m41-orca-plugin.md](docs/superpowers/plans/2026-12-19-m41-orca-plugin.md).
 
-- [ ] The worker finds the server at the per-user location, attaches as a view, and relays the tree, agents, asks, and blocks.
+- [x] The worker finds the server at the per-user location, attaches as a view, and relays the tree, agents, asks, and blocks.
   Proof: `relays_tree_agents_asks_and_blocks` in apps/orca/worker/bridge.test.mjs.
-- [ ] Only an ask's button answers it, and it writes exactly that choice.
+- [x] Only an ask's button answers it, and it writes exactly that choice.
   Proof: `answer_only_from_request` in apps/orca/worker/bridge.test.mjs and `only_ask_buttons_answer` in web/src/orca/panel.test.tsx.
-- [ ] `unknown` stays unknown.
+- [x] `unknown` stays unknown.
   Proof: `unknown_agent_stays_unknown` in web/src/orca/panel.test.tsx.
-- [ ] A missing server, a refused attach, and a restart are shown and recovered as the PRD says.
+- [x] A missing server, a refused attach, and a restart are shown and recovered as the PRD says.
   Proof: `reports_missing_server`, `refused_attach_is_reported_once`, `reconnects_after_server_restart` in apps/orca/worker/bridge.test.mjs.
-- [ ] Posts stay within Orca's size, object, and rate limits.
+- [x] Posts stay within Orca's size, object, and rate limits.
   Proof: `state_post_stays_inside_orca_limits`, `posts_are_coalesced_under_rate_limit` in apps/orca/worker/bridge.test.mjs.
-- [ ] The plugin validates and runs in Orca.
-  Proof: `orca plugin validate apps/orca` passes, and the end-to-end run in Orca is recorded here.
+- [x] The plugin validates and runs in Orca.
+  Proof: `orca plugin validate apps/orca` passes, the Intended suites in apps/orca/e2e pass (`npm --prefix apps/orca run e2e`: the worker against a real server, and the built panel in Chromium), and the end-to-end run in Orca is recorded here.
+
+End-to-end record, 2026-12-19, Orca 1.4.315 on macOS (MacBookPro17,1), plugin loaded with `orca plugin dev load apps/orca` after the user approved its fingerprint, against the ptyra desktop app's server:
+
+1. The panel showed the pane tree (w1: t4/p5, t6/p7, t8/p9), agent states, and the selected pane's history. Typing "elsewhere" in Search history left only `: m41-e2e-elsewhere`.
+2. An ask with two choices showed with both buttons. Clicking its text and the navigator left it open. Its button answered it once: `block.list` held exactly one `: m41-e2e-yes`, and the ask left the panel.
+3. An ask answered from another view left the panel.
+4. Stopping the server showed only "ptyra is not running" and Open ptyra. Open ptyra started the desktop app, which started the server, and the panel showed it again without a reload.
+5. Hiding and showing the panel kept its state. After quitting and reopening Orca, the panel showed the running state within seconds.
+6. In Orca's dark and light themes, with an open ask, no text was clipped or overlapping. In light, the secondary button and the ask badge first kept dark colors; that was fixed.
+
+The run found and fixed: stale sections while the server was down, a history row per pane for each prompt aborted at server stop, `via: "api"` on blocks nobody submitted after a restart, and the light theme colors above. Final checks on 8ed07b9: `cargo fmt --all --check` and clippy clean, `cargo test --workspace` 274 passed in each of 3 runs, `cargo test --release --test budgets` 3 of 3 (on 13b3d3b; later commits change only tests), apps/orca `npm test` 12 of 12 in 3 runs, `npm run e2e` 14 of 14 in 3 runs, web 36 of 36.
 
 ## Complaint record
 
