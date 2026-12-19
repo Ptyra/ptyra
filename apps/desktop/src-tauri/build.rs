@@ -6,14 +6,20 @@ fn main() {
     );
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
-            "show",
+            "open_tile",
+            "close_tile",
             "send_keys",
             "paste",
             "answer",
             "focus",
             "resize",
-            "create_tab",
             "search_blocks",
+            "split",
+            "close_pane",
+            "zoom",
+            "recent_destinations",
+            "remember_destination",
+            "create_tab",
             "get_panels",
             "set_panels",
             "snapshot",

@@ -3,6 +3,7 @@ mod bench;
 use desk_core::{find_or_start, location, Block, Location, Session, Start, Status, Update};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -14,6 +15,9 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 pub fn secure_input_wanted(active: bool, secret: bool) -> bool {
     active && secret
 }
+
+const SPLIT_FULL: &str = "A tab holds at most two columns and two rows";
+const DEST_CAP: usize = 10;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Panels {
@@ -37,8 +41,22 @@ struct Secure {
 }
 
 struct Inner {
-    session: Option<Session>,
+    sessions: HashMap<String, Session>,
     refused: bool,
+    /// Open order. The first remaining tile emits tree, asks, agents, and status.
+    order: Vec<String>,
+    /// Pane whose `focus` was last called. Secure input and window activation follow it.
+    focused: Option<String>,
+    secrets: HashMap<String, bool>,
+}
+
+/// Event payload: `{ pane?: string, ...Update }`.
+#[derive(Clone, Serialize)]
+struct PaneUpdate {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pane: Option<String>,
+    #[serde(flatten)]
+    update: Update,
 }
 
 pub struct AppState {
@@ -48,6 +66,7 @@ pub struct AppState {
     inner: Mutex<Inner>,
     secure: Mutex<Secure>,
     latest: Mutex<Update>,
+    screens: Mutex<HashMap<String, Update>>,
 }
 
 fn merge_update(dst: &mut Update, src: Update) {
@@ -83,14 +102,90 @@ fn merge_update(dst: &mut Update, src: Update) {
     }
 }
 
+fn tile<'a, T>(sessions: &'a HashMap<String, T>, pane: &str) -> Result<&'a T, String> {
+    sessions.get(pane).ok_or_else(|| format!("no tile {pane}"))
+}
+
+fn split_error(message: &str) -> String {
+    if message == "Rejected" {
+        SPLIT_FULL.to_string()
+    } else {
+        message.to_string()
+    }
+}
+
+fn remember_in(list: &mut Vec<String>, dest: &str) {
+    if dest.is_empty() {
+        return;
+    }
+    list.retain(|seen| seen != dest);
+    list.insert(0, dest.to_string());
+    list.truncate(DEST_CAP);
+}
+
+fn destinations_path(panels: &Path) -> PathBuf {
+    panels.with_file_name("destinations.json")
+}
+
+fn read_destinations(path: &Path) -> Vec<String> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_destinations(path: &Path, dests: &[String]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    fs::write(
+        path,
+        serde_json::to_vec_pretty(dests).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn tag_update(primary: bool, update: Update) -> Update {
+    let mut out = Update {
+        screen: update.screen,
+        screen_rows: update.screen_rows,
+        blocks: update.blocks,
+        shown: update.shown,
+        secret: update.secret,
+        editor: update.editor.clone(),
+        ..Update::default()
+    };
+    if primary {
+        out.tree = update.tree;
+        out.asks = update.asks;
+        out.agents = update.agents;
+        out.status = update.status;
+        if out.status.is_some() {
+            out.editor = update.editor;
+        }
+    }
+    out
+}
+
 impl AppState {
-    fn with_session<T>(&self, f: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, String> {
+    fn with_tile<T>(
+        &self,
+        pane: &str,
+        f: impl FnOnce(&Session) -> Result<T, String>,
+    ) -> Result<T, String> {
         let inner = self.inner.lock().map_err(|e| e.to_string())?;
-        let session = inner
-            .session
-            .as_ref()
+        f(tile(&inner.sessions, pane)?)
+    }
+
+    fn with_any<T>(&self, f: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, String> {
+        let inner = self.inner.lock().map_err(|e| e.to_string())?;
+        let pane = inner
+            .focused
+            .as_deref()
+            .filter(|pane| inner.sessions.contains_key(*pane))
+            .or_else(|| inner.order.first().map(String::as_str))
             .ok_or_else(|| "no session".to_string())?;
-        f(session)
+        f(tile(&inner.sessions, pane)?)
     }
 }
 
@@ -112,18 +207,24 @@ pub fn locate_ptyra() -> PathBuf {
         .unwrap_or_else(|| manifest.join("../../../target/debug/ptyra"))
 }
 
-fn emit_update(app: &AppHandle, update: Update) {
+fn emit_update(app: &AppHandle, pane: Option<String>, update: Update) {
     if let Some(state) = app.try_state::<AppState>() {
         if let Ok(mut latest) = state.latest.lock() {
             merge_update(&mut latest, update.clone());
         }
+        if let Some(pane) = pane.as_deref() {
+            if let Ok(mut screens) = state.screens.lock() {
+                merge_update(screens.entry(pane.to_string()).or_default(), update.clone());
+            }
+        }
     }
-    let _ = app.emit("ptyra://update", update);
+    let _ = app.emit("ptyra://update", PaneUpdate { pane, update });
 }
 
 fn emit_status(app: &AppHandle, server: &str, message: Option<String>) {
     emit_update(
         app,
+        None,
         Update {
             status: Some(Status {
                 lease: None,
@@ -165,21 +266,73 @@ fn set_secure_input(on: bool) {
 #[cfg(not(target_os = "macos"))]
 fn set_secure_input(_on: bool) {}
 
-fn spawn_updates(app: AppHandle, session: &Session) {
+fn spawn_updates(app: AppHandle, pane: String, session: &Session) {
     let rx = session.updates();
     thread::spawn(move || {
         while let Ok(update) = rx.recv() {
+            let Some(state) = app.try_state::<AppState>() else {
+                break;
+            };
             if let Some(secret) = update.secret {
-                if let Some(state) = app.try_state::<AppState>() {
-                    if let Ok(mut secure) = state.secure.lock() {
-                        secure.secret = secret;
+                if let Ok(mut inner) = state.inner.lock() {
+                    inner.secrets.insert(pane.clone(), secret);
+                    let focused = inner.focused.as_deref() == Some(pane.as_str());
+                    drop(inner);
+                    if focused {
+                        if let Ok(mut secure) = state.secure.lock() {
+                            secure.secret = secret;
+                        }
+                        apply_secure(&state);
                     }
-                    apply_secure(&state);
                 }
             }
-            emit_update(&app, update);
+            let primary = state
+                .inner
+                .lock()
+                .ok()
+                .and_then(|inner| inner.order.first().cloned())
+                .as_deref()
+                == Some(pane.as_str());
+            let tagged = tag_update(primary, update);
+            emit_update(&app, Some(pane.clone()), tagged);
         }
     });
+}
+
+fn insert_tile(app: &AppHandle, state: &AppState, pane: String, session: Session) {
+    spawn_updates(app.clone(), pane.clone(), &session);
+    if let Ok(mut inner) = state.inner.lock() {
+        if !inner.sessions.contains_key(&pane) {
+            inner.order.push(pane.clone());
+        }
+        inner.sessions.insert(pane.clone(), session);
+        if inner.focused.is_none() {
+            inner.focused = Some(pane);
+        }
+    }
+}
+
+fn open_tile_now(app: &AppHandle, state: &AppState, pane: &str) -> Result<(), String> {
+    if state
+        .inner
+        .lock()
+        .map(|inner| inner.refused)
+        .unwrap_or(false)
+    {
+        return Err("attach refused".into());
+    }
+    if state
+        .inner
+        .lock()
+        .map(|inner| inner.sessions.contains_key(pane))
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let session = Session::attach(&state.loc).map_err(|e| e.to_string())?;
+    session.show(pane).map_err(|e| e.to_string())?;
+    insert_tile(app, state, pane.to_string(), session);
+    Ok(())
 }
 
 fn attach_now(app: &AppHandle, state: &AppState) {
@@ -196,7 +349,10 @@ fn attach_now(app: &AppHandle, state: &AppState) {
         Ok(Start::Refused(message)) => {
             if let Ok(mut inner) = state.inner.lock() {
                 inner.refused = true;
-                inner.session = None;
+                inner.sessions.clear();
+                inner.order.clear();
+                inner.focused = None;
+                inner.secrets.clear();
             }
             emit_status(app, "refused", Some(message));
         }
@@ -210,12 +366,18 @@ fn attach_now(app: &AppHandle, state: &AppState) {
             );
         }
         Ok(Start::Attached | Start::Started) => match Session::attach(&state.loc) {
-            Ok(session) => {
-                spawn_updates(app.clone(), &session);
-                if let Ok(mut inner) = state.inner.lock() {
-                    inner.session = Some(session);
+            Ok(session) => match session.shown() {
+                Ok(pane) if !pane.is_empty() => {
+                    if let Err(error) = session.show(&pane) {
+                        emit_status(app, "down", Some(error.to_string()));
+                        return;
+                    }
+                    insert_tile(app, state, pane, session);
+                    emit_status(app, "running", None);
                 }
-            }
+                Ok(_) => emit_status(app, "down", Some("no pane to show".into())),
+                Err(error) => emit_status(app, "down", Some(error.to_string())),
+            },
             Err(error) => {
                 let message = error.to_string();
                 let refused = message.contains("pane") || message.contains("attach");
@@ -233,9 +395,15 @@ fn attach_now(app: &AppHandle, state: &AppState) {
     }
 }
 
-fn drop_session(state: &AppState) {
+fn drop_sessions(state: &AppState) {
     if let Ok(mut inner) = state.inner.lock() {
-        inner.session = None;
+        inner.sessions.clear();
+        inner.order.clear();
+        inner.focused = None;
+        inner.secrets.clear();
+    }
+    if let Ok(mut screens) = state.screens.lock() {
+        screens.clear();
     }
     if let Ok(mut secure) = state.secure.lock() {
         secure.secret = false;
@@ -263,48 +431,145 @@ fn write_panels(path: &Path, panels: &Panels) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn show(pane: String, state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| session.show(&pane).map_err(|e| e.to_string()))
+fn open_tile(pane: String, app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    open_tile_now(&app, &state, &pane)
 }
 
 #[tauri::command]
-fn send_keys(keys: String, state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| session.send_keys(&keys).map_err(|e| e.to_string()))
+fn close_tile(pane: String, state: State<AppState>) -> Result<(), String> {
+    let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
+    inner.sessions.remove(&pane);
+    inner.order.retain(|id| id != &pane);
+    inner.secrets.remove(&pane);
+    if inner.focused.as_deref() == Some(pane.as_str()) {
+        inner.focused = inner.order.first().cloned();
+        let secret = inner
+            .focused
+            .as_ref()
+            .and_then(|id| inner.secrets.get(id).copied())
+            .unwrap_or(false);
+        drop(inner);
+        if let Ok(mut screens) = state.screens.lock() {
+            screens.remove(&pane);
+        }
+        if let Ok(mut secure) = state.secure.lock() {
+            secure.secret = secret;
+        }
+        apply_secure(&state);
+        return Ok(());
+    }
+    drop(inner);
+    if let Ok(mut screens) = state.screens.lock() {
+        screens.remove(&pane);
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn paste(text: String, state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| session.paste(&text).map_err(|e| e.to_string()))
+fn send_keys(pane: String, keys: String, state: State<AppState>) -> Result<(), String> {
+    state.with_tile(&pane, |session| {
+        session.send_keys(&keys).map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]
-fn answer(ask_id: String, choice: String, state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| session.answer(&ask_id, &choice).map_err(|e| e.to_string()))
+fn paste(pane: String, text: String, state: State<AppState>) -> Result<(), String> {
+    state.with_tile(&pane, |session| {
+        session.paste(&text).map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]
-fn focus(state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| session.focus().map_err(|e| e.to_string()))
+fn answer(
+    pane: String,
+    ask_id: String,
+    choice: String,
+    state: State<AppState>,
+) -> Result<(), String> {
+    state.with_tile(&pane, |session| {
+        session.answer(&ask_id, &choice).map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]
-fn resize(rows: u16, cols: u16, state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| session.resize(rows, cols).map_err(|e| e.to_string()))
+fn focus(pane: String, state: State<AppState>) -> Result<(), String> {
+    state.with_tile(&pane, |session| session.focus().map_err(|e| e.to_string()))?;
+    let secret = {
+        let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
+        inner.focused = Some(pane.clone());
+        inner.secrets.get(&pane).copied().unwrap_or(false)
+    };
+    if let Ok(mut secure) = state.secure.lock() {
+        secure.secret = secret;
+    }
+    apply_secure(&state);
+    Ok(())
 }
 
 #[tauri::command]
-fn create_tab(state: State<AppState>) -> Result<(), String> {
-    state.with_session(|session| {
+fn resize(pane: String, rows: u16, cols: u16, state: State<AppState>) -> Result<(), String> {
+    state.with_tile(&pane, |session| {
+        session.resize(rows, cols).map_err(|e| e.to_string())
+    })
+}
+
+#[tauri::command]
+fn search_blocks(
+    pane: String,
+    query: String,
+    state: State<AppState>,
+) -> Result<Vec<Block>, String> {
+    state.with_tile(&pane, |session| {
         session
-            .create_tab()
-            .and_then(|pane| session.show(&pane))
+            .search_pane(&pane, &query)
             .map_err(|e| e.to_string())
     })
 }
 
 #[tauri::command]
-fn search_blocks(query: String, state: State<AppState>) -> Result<Vec<Block>, String> {
-    state.with_session(|session| session.search_blocks(&query).map_err(|e| e.to_string()))
+fn split(
+    pane: String,
+    direction: String,
+    ssh: Option<String>,
+    state: State<AppState>,
+) -> Result<String, String> {
+    let dest = ssh.as_deref().filter(|dest| !dest.is_empty());
+    state.with_any(|session| {
+        session
+            .split(&pane, &direction, dest)
+            .map_err(|e| split_error(&e.to_string()))
+    })
+}
+
+#[tauri::command]
+fn close_pane(pane: String, state: State<AppState>) -> Result<(), String> {
+    state.with_any(|session| session.close_pane(&pane).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn zoom(pane: String, state: State<AppState>) -> Result<(), String> {
+    state.with_any(|session| session.zoom(&pane).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn recent_destinations(state: State<AppState>) -> Result<Vec<String>, String> {
+    let panels = state.panels_path.lock().map_err(|e| e.to_string())?;
+    Ok(read_destinations(&destinations_path(&panels)))
+}
+
+#[tauri::command]
+fn remember_destination(dest: String, state: State<AppState>) -> Result<(), String> {
+    let panels = state.panels_path.lock().map_err(|e| e.to_string())?;
+    let path = destinations_path(&panels);
+    let mut dests = read_destinations(&path);
+    remember_in(&mut dests, dest.trim());
+    write_destinations(&path, &dests)
+}
+
+#[tauri::command]
+fn create_tab(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let pane = state.with_any(|session| session.create_tab().map_err(|e| e.to_string()))?;
+    open_tile_now(&app, &state, &pane)
 }
 
 #[tauri::command]
@@ -321,11 +586,24 @@ fn set_panels(navigator: bool, history: bool, state: State<AppState>) -> Result<
 
 #[tauri::command]
 fn snapshot(state: State<AppState>) -> Result<Update, String> {
-    state
+    let mut latest = state
         .latest
         .lock()
         .map(|latest| latest.clone())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let focused = state
+        .inner
+        .lock()
+        .ok()
+        .and_then(|inner| inner.focused.clone());
+    if let Some(pane) = focused {
+        if let Ok(screens) = state.screens.lock() {
+            if let Some(screen) = screens.get(&pane) {
+                merge_update(&mut latest, screen.clone());
+            }
+        }
+    }
+    Ok(latest)
 }
 
 #[tauri::command]
@@ -333,7 +611,7 @@ fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     if state.inner.lock().map_err(|e| e.to_string())?.refused {
         return Ok(());
     }
-    drop_session(&state);
+    drop_sessions(&state);
     attach_now(&app, &state);
     Ok(())
 }
@@ -369,8 +647,11 @@ pub fn run() {
                 ptyra: locate_ptyra(),
                 panels_path: Mutex::new(panels),
                 inner: Mutex::new(Inner {
-                    session: None,
+                    sessions: HashMap::new(),
                     refused: false,
+                    order: Vec::new(),
+                    focused: None,
+                    secrets: HashMap::new(),
                 }),
                 secure: Mutex::new(Secure {
                     active: true,
@@ -378,6 +659,7 @@ pub fn run() {
                     on: false,
                 }),
                 latest: Mutex::new(Update::default()),
+                screens: Mutex::new(HashMap::new()),
             };
             app.manage(state);
             if let Some(home) = bench_home {
@@ -394,14 +676,20 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            show,
+            open_tile,
+            close_tile,
             send_keys,
             paste,
             answer,
             focus,
             resize,
-            create_tab,
             search_blocks,
+            split,
+            close_pane,
+            zoom,
+            recent_destinations,
+            remember_destination,
+            create_tab,
             get_panels,
             set_panels,
             snapshot,
@@ -419,14 +707,22 @@ pub fn run() {
                     }
                     apply_secure(&state);
                     if *active {
-                        let _ = state
-                            .with_session(|session| session.focus().map_err(|e| e.to_string()));
+                        let focused = state
+                            .inner
+                            .lock()
+                            .ok()
+                            .and_then(|inner| inner.focused.clone());
+                        if let Some(pane) = focused {
+                            let _ = state.with_tile(&pane, |session| {
+                                session.focus().map_err(|e| e.to_string())
+                            });
+                        }
                     }
                 }
             }
             WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
                 if let Some(state) = window.try_state::<AppState>() {
-                    drop_session(&state);
+                    drop_sessions(&state);
                 }
             }
             _ => {}
@@ -436,9 +732,78 @@ pub fn run() {
         .run(|app, event| {
             if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
                 if let Some(state) = app.try_state::<AppState>() {
-                    drop_session(&state);
+                    drop_sessions(&state);
                 }
                 bench::on_exit(app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct FakeTile {
+        keys: Mutex<Vec<String>>,
+    }
+
+    impl FakeTile {
+        fn new() -> Self {
+            Self {
+                keys: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn send_keys(&self, keys: &str) -> Result<(), String> {
+            self.keys.lock().unwrap().push(keys.to_string());
+            Ok(())
+        }
+    }
+
+    fn send_keys_to(
+        sessions: &HashMap<String, FakeTile>,
+        pane: &str,
+        keys: &str,
+    ) -> Result<(), String> {
+        tile(sessions, pane)?.send_keys(keys)
+    }
+
+    #[test]
+    fn routes_by_pane() {
+        let mut sessions = HashMap::new();
+        sessions.insert("p1".into(), FakeTile::new());
+        sessions.insert("p2".into(), FakeTile::new());
+        send_keys_to(&sessions, "p2", "echo only-p2\r").unwrap();
+        assert!(sessions["p1"].keys.lock().unwrap().is_empty());
+        assert_eq!(
+            &*sessions["p2"].keys.lock().unwrap(),
+            &["echo only-p2\r".to_string()]
+        );
+    }
+
+    #[test]
+    fn destinations_are_mru_and_capped() {
+        let mut dests = Vec::new();
+        for dest in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "a"] {
+            remember_in(&mut dests, dest);
+        }
+        assert_eq!(dests.len(), 10);
+        assert_eq!(dests[0], "a");
+        assert_eq!(
+            dests,
+            vec!["a", "k", "j", "i", "h", "g", "f", "e", "d", "c"]
+        );
+        let unique: std::collections::HashSet<_> = dests.iter().collect();
+        assert_eq!(unique.len(), dests.len());
+    }
+
+    #[test]
+    fn refused_split_explains_why() {
+        assert_eq!(
+            split_error("Rejected"),
+            "A tab holds at most two columns and two rows"
+        );
+        assert_eq!(split_error("UnknownPane"), "UnknownPane");
+    }
 }

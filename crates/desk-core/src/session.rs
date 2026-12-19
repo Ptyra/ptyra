@@ -188,6 +188,45 @@ impl Session {
         let frame = rpc.call("view.frame", json!({"client":self.client}))?;
         rpc.blocks(&text(&frame["shown"]), query)
     }
+    /// The pane this view currently shows.
+    pub fn shown(&self) -> Result<String> {
+        let frame = self
+            .rpc
+            .lock()
+            .unwrap()
+            .call("view.frame", json!({"client":self.client}))?;
+        Ok(text(&frame["shown"]))
+    }
+    /// Search `pane`'s blocks, even when this view shows another pane.
+    pub fn search_pane(&self, pane: &str, query: &str) -> Result<Vec<Block>> {
+        self.rpc.lock().unwrap().blocks(pane, query)
+    }
+    pub fn split(&self, pane: &str, direction: &str, ssh: Option<&str>) -> Result<String> {
+        let mut params = json!({"pane": pane, "direction": direction});
+        if let Some(dest) = ssh {
+            params["ssh"] = json!([dest]);
+        }
+        let reply = self.rpc.lock().unwrap().call("pane.split", params)?;
+        let id = text(&reply["id"]);
+        if id.is_empty() {
+            return Err(Error::other("pane.split returned no pane"));
+        }
+        Ok(id)
+    }
+    pub fn close_pane(&self, pane: &str) -> Result<()> {
+        self.rpc
+            .lock()
+            .unwrap()
+            .call("pane.close", json!({"pane": pane}))?;
+        Ok(())
+    }
+    pub fn zoom(&self, pane: &str) -> Result<()> {
+        self.rpc
+            .lock()
+            .unwrap()
+            .call("pane.zoom", json!({"pane": pane}))?;
+        Ok(())
+    }
 }
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_owned()
