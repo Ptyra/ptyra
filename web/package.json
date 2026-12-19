@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:orca": "tsc --noEmit && vite build -c vite.orca.config.ts",
     "test": "vitest run",
     "bench": "node bench/run.mjs"
   },
