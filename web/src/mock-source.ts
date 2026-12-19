@@ -122,6 +122,7 @@ export function createMockSource(): PtyraSource {
       agents: [...agents],
       status,
       shown,
+      secret: false,
     };
     for (const listener of listeners) {
       listener(payload);
@@ -139,6 +140,7 @@ export function createMockSource(): PtyraSource {
         agents: [...agents],
         status,
         shown,
+        secret: false,
       });
       return () => {
         listeners.delete(listener);
@@ -203,5 +205,6 @@ export function createMockSource(): PtyraSource {
       const needle = query.toLowerCase();
       return blocks.filter((block) => block.command.toLowerCase().includes(needle));
     },
+    async restart() {},
   };
 }

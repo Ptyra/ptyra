@@ -101,7 +101,13 @@ fn wait(rx: &Receiver<Update>, secs: u64, check: impl Fn(&Value) -> bool) -> Val
                 .unwrap(),
         )
         .unwrap();
-        assert!(u.get("secret").is_none() && u.get("token").is_none());
+        assert!(u.get("token").is_none());
+        if let Some(secret) = u.get("secret") {
+            assert!(
+                secret.is_boolean(),
+                "secret is the shown pane flag, not the attach secret"
+            );
+        }
         if check(&u) {
             return u;
         }
@@ -224,6 +230,17 @@ fn server_exit_reports_down() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!s.0.control.exists())
+}
+#[test]
+fn shown_pane_secret_follows_echo() {
+    let s = Server::new();
+    let v = s.session();
+    let rx = v.updates();
+    wait(&rx, 5, |u| u["status"]["server"] == "running");
+    v.send_keys("stty -echo\r").unwrap();
+    wait(&rx, 5, |u| u["secret"] == true);
+    v.send_keys("stty echo\r").unwrap();
+    wait(&rx, 5, |u| u["secret"] == false);
 }
 #[test]
 fn long_socket_path() {

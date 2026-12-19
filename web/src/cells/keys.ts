@@ -1,0 +1,63 @@
+export function keysFromEvent(event: KeyboardEvent): string | null {
+  if (event.metaKey || event.isComposing) {
+    return null;
+  }
+  const ctrl = event.ctrlKey;
+  const alt = event.altKey;
+  const key = event.key;
+
+  if (key === "Enter") {
+    return "\r";
+  }
+  if (key === "Backspace") {
+    return "\x7f";
+  }
+  if (key === "Tab") {
+    return "\t";
+  }
+  if (key === "Escape") {
+    return "\x1b";
+  }
+  if (key === "ArrowUp") {
+    return "\x1b[A";
+  }
+  if (key === "ArrowDown") {
+    return "\x1b[B";
+  }
+  if (key === "ArrowRight") {
+    return "\x1b[C";
+  }
+  if (key === "ArrowLeft") {
+    return "\x1b[D";
+  }
+  if (key === "Home") {
+    return "\x1b[H";
+  }
+  if (key === "End") {
+    return "\x1b[F";
+  }
+  if (key === "Delete") {
+    return "\x1b[3~";
+  }
+  if (key === "PageUp") {
+    return "\x1b[5~";
+  }
+  if (key === "PageDown") {
+    return "\x1b[6~";
+  }
+  if (key.length === 1) {
+    if (ctrl) {
+      const code = key.toUpperCase().charCodeAt(0);
+      if (code >= 64 && code <= 95) {
+        return String.fromCharCode(code - 64);
+      }
+    }
+    if (alt) {
+      return `\x1b${key}`;
+    }
+    if (!ctrl) {
+      return key;
+    }
+  }
+  return null;
+}

@@ -26,6 +26,8 @@ pub struct Update {
     pub status: Option<Status>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret: Option<bool>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Status {

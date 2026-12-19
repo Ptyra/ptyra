@@ -365,6 +365,7 @@ fn read_frames(
                 server: "running".into(),
                 message: None,
             }),
+            secret: frame["secret"].as_bool(),
         };
         if tx.send(update).is_err() {
             return Ok(());

@@ -1,0 +1,244 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { createMockSource } from "../mock-source.ts";
+import type { Agent, Ask, Block, PtyraSource, Status, TreeNode } from "../source.ts";
+import { App } from "./App.tsx";
+
+afterEach(() => {
+  cleanup();
+});
+
+type Listener = Parameters<PtyraSource["subscribe"]>[0];
+
+function spySource(base: PtyraSource = createMockSource()): PtyraSource & {
+  calls: { show: string[]; answer: { id: string; choice: string }[]; sendKeys: string[]; paste: string[]; restart: number };
+} {
+  const calls = {
+    show: [] as string[],
+    answer: [] as { id: string; choice: string }[],
+    sendKeys: [] as string[],
+    paste: [] as string[],
+    restart: 0,
+  };
+  return {
+    calls,
+    subscribe: (listener) => base.subscribe(listener),
+    async show(pane) {
+      calls.show.push(pane);
+      await base.show(pane);
+    },
+    async sendKeys(keys) {
+      calls.sendKeys.push(keys);
+      await base.sendKeys(keys);
+    },
+    async paste(text) {
+      calls.paste.push(text);
+      await base.paste(text);
+    },
+    async answer(askId, choice) {
+      calls.answer.push({ id: askId, choice });
+      await base.answer(askId, choice);
+    },
+    async focus() {
+      await base.focus();
+    },
+    async resize(rows, cols) {
+      await base.resize(rows, cols);
+    },
+    async createTab() {
+      await base.createTab();
+    },
+    async searchBlocks(query) {
+      return base.searchBlocks(query);
+    },
+    async restart() {
+      calls.restart += 1;
+      await base.restart?.();
+    },
+  };
+}
+
+function staticSource(payload: {
+  tree?: TreeNode[];
+  asks?: Ask[];
+  blocks?: Block[];
+  agents?: Agent[];
+  status?: Status;
+  shown?: string;
+}): PtyraSource & { emit: (next: typeof payload) => void; showCalls: number } {
+  const listeners = new Set<Listener>();
+  let current = payload;
+  const source: PtyraSource & { emit: (next: typeof payload) => void; showCalls: number } = {
+    showCalls: 0,
+    subscribe(listener) {
+      listeners.add(listener);
+      listener(current);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    emit(next) {
+      current = { ...current, ...next };
+      for (const listener of listeners) {
+        listener(current);
+      }
+    },
+    async show() {
+      source.showCalls += 1;
+    },
+    async sendKeys() {},
+    async paste() {},
+    async answer() {},
+    async focus() {},
+    async resize() {},
+    async createTab() {},
+    async searchBlocks() {
+      return current.blocks ?? [];
+    },
+    async restart() {},
+  };
+  return source;
+}
+
+describe("desktop app UI", () => {
+  it("toggles_hide_and_show_panels_and_persist", async () => {
+    const user = userEvent.setup();
+    const saved: { navigator: boolean; history: boolean }[] = [];
+    const source = spySource();
+    const { unmount } = render(
+      <App
+        source={source}
+        panels={{ navigator: true, history: true }}
+        onPanelsChange={(panels) => saved.push(panels)}
+      />,
+    );
+
+    expect(screen.getByTestId("navigator")).toBeVisible();
+    expect(screen.getByTestId("history")).toBeVisible();
+
+    await user.click(screen.getByTitle("Show or hide the navigator"));
+    expect(screen.queryByTestId("navigator")).toBeNull();
+    expect(saved.at(-1)).toEqual({ navigator: false, history: true });
+
+    await user.click(screen.getByTitle("Show or hide history"));
+    expect(screen.queryByTestId("history")).toBeNull();
+    expect(saved.at(-1)).toEqual({ navigator: false, history: false });
+
+    unmount();
+    render(
+      <App
+        source={spySource()}
+        panels={saved.at(-1)}
+        onPanelsChange={(panels) => saved.push(panels)}
+      />,
+    );
+    expect(screen.queryByTestId("navigator")).toBeNull();
+    expect(screen.queryByTestId("history")).toBeNull();
+
+    await user.click(screen.getByTitle("Show or hide the navigator"));
+    expect(screen.getByTestId("navigator")).toBeVisible();
+  });
+
+  it("hidden_navigator_still_shows_ask_banner_and_tab_dot", async () => {
+    const user = userEvent.setup();
+    render(
+      <App source={createMockSource()} panels={{ navigator: true, history: true }} />,
+    );
+
+    expect(screen.getByTestId("ask-banner")).toHaveTextContent("Allow the write?");
+    await user.click(screen.getByTitle("Show or hide the navigator"));
+    expect(screen.queryByTestId("navigator")).toBeNull();
+    expect(screen.getByTestId("ask-banner")).toHaveTextContent("Allow the write?");
+    expect(screen.getByTestId("tab-tab-1")).toHaveAttribute("data-needs-you", "true");
+  });
+
+  it("ask_is_answered_only_by_its_buttons", async () => {
+    const user = userEvent.setup();
+    const source = spySource();
+    render(<App source={source} panels={{ navigator: true, history: true }} />);
+
+    const canvas = screen.getByTestId("pane-canvas");
+    canvas.focus();
+    await user.keyboard("Yes{Enter}");
+    await user.click(canvas);
+    const paste = new Event("paste", { bubbles: true });
+    Object.defineProperty(paste, "clipboardData", {
+      value: { getData: () => "Yes" },
+    });
+    canvas.dispatchEvent(paste);
+    expect(source.calls.answer).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Yes" }));
+    expect(source.calls.answer).toEqual([{ id: "ask-1", choice: "Yes" }]);
+    expect(source.calls.sendKeys.join("")).not.toContain("Yes");
+  });
+
+  it("unknown_agent_is_not_styled_idle", () => {
+    render(<App source={createMockSource()} panels={{ navigator: true, history: true }} />);
+    const marks = screen.getAllByTestId("agent-state-builder");
+    expect(marks.length).toBeGreaterThan(0);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("data-state", "unknown");
+      expect(mark).not.toHaveAttribute("data-state", "idle");
+      expect(mark.className).not.toMatch(/\bidle\b/);
+      expect(mark).toHaveTextContent("unknown");
+    }
+  });
+
+  it("refused_attach_is_shown_once", async () => {
+    const source = staticSource({
+      status: {
+        lease: null,
+        server: "refused",
+        message: "views cannot attach from inside a ptyra pane. Run this from another terminal",
+      },
+      tree: [],
+      asks: [],
+      blocks: [],
+      agents: [],
+    });
+    render(<App source={source} panels={{ navigator: true, history: true }} />);
+    expect(screen.getByTestId("attach-refused")).toHaveTextContent(
+      "views cannot attach from inside a ptyra pane. Run this from another terminal",
+    );
+    source.emit({
+      status: {
+        lease: null,
+        server: "refused",
+        message: "views cannot attach from inside a ptyra pane. Run this from another terminal",
+      },
+    });
+    await waitFor(() => {
+      expect(screen.getAllByTestId("attach-refused")).toHaveLength(1);
+    });
+    expect(source.showCalls).toBe(0);
+  });
+
+  it("server_down_offers_restart", async () => {
+    const user = userEvent.setup();
+    const source = spySource(
+      staticSource({
+        status: { lease: null, server: "down", message: "server closed" },
+        tree: [],
+        asks: [],
+        blocks: [],
+        agents: [],
+      }),
+    );
+    render(<App source={source} panels={{ navigator: true, history: true }} />);
+    expect(screen.getByTestId("server-down")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Restart server" }));
+    expect(source.calls.restart).toBe(1);
+  });
+});
+
+describe("layout chrome", () => {
+  it("shows_needs_you_history_search_and_status", () => {
+    render(<App source={createMockSource()} panels={{ navigator: true, history: true }} />);
+    expect(screen.getByText("Needs you")).toBeVisible();
+    expect(screen.getByPlaceholderText("Search history")).toBeVisible();
+    expect(screen.getByTestId("status-line")).toHaveTextContent("server running");
+    expect(screen.getByTitle("New tab")).toBeVisible();
+  });
+});

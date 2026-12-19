@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default permissions for the ptyra desktop window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "allow-show",
+    "allow-send-keys",
+    "allow-paste",
+    "allow-answer",
+    "allow-focus",
+    "allow-resize",
+    "allow-create-tab",
+    "allow-search-blocks",
+    "allow-set-panels",
+    "allow-get-panels",
+    "allow-snapshot",
+    "allow-restart"
+  ]
+}

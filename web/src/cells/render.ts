@@ -205,6 +205,10 @@ export function drawRows(
   const atlas = ctx.canvas ? atlasFor(ctx) : null;
   const useAtlas = atlas !== null;
   glyphBatch.n = 0;
+  const fallback: { text: string; x: number; y: number; font: string; fill: string; alpha: number }[] = [];
+  if (atlas) {
+    atlas.beginFrame();
+  }
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
 
@@ -273,8 +277,20 @@ export function drawRows(
           ctx.fillText(cell.text, x, top);
         }
         if (useAtlas && !style.attrs.hidden && cell.text !== "") {
-          const slot = atlas.slot(cell.text, fontOf(metrics.font, style), metrics.cellW, metrics.cellH);
-          pushGlyph(glyphBatch, slot, x, top, ink.fg[0], ink.fg[1], ink.fg[2], style.attrs.dim ? 0.6 : 1);
+          const font = fontOf(metrics.font, style);
+          const slot = atlas.slot(cell.text, font, metrics.cellW, metrics.cellH);
+          if (slot) {
+            pushGlyph(glyphBatch, slot, x, top, ink.fg[0], ink.fg[1], ink.fg[2], style.attrs.dim ? 0.6 : 1);
+          } else {
+            fallback.push({
+              text: cell.text,
+              x,
+              y: top,
+              font,
+              fill: css(ink.fg),
+              alpha: style.attrs.dim ? 0.6 : 1,
+            });
+          }
         }
         const span = Math.min(cell.width, cols - i) * metrics.cellW;
         const clipped = Math.min(span, limit - x);
@@ -311,6 +327,16 @@ export function drawRows(
       );
     }
   }
+  if (atlas) {
+    atlas.endFrame();
+  }
+  for (const glyph of fallback) {
+    ctx.font = glyph.font;
+    ctx.fillStyle = glyph.fill;
+    ctx.globalAlpha = glyph.alpha;
+    ctx.fillText(glyph.text, glyph.x, glyph.y);
+  }
+  ctx.globalAlpha = 1;
 
   const cursor = screen.cursor;
   if (cursor?.visible && rowIndexes.includes(cursor.row)) {

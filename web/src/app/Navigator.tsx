@@ -1,0 +1,73 @@
+import type { Ask, Block, TreeNode } from "../source.ts";
+import { stateClass, visibleState } from "./state.ts";
+
+export function Navigator({
+  tree,
+  shown,
+  asks,
+  blocks,
+  onShow,
+}: {
+  tree: TreeNode[];
+  shown?: string;
+  asks: Ask[];
+  blocks: Block[];
+  onShow: (pane: string) => void;
+}) {
+  const failed = blocks.filter((block) => block.exit !== null && block.exit !== 0);
+  return (
+    <aside className="side tree" data-testid="navigator">
+      <div className="h">
+        <span>Workspaces</span>
+      </div>
+      {tree.map((node) => (
+        <div key={node.workspace} className="workspace">
+          <div className="workspace-name">{node.workspace}</div>
+          {node.tabs.map((tab) => (
+            <div key={tab.id} className="tab-block">
+              <div className="tab-name">{tab.title}</div>
+              {tab.panes.map((pane) => {
+                const state = visibleState(pane.state);
+                const ask = asks.some((item) => item.pane === pane.id);
+                return (
+                  <button
+                    key={pane.id}
+                    type="button"
+                    className={pane.id === shown ? "pane on" : "pane"}
+                    onClick={() => onShow(pane.id)}
+                  >
+                    <span className={`dot ${stateClass(pane.state)}`} />
+                    <span className="pane-label">
+                      {pane.occupant ?? pane.id}
+                      {pane.occupant ? (
+                        <span
+                          className="agent-state"
+                          data-testid={`agent-state-${pane.occupant}`}
+                          data-state={state}
+                        >
+                          {state}
+                        </span>
+                      ) : null}
+                    </span>
+                    {ask ? <span className="badge">ask</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      ))}
+      <div className="h">
+        <span>Needs you</span>
+      </div>
+      <div className="needs">
+        <span className="dot wait" />
+        {asks.length} {asks.length === 1 ? "ask" : "asks"}
+      </div>
+      <div className="needs">
+        <span className="dot fail" />
+        {failed.length} failed {failed.length === 1 ? "block" : "blocks"}
+      </div>
+    </aside>
+  );
+}

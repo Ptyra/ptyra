@@ -69,7 +69,77 @@ export function pushGlyph(
   batch.n += 1;
 }
 
-const ATLAS = 2048;
+export const ATLAS_SIZE = 2048;
+const ATLAS = ATLAS_SIZE;
+
+export type PackedSlot = Slot & { gen: number };
+
+export class AtlasPacker {
+  readonly slots = new Map<string, PackedSlot>();
+  packX = 0;
+  packY = 0;
+  rowH = 0;
+  gen = 0;
+  overflowed = false;
+  private inFrame = false;
+
+  beginFrame(): boolean {
+    const reset = this.overflowed;
+    if (reset) {
+      this.reset();
+    }
+    this.inFrame = true;
+    this.overflowed = false;
+    return reset;
+  }
+
+  endFrame(): void {
+    this.inFrame = false;
+  }
+
+  reset(): void {
+    this.slots.clear();
+    this.packX = 0;
+    this.packY = 0;
+    this.rowH = 0;
+    this.gen += 1;
+  }
+
+  lookup(key: string): PackedSlot | undefined {
+    return this.slots.get(key);
+  }
+
+  place(key: string, w: number, h: number): PackedSlot | null {
+    const hit = this.slots.get(key);
+    if (hit) {
+      return hit;
+    }
+    if (this.packX + w + 1 > ATLAS) {
+      this.packX = 0;
+      this.packY += this.rowH + 1;
+      this.rowH = 0;
+    }
+    if (this.packY + h + 1 > ATLAS) {
+      if (this.inFrame) {
+        this.overflowed = true;
+        return null;
+      }
+      this.reset();
+    }
+    const slot: PackedSlot = {
+      x: this.packX,
+      y: this.packY,
+      w,
+      h,
+      color: false,
+      gen: this.gen,
+    };
+    this.slots.set(key, slot);
+    this.packX += w + 1;
+    this.rowH = Math.max(this.rowH, h);
+    return slot;
+  }
+}
 
 const VERT = `
 attribute vec2 a_pos;
@@ -124,11 +194,9 @@ export class GlyphAtlas {
   private readonly atlas: HTMLCanvasElement;
   private readonly atlasCtx: CanvasRenderingContext2D;
   private readonly texture: WebGLTexture;
-  private readonly slots = new Map<string, Slot>();
-  private packX = 0;
-  private packY = 0;
-  private rowH = 0;
+  private readonly packer = new AtlasPacker();
   private dirtyAtlas = true;
+  overflowed = false;
   private readonly buffer: WebGLBuffer;
   private readonly aPos: number;
   private readonly aUv: number;
@@ -204,9 +272,22 @@ export class GlyphAtlas {
     }
   }
 
-  slot(text: string, font: string, cellW: number, cellH: number): Slot {
+  beginFrame(): void {
+    if (this.packer.beginFrame()) {
+      this.atlasCtx.clearRect(0, 0, ATLAS, ATLAS);
+      this.dirtyAtlas = true;
+    }
+    this.overflowed = false;
+  }
+
+  endFrame(): void {
+    this.packer.endFrame();
+    this.overflowed = this.packer.overflowed;
+  }
+
+  slot(text: string, font: string, cellW: number, cellH: number): Slot | null {
     const key = `${font}\0${text}`;
-    const hit = this.slots.get(key);
+    const hit = this.packer.lookup(key);
     if (hit) {
       return hit;
     }
@@ -217,20 +298,13 @@ export class GlyphAtlas {
     const measured = Math.ceil(ctx.measureText(text).width);
     const w = Math.max(1, Math.min(ATLAS, Math.max(measured, cellW)));
     const h = Math.max(1, cellH);
-    if (this.packX + w + 1 > ATLAS) {
-      this.packX = 0;
-      this.packY += this.rowH + 1;
-      this.rowH = 0;
+    const placed = this.packer.place(key, w, h);
+    if (!placed) {
+      this.overflowed = true;
+      return null;
     }
-    if (this.packY + h + 1 > ATLAS) {
-      this.slots.clear();
-      this.packX = 0;
-      this.packY = 0;
-      this.rowH = 0;
-      ctx.clearRect(0, 0, ATLAS, ATLAS);
-    }
-    const x = this.packX;
-    const y = this.packY;
+    const x = placed.x;
+    const y = placed.y;
     ctx.clearRect(x, y, w, h);
     ctx.fillStyle = "#ffffff";
     ctx.font = font;
@@ -247,12 +321,9 @@ export class GlyphAtlas {
         break;
       }
     }
-    const slot = { x, y, w, h, color };
-    this.slots.set(key, slot);
-    this.packX += w + 1;
-    this.rowH = Math.max(this.rowH, h);
+    placed.color = color;
     this.dirtyAtlas = true;
-    return slot;
+    return placed;
   }
 
   begin(): void {

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { PtyraSource, Screen } from "../source.ts";
+import { keysFromEvent } from "./keys.ts";
 import { drawRows, rowEqual, type Metrics } from "./render.ts";
 
 const FONT = "13px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -29,12 +30,15 @@ function paletteEqual(a: Screen["palette"], b: Screen["palette"]): boolean {
 }
 
 export function CellCanvas({ source }: { source: PtyraSource }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastRef = useRef<Screen | null>(null);
+  const metricsRef = useRef<Metrics | null>(null);
 
   useEffect(() => {
+    const wrap = wrapRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) {
+    if (!wrap || !canvas) {
       return;
     }
     const ctx = canvas.getContext("2d");
@@ -44,9 +48,10 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
 
     const paint = (screen: Screen) => {
       const metrics = measure(ctx);
+      metricsRef.current = metrics;
       const cols = screen.rows.reduce((max, row) => Math.max(max, row.length), 0);
-      const width = cols * metrics.cellW;
-      const height = screen.rows.length * metrics.cellH;
+      const width = Math.max(cols * metrics.cellW, wrap.clientWidth || 0);
+      const height = Math.max(screen.rows.length * metrics.cellH, wrap.clientHeight || 0);
       const last = lastRef.current;
       const resized = canvas.width !== width || canvas.height !== height;
       if (resized) {
@@ -87,6 +92,10 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       }
 
       const unique = [...new Set(dirty)].filter((y) => y >= 0 && y < screen.rows.length);
+      if (full) {
+        ctx.fillStyle = "#101216";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       for (const y of unique) {
         ctx.clearRect(0, y * metrics.cellH, canvas.width, metrics.cellH);
       }
@@ -96,12 +105,61 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       lastRef.current = screen;
     };
 
-    return source.subscribe((update) => {
+    const reportSize = () => {
+      const metrics = metricsRef.current ?? measure(ctx);
+      metricsRef.current = metrics;
+      const cols = Math.max(1, Math.floor((wrap.clientWidth || metrics.cellW) / metrics.cellW));
+      const rows = Math.max(1, Math.floor((wrap.clientHeight || metrics.cellH) / metrics.cellH));
+      void source.resize(rows, cols);
+    };
+
+    const onKey = (event: KeyboardEvent) => {
+      const keys = keysFromEvent(event);
+      if (keys === null) {
+        return;
+      }
+      event.preventDefault();
+      void source.sendKeys(keys);
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      const text = event.clipboardData?.getData("text") ?? "";
+      if (text) {
+        void source.paste(text);
+      }
+    };
+
+    canvas.addEventListener("keydown", onKey);
+    canvas.addEventListener("paste", onPaste);
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            reportSize();
+            if (lastRef.current) {
+              paint(lastRef.current);
+            }
+          });
+    observer?.observe(wrap);
+    reportSize();
+
+    const unsub = source.subscribe((update) => {
       if (update.screen) {
         paint(update.screen);
       }
     });
+    canvas.focus();
+    return () => {
+      unsub();
+      observer?.disconnect();
+      canvas.removeEventListener("keydown", onKey);
+      canvas.removeEventListener("paste", onPaste);
+    };
   }, [source]);
 
-  return <canvas ref={canvasRef} tabIndex={0} />;
+  return (
+    <div ref={wrapRef} className="pane-canvas-wrap">
+      <canvas ref={canvasRef} tabIndex={0} data-testid="pane-canvas" />
+    </div>
+  );
 }
