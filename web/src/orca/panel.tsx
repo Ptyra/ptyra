@@ -105,7 +105,7 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
         ) : refused ? (
           <span>{status.message ?? "attach refused"}</span>
         ) : status.server === "running" ? (
-          <span>running</span>
+          <span>ptyra is running</span>
         ) : (
           <span>connecting</span>
         )}
@@ -114,10 +114,10 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
 
       <section className="orca-needs" data-testid="needs-you">
         <div className="h">
-          <span>Needs you</span>
+          <span>Open asks</span>
         </div>
         {asks.length === 0 ? (
-          <div className="needs empty">Nothing needs you</div>
+          <div className="needs empty">No open asks</div>
         ) : (
           asks.map((ask) => (
             <div key={ask.id} className="orca-ask" data-ask-id={ask.id}>

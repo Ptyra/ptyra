@@ -438,10 +438,10 @@ body,
   min-width: 0;
 }
 
+/* The history keeps its natural height so the trimmed note sits right under it. */
 .orca-panel .drawer {
   max-height: none;
-  flex: 1 1 auto;
-  overflow: auto;
+  flex: 0 0 auto;
 }
 
 .orca-panel .h {
@@ -542,7 +542,12 @@ body,
     border-bottom-color: #e6e9ef;
   }
 
-  .orca-ask-error {
+  .orca-ask-error,
+  .orca-panel .meta.err {
     color: #b42318;
+  }
+
+  .orca-panel .needs {
+    color: #1c1f26;
   }
 }
