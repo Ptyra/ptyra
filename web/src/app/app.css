@@ -219,6 +219,120 @@ body,
   background: #101216;
 }
 
+.tiles {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 1px;
+  background: #2a2e37;
+}
+
+.tile {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #101216;
+  border: 1px solid transparent;
+  box-sizing: border-box;
+}
+
+.tile.on {
+  border-color: #4f9dff;
+}
+
+.tile-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 26px;
+  padding: 3px 6px;
+  background: #1d2027;
+  border-bottom: 1px solid #2a2e37;
+  color: #c9ced8;
+}
+
+.tile-id {
+  font-weight: 600;
+}
+
+.tile-host,
+.tile-header .agent-state {
+  color: #7d8596;
+  font-size: 10px;
+}
+
+.tile-btn {
+  border: 0;
+  background: #2a2e37;
+  color: #c9ced8;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.tile-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tile .banner {
+  flex: none;
+}
+
+.tile .pane-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.dialog-back {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+}
+
+.dialog {
+  background: #1d2027;
+  color: #e6e9ef;
+  border: 1px solid #2a2e37;
+  border-radius: 6px;
+  padding: 12px 14px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dialog label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.dialog-error {
+  color: #e06c75;
+  margin: 0;
+}
+
+.recent-dests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .banner {
   background: #2a2414;
   border-bottom: 1px solid #5a4a1e;
@@ -565,4 +679,83 @@ html.light .orca-panel .btn.g {
 html.light .orca-panel .badge {
   background: #fff1c7;
   color: #6b4e00;
+}
+
+html.light,
+html.light body,
+html.light #root,
+html.light .app {
+  background: #f4f5f7;
+  color: #1c1f26;
+}
+
+html.light .top,
+html.light .status,
+html.light .tile-header {
+  background: #ffffff;
+  border-color: #d5d8e0;
+  color: #1c1f26;
+}
+
+html.light .side,
+html.light .drawer {
+  background: #ffffff;
+  border-color: #d5d8e0;
+}
+
+html.light .center,
+html.light .tile,
+html.light .pane-canvas-wrap,
+html.light .overlay {
+  background: #f7f7f7;
+  color: #1c1f26;
+}
+
+html.light .tiles {
+  background: #d5d8e0;
+}
+
+html.light .tile.on {
+  border-color: #2f6fd1;
+}
+
+html.light .tab,
+html.light .tog,
+html.light .workspace-name,
+html.light .tab-name,
+html.light .tile-host,
+html.light .tile-header .agent-state,
+html.light .meta,
+html.light .status {
+  color: #5c6472;
+}
+
+html.light .tab.on,
+html.light .pane.on,
+html.light .tog.on {
+  background: #e6e9ef;
+  color: #1c1f26;
+}
+
+html.light .tile-btn {
+  background: #e6e9ef;
+  color: #1c1f26;
+}
+
+html.light .dialog {
+  background: #ffffff;
+  color: #1c1f26;
+  border-color: #d5d8e0;
+}
+
+html.light .search {
+  background: #f4f5f7;
+  border-color: #d5d8e0;
+  color: #1c1f26;
+}
+
+html.light .banner {
+  background: #fff6de;
+  border-color: #e0c56e;
+  color: #5a4308;
 }

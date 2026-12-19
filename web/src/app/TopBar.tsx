@@ -13,11 +13,13 @@ function tabState(tab: TreeNode["tabs"][number], asks: Ask[]): string {
   if (asks.some((ask) => tab.panes.some((pane) => pane.id === ask.pane))) {
     return "blocked";
   }
-  const reported = tab.panes.map((pane) => pane.state).find((state) => state && state !== "unknown");
+  const reported = tab.panes
+    .map((pane) => pane.occupant ? pane.state : pane.agent?.state)
+    .find((state) => state && state !== "unknown");
   if (reported) {
     return reported;
   }
-  if (tab.panes.some((pane) => pane.occupant)) {
+  if (tab.panes.some((pane) => pane.occupant || pane.agent)) {
     return "unknown";
   }
   return "unknown";

@@ -60,7 +60,7 @@ export function HistoryDrawer({
               setFound(null);
               return;
             }
-            void source.searchBlocks(next).then(setFound);
+            void source.searchBlocks(pane ?? "", next).then(setFound);
           }}
         />
       </div>

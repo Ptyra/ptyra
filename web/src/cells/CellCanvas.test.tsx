@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
 import type { Cell, Color, PtyraSource, Screen } from "../source.ts";
+import { stubSource } from "../stub-source.ts";
 import { CellCanvas } from "./CellCanvas.tsx";
 
 const originalGetContext = HTMLCanvasElement.prototype.getContext;
@@ -77,22 +78,12 @@ function promptScreen(): Screen {
 
 function editorSource(editor: string | undefined): PtyraSource {
   const screen = promptScreen();
-  return {
+  return stubSource({
     subscribe(listener) {
       listener({ screen, editor });
       return () => {};
     },
-    async show() {},
-    async sendKeys() {},
-    async paste() {},
-    async answer() {},
-    async focus() {},
-    async resize() {},
-    async createTab() {},
-    async searchBlocks() {
-      return [];
-    },
-  };
+  });
 }
 
 function stubCanvas(): void {
@@ -111,26 +102,20 @@ function inputSource(): PtyraSource & { sent: string[]; pasted: string[] } {
   const pasted: string[] = [];
   const screen = promptScreen();
   return {
+    ...stubSource({
+      subscribe(listener) {
+        listener({ screen });
+        return () => {};
+      },
+      async sendKeys(_pane, keys) {
+        sent.push(keys);
+      },
+      async paste(_pane, text) {
+        pasted.push(text);
+      },
+    }),
     sent,
     pasted,
-    subscribe(listener) {
-      listener({ screen });
-      return () => {};
-    },
-    async show() {},
-    async sendKeys(keys) {
-      sent.push(keys);
-    },
-    async paste(text) {
-      pasted.push(text);
-    },
-    async answer() {},
-    async focus() {},
-    async resize() {},
-    async createTab() {},
-    async searchBlocks() {
-      return [];
-    },
   };
 }
 
@@ -283,7 +268,7 @@ describe("CellCanvas", () => {
     const second = { ...promptScreen(), pane: "p2", seq: 2 };
     const listeners = new Set<Parameters<PtyraSource["subscribe"]>[0]>();
     const resized: { rows: number; cols: number }[] = [];
-    const source: PtyraSource = {
+    const source: PtyraSource = stubSource({
       subscribe(listener) {
         listeners.add(listener);
         listener({ screen: first, shown: "p1" });
@@ -291,19 +276,10 @@ describe("CellCanvas", () => {
           listeners.delete(listener);
         };
       },
-      async show() {},
-      async sendKeys() {},
-      async paste() {},
-      async answer() {},
-      async focus() {},
-      async resize(rows, cols) {
+      async resize(_pane, rows, cols) {
         resized.push({ rows, cols });
       },
-      async createTab() {},
-      async searchBlocks() {
-        return [];
-      },
-    };
+    });
     render(<CellCanvas source={source} />);
     await screen.findByTestId("pane-canvas");
     await waitFor(() => expect(resized.length).toBeGreaterThan(0));

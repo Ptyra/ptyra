@@ -1,0 +1,373 @@
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { createMockSource, type MockInit } from "../mock-source.ts";
+import type { PtyraSource } from "../source.ts";
+import { App } from "./App.tsx";
+import { SPLIT_FULL } from "./tiles.ts";
+
+afterEach(() => {
+  cleanup();
+});
+
+function tiled(init: MockInit = {}) {
+  return createMockSource({
+    shown: "p1",
+    asks: [],
+    blocks: [],
+    panes: [
+      { id: "p1", cwd: "/tmp", lines: ["p1-screen"] },
+      { id: "p2", cwd: "/tmp", lines: ["p2-screen"] },
+      { id: "p3", cwd: "/tmp", occupant: "builder", state: "unknown", lines: ["p3-screen"] },
+    ],
+    tiles: { dir: "right", groups: [["p1", "p3"], ["p2"]] },
+    ...init,
+  });
+}
+
+function spy(base: PtyraSource) {
+  const calls = {
+    sendKeys: [] as { pane: string; keys: string }[],
+    paste: [] as { pane: string; text: string }[],
+    answer: [] as { pane: string; id: string; choice: string }[],
+    openTile: [] as string[],
+    closeTile: [] as string[],
+    split: [] as { pane: string; direction: string; ssh?: string }[],
+    remember: [] as string[],
+    closePane: [] as string[],
+    zoom: [] as string[],
+  };
+  const source: PtyraSource & { calls: typeof calls } = {
+    ...base,
+    calls,
+    async sendKeys(pane, keys) {
+      calls.sendKeys.push({ pane, keys });
+      await base.sendKeys(pane, keys);
+    },
+    async paste(pane, text) {
+      calls.paste.push({ pane, text });
+      await base.paste(pane, text);
+    },
+    async answer(pane, id, choice) {
+      calls.answer.push({ pane, id, choice });
+      await base.answer(pane, id, choice);
+    },
+    async openTile(pane) {
+      calls.openTile.push(pane);
+      await base.openTile(pane);
+    },
+    async closeTile(pane) {
+      calls.closeTile.push(pane);
+      await base.closeTile(pane);
+    },
+    async split(pane, direction, ssh) {
+      calls.split.push({ pane, direction, ssh });
+      return base.split(pane, direction, ssh);
+    },
+    async rememberDestination(dest) {
+      calls.remember.push(dest);
+      await base.rememberDestination(dest);
+    },
+    async closePane(pane) {
+      calls.closePane.push(pane);
+      await base.closePane(pane);
+    },
+    async zoom(pane) {
+      calls.zoom.push(pane);
+      await base.zoom(pane);
+    },
+  };
+  return source;
+}
+
+describe("tiled desktop UI", () => {
+  it("tiles_render_each_pane", async () => {
+    render(<App source={tiled()} panels={{ navigator: true, history: true }} />);
+    await waitFor(() => expect(screen.getByTestId("tile-p1")).toBeVisible());
+    expect(screen.getByTestId("tile-header-p1")).toHaveTextContent("p1");
+    expect(screen.getByTestId("tile-header-p3")).toHaveTextContent("p3");
+    expect(screen.getByTestId("tile-header-p2")).toHaveTextContent("p2");
+    expect(screen.getByTestId("tile-p1")).toHaveAttribute("data-col", "0");
+    expect(screen.getByTestId("tile-p1")).toHaveAttribute("data-row", "0");
+    expect(screen.getByTestId("tile-p3")).toHaveAttribute("data-col", "0");
+    expect(screen.getByTestId("tile-p3")).toHaveAttribute("data-row", "1");
+    expect(screen.getByTestId("tile-p2")).toHaveAttribute("data-col", "1");
+    expect(screen.getByTestId("tile-p2")).toHaveAttribute("data-row", "0");
+    expect(screen.getByTestId("pane-canvas-p1")).toBeInTheDocument();
+    expect(screen.getByTestId("pane-canvas-p3")).toBeInTheDocument();
+    expect(screen.getByTestId("pane-canvas-p2")).toBeInTheDocument();
+  });
+
+  it("keys_go_only_to_the_focused_tile", async () => {
+    const user = userEvent.setup();
+    const source = spy(tiled());
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(screen.getByTestId("tile-p3"));
+    const input = screen.getByTestId("pane-input");
+    input.focus();
+    await user.keyboard("x");
+    expect(source.calls.sendKeys).toEqual([{ pane: "p3", keys: "x" }]);
+  });
+
+  it("clicking_a_tile_sends_nothing", async () => {
+    const user = userEvent.setup();
+    const source = spy(tiled());
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(screen.getByTestId("tile-p2"));
+    expect(screen.getByTestId("tile-p2").className).toMatch(/\bon\b/);
+    expect(source.calls.sendKeys).toEqual([]);
+    expect(source.calls.paste).toEqual([]);
+  });
+
+  it("keys_follow_focus_at_keypress", async () => {
+    const user = userEvent.setup();
+    const source = spy(tiled());
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await waitFor(() => expect(screen.getByTestId("tile-p1")).toBeVisible());
+    screen.getByTestId("pane-input").focus();
+    await user.keyboard("a");
+    await user.click(screen.getByTestId("tile-p2"));
+    screen.getByTestId("pane-input").focus();
+    await user.keyboard("b");
+    expect(source.calls.sendKeys).toEqual([
+      { pane: "p1", keys: "a" },
+      { pane: "p2", keys: "b" },
+    ]);
+  });
+
+  it("ask_banner_over_its_tile_only", async () => {
+    const user = userEvent.setup();
+    const source = spy(
+      tiled({
+        asks: [{ id: "ask-2", pane: "p2", prompt: "Ship it?", choices: ["Yes", "No"] }],
+      }),
+    );
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    const tile = screen.getByTestId("tile-p2");
+    expect(within(tile).getByTestId("ask-banner")).toHaveTextContent("Ship it?");
+    expect(within(screen.getByTestId("tile-p1")).queryByTestId("ask-banner")).toBeNull();
+    expect(within(screen.getByTestId("tile-p3")).queryByTestId("ask-banner")).toBeNull();
+    await user.click(within(tile).getByRole("button", { name: "Yes" }));
+    expect(source.calls.answer).toEqual([{ pane: "p2", id: "ask-2", choice: "Yes" }]);
+    await user.click(screen.getByTestId("pane-canvas-p2"));
+    expect(source.calls.answer).toEqual([{ pane: "p2", id: "ask-2", choice: "Yes" }]);
+  });
+
+  it("split_buttons_and_menu_disable_when_full", async () => {
+    const { rerender } = render(
+      <App
+        source={tiled({
+          panes: [
+            { id: "p1" },
+            { id: "p2" },
+            { id: "p3" },
+            { id: "p4" },
+          ],
+          tiles: { dir: "right", groups: [["p1", "p3"], ["p2", "p4"]] },
+        })}
+        panels={{ navigator: false, history: false }}
+      />,
+    );
+    for (const id of ["p1", "p2", "p3", "p4"]) {
+      const header = screen.getByTestId(`tile-header-${id}`);
+      expect(within(header).getAllByTitle(SPLIT_FULL)).toHaveLength(2);
+      for (const button of within(header).getAllByTitle(SPLIT_FULL)) {
+        expect(button).toBeDisabled();
+      }
+    }
+    rerender(
+      <App
+        source={tiled({
+          panes: [{ id: "p1" }, { id: "p2" }],
+          tiles: { dir: "right", groups: [["p1"], ["p2"]] },
+        })}
+        panels={{ navigator: false, history: false }}
+      />,
+    );
+    const header = screen.getByTestId("tile-header-p1");
+    expect(within(header).getByRole("button", { name: "Split right" })).toBeDisabled();
+    expect(within(header).getByRole("button", { name: "Split right" })).toHaveAttribute("title", SPLIT_FULL);
+    expect(within(header).getByRole("button", { name: "Split down" })).toBeEnabled();
+  });
+
+  it("split_on_another_machine_runs_ssh", async () => {
+    const user = userEvent.setup();
+    const source = spy(
+      tiled({
+        panes: [{ id: "p1" }],
+        tiles: { dir: "right", groups: [["p1"]] },
+        destinations: ["old-box"],
+      }),
+    );
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Split down" }));
+    expect(screen.getByTestId("split-dialog")).toBeVisible();
+    await user.click(screen.getByLabelText("Another machine"));
+    expect(screen.getByRole("button", { name: "old-box" })).toBeVisible();
+    await user.clear(screen.getByTestId("ssh-destination"));
+    await user.type(screen.getByTestId("ssh-destination"), "mac-mini");
+    await user.click(screen.getByRole("button", { name: "Split" }));
+    await waitFor(() => expect(source.calls.split).toEqual([{ pane: "p1", direction: "below", ssh: "mac-mini" }]));
+    expect(source.calls.remember).toEqual(["mac-mini"]);
+  });
+
+  it("failed_ssh_destination_is_not_remembered", async () => {
+    const user = userEvent.setup();
+    const source = spy(
+      tiled({
+        panes: [{ id: "p1" }],
+        tiles: { dir: "right", groups: [["p1"]] },
+        splitError: "ssh failed",
+      }),
+    );
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Split down" }));
+    await user.click(screen.getByLabelText("Another machine"));
+    await user.type(screen.getByTestId("ssh-destination"), "missing-host");
+    await user.click(screen.getByRole("button", { name: "Split" }));
+    await waitFor(() => expect(screen.getByTestId("split-error")).toHaveTextContent("ssh failed"));
+    expect(source.calls.remember).toEqual([]);
+  });
+
+  it("closed_tile_moves_focus_and_drops_its_session", async () => {
+    const user = userEvent.setup();
+    const base = tiled();
+    const source = spy(base);
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(screen.getByTestId("tile-p3"));
+    await base.closePane("p3");
+    await waitFor(() => expect(source.calls.closeTile).toContain("p3"));
+    await waitFor(() => expect(screen.queryByTestId("tile-p3")).toBeNull());
+    screen.getByTestId("pane-input").focus();
+    await user.keyboard("z");
+    expect(source.calls.sendKeys.at(-1)).toEqual({ pane: "p1", keys: "z" });
+  });
+
+  it("close_asks_when_a_block_is_running", async () => {
+    const user = userEvent.setup();
+    const source = spy(
+      tiled({
+        blocks: [
+          {
+            id: "b-run",
+            pane: "p1",
+            command: "sleep 9",
+            exit: null,
+            durationMs: null,
+            via: "keyboard",
+            principal: "",
+            state: "running",
+          },
+        ],
+      }),
+    );
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Close" }));
+    expect(screen.getByTestId("close-confirm")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(source.calls.closePane).toEqual([]);
+  });
+
+  it("zoom_shows_one_tile", async () => {
+    const user = userEvent.setup();
+    render(<App source={tiled()} panels={{ navigator: false, history: false }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Zoom" }));
+    await waitFor(() => expect(screen.queryByTestId("tile-p2")).toBeNull());
+    expect(screen.getByTestId("tile-p1")).toBeVisible();
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Unzoom" }));
+    await waitFor(() => expect(screen.getByTestId("tile-p2")).toBeVisible());
+  });
+
+  it("history_follows_the_focused_tile", async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        source={tiled({
+          blocks: [
+            {
+              id: "b2",
+              pane: "p2",
+              command: "make",
+              exit: 0,
+              durationMs: 1,
+              via: "keyboard",
+              principal: "",
+              state: "finished",
+            },
+          ],
+        })}
+        panels={{ navigator: false, history: true }}
+      />,
+    );
+    await user.click(screen.getByTestId("tile-p2"));
+    expect(screen.getByTestId("history")).toHaveTextContent("History · p2");
+  });
+
+  it("unknown_agent_in_tile_header_stays_unknown", async () => {
+    render(<App source={tiled()} panels={{ navigator: false, history: false }} />);
+    const mark = screen.getByTestId("tile-agent-p3");
+    expect(mark).toHaveAttribute("data-state", "unknown");
+    expect(mark).toHaveTextContent("unknown");
+    expect(mark.className).not.toMatch(/\bidle\b/);
+  });
+
+  it("navigator_untiled_pane_shows_in_focused_tile", async () => {
+    const user = userEvent.setup();
+    const base = tiled({
+      panes: [
+        { id: "p1" },
+        { id: "p2" },
+        { id: "p3", occupant: "builder", state: "unknown" },
+        { id: "p5", lines: ["untiled"] },
+      ],
+    });
+    const source = spy(base);
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    const before = JSON.stringify(base.tiles());
+    await user.click(screen.getByRole("button", { name: /p5/ }));
+    await waitFor(() => expect(source.calls.openTile).toContain("p5"));
+    expect(JSON.stringify(base.tiles())).toBe(before);
+    expect(screen.getByTestId("tile-p5")).toBeVisible();
+  });
+
+  it("tile_header_shows_reported_agent", async () => {
+    render(
+      <App
+        source={tiled({
+          panes: [
+            { id: "p1", agent: { name: "claude", state: "working" } },
+            { id: "p2" },
+            { id: "p3" },
+          ],
+        })}
+        panels={{ navigator: false, history: false }}
+      />,
+    );
+    expect(screen.getByTestId("tile-agent-p1")).toHaveTextContent("claude working");
+    expect(screen.getByTestId("tile-agent-p1")).toHaveAttribute("data-state", "working");
+  });
+
+  it("navigator_prefers_occupant_state", async () => {
+    render(
+      <App
+        source={tiled({
+          panes: [
+            {
+              id: "p1",
+              occupant: "builder",
+              state: "blocked",
+              agent: { name: "claude", state: "working" },
+            },
+            { id: "p2" },
+            { id: "p3" },
+          ],
+        })}
+        panels={{ navigator: true, history: false }}
+      />,
+    );
+    const mark = screen.getByTestId("agent-state-builder");
+    expect(mark).toHaveAttribute("data-state", "blocked");
+    expect(mark).toHaveTextContent("blocked");
+    expect(screen.queryByTestId("agent-state-claude")).toBeNull();
+  });
+});

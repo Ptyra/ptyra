@@ -23,6 +23,7 @@ fn main() {
             "get_panels",
             "set_panels",
             "snapshot",
+            "set_split_menu",
             "restart",
             "bench_mode",
             "bench_push",

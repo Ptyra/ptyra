@@ -11,6 +11,13 @@ function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+function applyAppearance(): void {
+  const html = document.documentElement;
+  const light = window.matchMedia?.("(prefers-color-scheme: light)").matches ?? false;
+  html.classList.toggle("light", light);
+  html.classList.toggle("dark", !light);
+}
+
 function Root() {
   const [source] = useState<PtyraSource>(() => (inTauri() ? createTauriSource() : createMockSource()));
   const [panels, setPanels] = useState<Panels>(DEFAULT_PANELS);
@@ -41,6 +48,8 @@ async function boot(): Promise<void> {
   if (!root) {
     return;
   }
+  applyAppearance();
+  window.matchMedia?.("(prefers-color-scheme: light)").addEventListener("change", applyAppearance);
   if (inTauri()) {
     try {
       if (await invoke<boolean>("bench_mode")) {

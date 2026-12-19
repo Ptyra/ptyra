@@ -368,12 +368,35 @@ fn read_frames(
                 let Some(info) = items(&frame["panes"]).find(|i| i["id"] == id) else {
                     continue;
                 };
-                let agent = agents.iter().find(|a| a.pane == id);
+                let occupant = agents.iter().find(|a| a.pane == id);
+                let reported = items(&frame["tree"])
+                    .find(|row| row["id"] == id)
+                    .and_then(|row| {
+                        let agent = row.get("agent")?;
+                        if agent.is_null() {
+                            return None;
+                        }
+                        let name = text(&agent["name"]);
+                        if name.is_empty() {
+                            return None;
+                        }
+                        Some(ReportedAgent {
+                            name,
+                            state: agent["state"].as_str().unwrap_or("unknown").into(),
+                        })
+                    });
+                let host = p["ssh"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| p["host"].as_str().map(str::to_owned));
                 panes.push(Pane {
                     id,
                     cwd: info["cwd"].as_str().map(str::to_owned),
-                    occupant: agent.map(|a| a.name.clone()),
-                    state: agent.map(|a| a.state.clone()),
+                    occupant: occupant.map(|a| a.name.clone()),
+                    state: occupant.map(|a| a.state.clone()),
+                    agent: reported,
+                    zoomed: p["zoomed"].as_bool(),
+                    host,
                 });
             }
             let tiles = t

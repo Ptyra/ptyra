@@ -24,6 +24,7 @@
     "allow-set-panels",
     "allow-get-panels",
     "allow-snapshot",
+    "allow-set-split-menu",
     "allow-restart",
     "allow-bench-mode",
     "allow-bench-push",

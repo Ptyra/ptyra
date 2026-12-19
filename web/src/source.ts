@@ -6,12 +6,47 @@ export interface Screen { pane: string; seq: number; buffer: "primary" | "alt"; 
 export interface Ask { id: string; pane: string; occupant?: string; prompt: string; choices: string[] }
 export interface Block { id: string; pane: string; command: string; exit: number | null; durationMs: number | null; via: string; principal: string; state: string }
 export interface Agent { name: string; pane: string; state: string }   // "unknown" stays unknown
-export interface TreeNode { workspace: string; tabs: { id: string; title: string; panes: { id: string; cwd?: string; occupant?: string; state?: string }[] }[] }
+export interface ReportedAgent { name: string; state: string }
+export interface Tiles { dir: string; groups: string[][] }
+export interface TreePane {
+  id: string;
+  cwd?: string;
+  occupant?: string;
+  state?: string;
+  agent?: ReportedAgent | null;
+  zoomed?: boolean;
+  host?: string;
+}
+export interface TreeNode { workspace: string; tabs: { id: string; title: string; tiles?: Tiles | null; panes: TreePane[] }[] }
 export interface Status { lease: string | null; server: "running" | "starting" | "down" | "refused" | "mismatch"; message?: string }
+export type SourceUpdate = {
+  pane?: string;
+  screen?: Screen;
+  tree?: TreeNode[];
+  asks?: Ask[];
+  blocks?: Block[];
+  agents?: Agent[];
+  status?: Status;
+  shown?: string;
+  secret?: boolean;
+  editor?: string | null;
+};
 export interface PtyraSource {
-  subscribe(listener: (u: { screen?: Screen; tree?: TreeNode[]; asks?: Ask[]; blocks?: Block[]; agents?: Agent[]; status?: Status; shown?: string; secret?: boolean; editor?: string | null }) => void): () => void;
-  show(pane: string): Promise<void>; sendKeys(keys: string): Promise<void>; paste(text: string): Promise<void>;
-  answer(askId: string, choice: string): Promise<void>; focus(): Promise<void>; resize(rows: number, cols: number): Promise<void>;
-  createTab(): Promise<void>; searchBlocks(query: string): Promise<Block[]>;
+  subscribe(listener: (u: SourceUpdate) => void): () => void;
+  show?(pane: string): Promise<void>;
+  openTile(pane: string): Promise<void>;
+  closeTile(pane: string): Promise<void>;
+  sendKeys(pane: string, keys: string): Promise<void>;
+  paste(pane: string, text: string): Promise<void>;
+  answer(pane: string, askId: string, choice: string): Promise<void>;
+  focus(pane: string): Promise<void>;
+  resize(pane: string, rows: number, cols: number): Promise<void>;
+  split(pane: string, direction: string, ssh?: string): Promise<string>;
+  closePane(pane: string): Promise<void>;
+  zoom(pane: string): Promise<void>;
+  recentDestinations(): Promise<string[]>;
+  rememberDestination(dest: string): Promise<void>;
+  createTab(): Promise<void>;
+  searchBlocks(pane: string, query: string): Promise<Block[]>;
   restart?(): Promise<void>;
 }

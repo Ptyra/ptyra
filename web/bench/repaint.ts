@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { CellCanvas, setPaintNotice, type PaintNotice } from "../src/cells/CellCanvas.tsx";
 import type { Cell, Color, PtyraSource, Screen } from "../src/source.ts";
+import { stubSource } from "../src/stub-source.ts";
 import "../src/app/app.css";
 
 const COLS = 200;
@@ -87,30 +88,22 @@ function benchSource(): PtyraSource & { push(screen: Screen): void } {
   const listeners = new Set<Listener>();
   let latest: Screen | undefined;
   return {
-    subscribe(listener: Listener) {
-      listeners.add(listener);
-      if (latest) {
-        listener({ screen: latest });
-      }
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    ...stubSource({
+      subscribe(listener: Listener) {
+        listeners.add(listener);
+        if (latest) {
+          listener({ screen: latest });
+        }
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    }),
     push(screen: Screen) {
       latest = screen;
       for (const listener of listeners) {
         listener({ screen });
       }
-    },
-    async show() {},
-    async sendKeys() {},
-    async paste() {},
-    async answer() {},
-    async focus() {},
-    async resize() {},
-    async createTab() {},
-    async searchBlocks() {
-      return [];
     },
   };
 }

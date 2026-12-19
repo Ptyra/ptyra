@@ -1,10 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Block, PtyraSource, Screen } from "./source.ts";
+import type { Block, PtyraSource, Screen, SourceUpdate } from "./source.ts";
 
 type Listener = Parameters<PtyraSource["subscribe"]>[0];
 
-type Update = Parameters<Listener>[0] & {
+type Update = SourceUpdate & {
   screen_rows?: Pick<Screen, "pane" | "seq" | "buffer"> & {
     base_seq: number;
     cursor: Screen["cursor"] | null;
@@ -17,15 +17,28 @@ export function createTauriSource(): PtyraSource {
     subscribe(listener: Listener) {
       let stop: (() => void) | undefined;
       let cancelled = false;
-      let screen: Screen | undefined;
+      const screens = new Map<string, Screen>();
       let pending: Update[] | undefined = [];
       function deliver({ screen_rows: delta, ...update }: Update) {
-        if (update.screen) screen = update.screen;
+        const pane = update.pane ?? update.screen?.pane ?? delta?.pane;
+        let screen = pane ? screens.get(pane) : undefined;
+        if (update.screen) {
+          screen = update.screen;
+        }
         if (delta && screen && screen.pane === delta.pane && screen.seq === delta.base_seq) {
           const rows = delta.rows.length ? screen.rows.slice() : screen.rows;
           for (const row of delta.rows) rows[row.y] = row.cells;
           screen = { ...screen, rows, seq: delta.seq, buffer: delta.buffer, cursor: delta.cursor ?? undefined };
           update.screen = screen;
+        } else if (delta && !update.screen) {
+          return;
+        }
+        if (screen) {
+          screens.set(screen.pane, screen);
+          if (!update.screen) {
+            update.screen = screen;
+          }
+          update.pane = update.pane ?? screen.pane;
         }
         listener(update);
       }
@@ -38,7 +51,7 @@ export function createTauriSource(): PtyraSource {
           return;
         }
         stop = unlisten;
-        const latest = await invoke<Parameters<Listener>[0]>("snapshot");
+        const latest = await invoke<Update>("snapshot");
         if (!cancelled) {
           deliver(latest);
           pending?.forEach(deliver);
@@ -51,28 +64,49 @@ export function createTauriSource(): PtyraSource {
       };
     },
     show(pane) {
-      return invoke("show", { pane });
+      return invoke("open_tile", { pane });
     },
-    sendKeys(keys) {
-      return invoke("send_keys", { keys });
+    openTile(pane) {
+      return invoke("open_tile", { pane });
     },
-    paste(text) {
-      return invoke("paste", { text });
+    closeTile(pane) {
+      return invoke("close_tile", { pane });
     },
-    answer(askId, choice) {
-      return invoke("answer", { askId, choice });
+    sendKeys(pane, keys) {
+      return invoke("send_keys", { pane, keys });
     },
-    focus() {
-      return invoke("focus");
+    paste(pane, text) {
+      return invoke("paste", { pane, text });
     },
-    resize(rows, cols) {
-      return invoke("resize", { rows, cols });
+    answer(pane, askId, choice) {
+      return invoke("answer", { pane, askId, choice });
+    },
+    focus(pane) {
+      return invoke("focus", { pane });
+    },
+    resize(pane, rows, cols) {
+      return invoke("resize", { pane, rows, cols });
+    },
+    split(pane, direction, ssh) {
+      return invoke<string>("split", { pane, direction, ssh: ssh ?? null });
+    },
+    closePane(pane) {
+      return invoke("close_pane", { pane });
+    },
+    zoom(pane) {
+      return invoke("zoom", { pane });
+    },
+    recentDestinations() {
+      return invoke<string[]>("recent_destinations");
+    },
+    rememberDestination(dest) {
+      return invoke("remember_destination", { dest });
     },
     createTab() {
       return invoke("create_tab");
     },
-    searchBlocks(query) {
-      return invoke<Block[]>("search_blocks", { query });
+    searchBlocks(pane, query) {
+      return invoke<Block[]>("search_blocks", { pane, query });
     },
     restart() {
       return invoke("restart");

@@ -1,5 +1,6 @@
 import type { Ask, Block, TreeNode } from "../source.ts";
 import { stateClass, visibleState } from "./state.ts";
+import { displayAgent } from "./tiles.ts";
 
 export function Navigator({
   tree,
@@ -29,7 +30,8 @@ export function Navigator({
               <div key={tab.id} className="tab-block">
                 <div className="tab-name">{tab.title}</div>
                 {tab.panes.map((pane) => {
-                  const state = visibleState(pane.state);
+                  const agent = displayAgent(pane);
+                  const state = visibleState(agent?.state);
                   const ask = asks.some((item) => item.pane === pane.id);
                   return (
                     <button
@@ -38,13 +40,13 @@ export function Navigator({
                       className={pane.id === shown ? "pane on" : "pane"}
                       onClick={() => onShow(pane.id)}
                     >
-                      <span className={`dot ${stateClass(pane.state)}`} />
+                      <span className={`dot ${stateClass(agent?.state)}`} />
                       <span className="pane-label">
-                        {pane.occupant ?? pane.id}
-                        {pane.occupant ? (
+                        {agent?.name ?? pane.id}
+                        {agent ? (
                           <span
                             className="agent-state"
-                            data-testid={`agent-state-${pane.occupant}`}
+                            data-testid={`agent-state-${agent.name}`}
                             data-state={state}
                           >
                             {state}

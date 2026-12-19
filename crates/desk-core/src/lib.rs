@@ -70,6 +70,13 @@ pub struct Tab {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tiles: Option<Tiles>,
 }
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct ReportedAgent {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub state: String,
+}
 #[derive(Serialize, Clone, Debug)]
 pub struct Pane {
     pub id: String,
@@ -79,6 +86,12 @@ pub struct Pane {
     pub occupant: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<ReportedAgent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoomed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Agent {

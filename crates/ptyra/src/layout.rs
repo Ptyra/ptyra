@@ -277,6 +277,8 @@ impl Layout {
                 "id": pane.id,
                 "tab": pane.tab,
                 "zoomed": pane.zoomed,
+                "host": pane.host,
+                "ssh": pane.ssh.as_ref().and_then(|args| args.last()),
             })).collect::<Vec<_>>(),
         })
     }
@@ -581,9 +583,10 @@ impl Layout {
             .find(|item| item.id == pane && !item.ended)?
             .tab
             .clone();
+        let already = self.panes.iter().any(|item| item.id == pane && item.zoomed);
         for item in &mut self.panes {
             if item.tab == tab && !item.ended {
-                item.zoomed = item.id == pane;
+                item.zoomed = !already && item.id == pane;
             }
         }
         self.push();

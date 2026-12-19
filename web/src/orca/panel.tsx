@@ -64,8 +64,9 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
   }, [source]);
 
   const answer = (id: string, choice: string) => {
+    const pane = asks.find((ask) => ask.id === id)?.pane ?? "";
     void source
-      .answer(id, choice)
+      .answer(pane, id, choice)
       .then(() => {
         setErrors((current) => {
           if (!(id in current)) {
@@ -139,7 +140,7 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
             asks={asks}
             blocks={blocks}
             onShow={(pane) => {
-              void source.show(pane);
+              void source.show?.(pane);
             }}
           />
 

@@ -126,17 +126,24 @@ function muxSource(live: PtyraSource, allowLive: { current: boolean }): MuxSourc
         listener({ screen });
       }
     },
-    show: (pane) => live.show(pane),
-    sendKeys: (keys) => {
+    show: (pane) => live.show?.(pane) ?? live.openTile(pane),
+    openTile: (pane) => live.openTile(pane),
+    closeTile: (pane) => live.closeTile(pane),
+    sendKeys: (pane, keys) => {
       trail.push(`${Math.round(performance.now())}:SEND${JSON.stringify(keys)}`);
-      return live.sendKeys(keys);
+      return live.sendKeys(pane, keys);
     },
-    paste: (text) => live.paste(text),
-    answer: (id, choice) => live.answer(id, choice),
-    focus: () => live.focus(),
-    resize: (rows, cols) => live.resize(rows, cols),
+    paste: (pane, text) => live.paste(pane, text),
+    answer: (pane, id, choice) => live.answer(pane, id, choice),
+    focus: (pane) => live.focus(pane),
+    resize: (pane, rows, cols) => live.resize(pane, rows, cols),
+    split: (pane, direction, ssh) => live.split(pane, direction, ssh),
+    closePane: (pane) => live.closePane(pane),
+    zoom: (pane) => live.zoom(pane),
+    recentDestinations: () => live.recentDestinations(),
+    rememberDestination: (dest) => live.rememberDestination(dest),
     createTab: () => live.createTab(),
-    searchBlocks: (query) => live.searchBlocks(query),
+    searchBlocks: (pane, query) => live.searchBlocks(pane, query),
     restart: live.restart ? () => live.restart!() : undefined,
   };
 }
@@ -200,12 +207,16 @@ function insertCol(screen: Screen, row: number): number {
   return col;
 }
 
+function benchPane(): string {
+  return lastNotice?.screen.pane ?? "";
+}
+
 async function leavePrompt(source: PtyraSource): Promise<void> {
   // At a verified prompt the server holds printable keys in the line editor
   // and writes nothing to the PTY, so the canvas never sees an echo. A
   // foreground sleep yields the editor; the tty still echoes each key.
   await withTimeout(promptReady, ATTACH_TIMEOUT_MS, "first prompt");
-  await source.sendKeys("sleep 120\r");
+  await source.sendKeys(benchPane(), "sleep 120\r");
   await armWait(
     (notice) => notice.screen.rows.some((_, row) => rowText(notice.screen, row).includes("sleep 120")),
     ATTACH_TIMEOUT_MS,
@@ -231,7 +242,7 @@ async function leavePrompt(source: PtyraSource): Promise<void> {
       800,
       "echo probe",
     );
-    await source.sendKeys(probe);
+    await source.sendKeys(benchPane(), probe);
     try {
       await painted;
       const erased = armWait(
@@ -239,12 +250,12 @@ async function leavePrompt(source: PtyraSource): Promise<void> {
         KEY_TIMEOUT_MS,
         "echo probe erase",
       );
-      const erasing = source.sendKeys("\x7f");
+      const erasing = source.sendKeys(benchPane(), "\x7f");
       await erased;
       await erasing;
       return;
     } catch {
-      await source.sendKeys("\x7f");
+      await source.sendKeys(benchPane(), "\x7f");
       await new Promise((resolve) => window.setTimeout(resolve, 100));
     }
   }
@@ -266,7 +277,7 @@ async function clearEcho(source: PtyraSource, ch: string): Promise<void> {
       1000,
       "erase echo",
     );
-    const erasing = source.sendKeys("\x7f");
+    const erasing = source.sendKeys(benchPane(), "\x7f");
     try {
       await erased;
       await erasing;
@@ -300,7 +311,7 @@ async function measureKeys(source: PtyraSource): Promise<number[]> {
     const col = insertCol(ready, row);
     const width = ready.rows[row]?.length ?? 80;
     if (typed > 0 && col >= width - 2) {
-      await source.sendKeys("\x7f".repeat(typed));
+      await source.sendKeys(benchPane(), "\x7f".repeat(typed));
       await armWait((notice) => insertCol(notice.screen, row) === 0, KEY_TIMEOUT_MS, "line clear");
       typed = 0;
       i -= 1;
@@ -317,7 +328,7 @@ async function measureKeys(source: PtyraSource): Promise<number[]> {
       `key ${i} row=${row} col=${col} before=${JSON.stringify(beforeText.trimEnd())} cursorWas=${cursor.row},${cursor.col}`,
     );
     const t0 = performance.now();
-    const sending = source.sendKeys(ch);
+    const sending = source.sendKeys(benchPane(), ch);
     const notice = await painted;
     await sending;
     const dt = notice.at - t0;
@@ -326,7 +337,7 @@ async function measureKeys(source: PtyraSource): Promise<number[]> {
       times.push(dt);
     }
     if (typed >= 40) {
-      await source.sendKeys("\x7f".repeat(typed));
+      await source.sendKeys(benchPane(), "\x7f".repeat(typed));
       await armWait(
         (notice) => !rowText(notice.screen, row).includes(ch),
         KEY_TIMEOUT_MS,
@@ -336,7 +347,7 @@ async function measureKeys(source: PtyraSource): Promise<number[]> {
     }
   }
   if (typed > 0) {
-    await source.sendKeys("\x7f".repeat(typed));
+    await source.sendKeys(benchPane(), "\x7f".repeat(typed));
   }
   return times;
 }

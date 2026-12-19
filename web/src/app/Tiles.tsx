@@ -1,0 +1,124 @@
+import type { MutableRefObject } from "react";
+import { CellCanvas } from "../cells/CellCanvas.tsx";
+import type { Ask, PtyraSource, Screen, TreeNode } from "../source.ts";
+import { AskBanner } from "./AskBanner.tsx";
+import { TileHeader } from "./TileHeader.tsx";
+import { canSplit, paneOf, positionOf, tabOf, tiledIds, zoomedPane, type Tab } from "./tiles.ts";
+
+export type TileSlot = { slot: string; shown: string };
+
+export function slotsFor(
+  tree: TreeNode[],
+  focused: string | undefined,
+  shownBySlot: Record<string, string>,
+): { tab: Tab | undefined; slots: TileSlot[]; zoomed: string | undefined } {
+  const tab = tabOf(tree, focused);
+  const zoomed = zoomedPane(tab);
+  const ids = zoomed ? [zoomed] : tiledIds(tab);
+  const fallback = focused ?? ids[0];
+  const slots = (ids.length > 0 ? ids : fallback ? [fallback] : []).map((slot) => ({
+    slot,
+    shown: shownBySlot[slot] ?? slot,
+  }));
+  return { tab, slots, zoomed };
+}
+
+export function Tiles({
+  source,
+  tree,
+  asks,
+  screens,
+  focused,
+  focusedRef,
+  shownBySlot,
+  blocked,
+  onFocus,
+  onSplit,
+  onZoom,
+  onClose,
+  onAnswer,
+}: {
+  source: PtyraSource;
+  tree: TreeNode[];
+  asks: Ask[];
+  screens: Record<string, Screen>;
+  focused: string | undefined;
+  focusedRef: MutableRefObject<string | undefined>;
+  shownBySlot: Record<string, string>;
+  blocked: boolean;
+  onFocus: (slot: string, shown: string) => void;
+  onSplit: (slot: string, direction: "right" | "below") => void;
+  onZoom: (pane: string) => void;
+  onClose: (pane: string) => void;
+  onAnswer: (pane: string, askId: string, choice: string) => void;
+}) {
+  const { tab, slots, zoomed } = slotsFor(tree, focused, shownBySlot);
+  const tiles = tab?.tiles ?? undefined;
+  const cols = !tiles
+    ? 1
+    : tiles.dir === "right"
+      ? Math.max(1, tiles.groups.length)
+      : Math.max(1, ...tiles.groups.map((group) => group.length));
+  const rows = !tiles
+    ? 1
+    : tiles.dir === "below"
+      ? Math.max(1, tiles.groups.length)
+      : Math.max(1, ...tiles.groups.map((group) => group.length));
+
+  return (
+    <div
+      className={zoomed ? "tiles zoomed" : "tiles"}
+      data-testid="tiles"
+      style={{
+        gridTemplateColumns: `repeat(${zoomed ? 1 : cols}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${zoomed ? 1 : rows}, minmax(0, 1fr))`,
+      }}
+    >
+      {slots.map(({ slot, shown }) => {
+        const pos = !zoomed && tiles ? positionOf(tiles, slot) : { col: 0, row: 0, colSpan: 1, rowSpan: 1 };
+        const pane = paneOf(tree, shown);
+        const ask = asks.find((item) => item.pane === shown);
+        const isFocused = focused === shown || focused === slot;
+        const splitPane = slot;
+        return (
+          <div
+            key={slot}
+            className={isFocused ? "tile on" : "tile"}
+            data-testid={`tile-${shown}`}
+            data-slot={slot}
+            data-col={pos?.col ?? 0}
+            data-row={pos?.row ?? 0}
+            style={{
+              gridColumn: `${(pos?.col ?? 0) + 1} / span ${pos?.colSpan ?? 1}`,
+              gridRow: `${(pos?.row ?? 0) + 1} / span ${pos?.rowSpan ?? 1}`,
+            }}
+            onMouseDown={() => onFocus(slot, shown)}
+          >
+            <TileHeader
+              pane={pane}
+              shown={shown}
+              canRight={canSplit(tiles, splitPane, "right")}
+              canBelow={canSplit(tiles, splitPane, "below")}
+              zoomed={zoomed === shown || zoomed === slot}
+              onSplit={(direction) => onSplit(slot, direction)}
+              onZoom={() => onZoom(shown)}
+              onClose={() => onClose(shown)}
+            />
+            {ask ? (
+              <AskBanner ask={ask} onAnswer={(id, choice) => onAnswer(shown, id, choice)} />
+            ) : null}
+            {blocked ? null : (
+              <CellCanvas
+                source={source}
+                pane={shown}
+                screen={screens[shown]}
+                focused={isFocused}
+                focusedRef={focusedRef}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

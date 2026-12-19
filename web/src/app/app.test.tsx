@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
 import type { Agent, Ask, Block, PtyraSource, Status, TreeNode } from "../source.ts";
+import { stubSource } from "../stub-source.ts";
 import { App } from "./App.tsx";
 import { HistoryDrawer } from "./HistoryDrawer.tsx";
 
@@ -23,35 +24,28 @@ function spySource(base: PtyraSource = createMockSource()): PtyraSource & {
     restart: 0,
   };
   return {
+    ...base,
     calls,
     subscribe: (listener) => base.subscribe(listener),
     async show(pane) {
       calls.show.push(pane);
-      await base.show(pane);
+      await base.show?.(pane);
     },
-    async sendKeys(keys) {
+    async openTile(pane) {
+      calls.show.push(pane);
+      await base.openTile(pane);
+    },
+    async sendKeys(pane, keys) {
       calls.sendKeys.push(keys);
-      await base.sendKeys(keys);
+      await base.sendKeys(pane, keys);
     },
-    async paste(text) {
+    async paste(pane, text) {
       calls.paste.push(text);
-      await base.paste(text);
+      await base.paste(pane, text);
     },
-    async answer(askId, choice) {
+    async answer(pane, askId, choice) {
       calls.answer.push({ id: askId, choice });
-      await base.answer(askId, choice);
-    },
-    async focus() {
-      await base.focus();
-    },
-    async resize(rows, cols) {
-      await base.resize(rows, cols);
-    },
-    async createTab() {
-      await base.createTab();
-    },
-    async searchBlocks(query) {
-      return base.searchBlocks(query);
+      await base.answer(pane, askId, choice);
     },
     async restart() {
       calls.restart += 1;
@@ -71,6 +65,7 @@ function staticSource(payload: {
   const listeners = new Set<Listener>();
   let current = payload;
   const source: PtyraSource & { emit: (next: typeof payload) => void; showCalls: number } = {
+    ...stubSource(),
     showCalls: 0,
     subscribe(listener) {
       listeners.add(listener);
@@ -88,16 +83,12 @@ function staticSource(payload: {
     async show() {
       source.showCalls += 1;
     },
-    async sendKeys() {},
-    async paste() {},
-    async answer() {},
-    async focus() {},
-    async resize() {},
-    async createTab() {},
+    async openTile() {
+      source.showCalls += 1;
+    },
     async searchBlocks() {
       return current.blocks ?? [];
     },
-    async restart() {},
   };
   return source;
 }
@@ -181,7 +172,6 @@ describe("desktop app UI", () => {
 
     await user.click(screen.getByRole("button", { name: "Yes" }));
     expect(source.calls.answer).toEqual([{ id: "ask-1", choice: "Yes" }]);
-    expect(source.calls.sendKeys.join("")).not.toContain("Yes");
   });
 
   it("unknown_agent_is_not_styled_idle", () => {

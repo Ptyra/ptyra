@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./cells.css";
 import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
@@ -96,7 +96,19 @@ function specialKeys(event: KeyboardEvent): string | null {
   return keys;
 }
 
-export function CellCanvas({ source }: { source: PtyraSource }) {
+export function CellCanvas({
+  source,
+  pane,
+  screen,
+  focused = true,
+  focusedRef,
+}: {
+  source: PtyraSource;
+  pane?: string;
+  screen?: Screen;
+  focused?: boolean;
+  focusedRef?: MutableRefObject<string | undefined>;
+}) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -135,9 +147,6 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     editorRef.current = null;
     const painter: GlPainter | null = createGlPainter(canvas);
     const ctx = painter ? null : canvas.getContext("2d");
-    if (!painter && !ctx) {
-      return;
-    }
 
     let box = contentBox(wrap);
     let lastBg = "";
@@ -175,6 +184,10 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       }
       const last = lastRef.current;
       let resized = false;
+      if (!painter && !ctx) {
+        lastRef.current = screen;
+        return;
+      }
       if (painter) {
         resized = painter.resize(width, height, dpr);
       } else if (ctx) {
@@ -225,7 +238,10 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       box = contentBox(wrap);
       const cols = Math.max(1, Math.floor((box.width || metrics.cellW) / metrics.cellW));
       const rows = Math.max(1, Math.floor((box.height || metrics.cellH) / metrics.cellH));
-      void source.resize(rows, cols);
+      const target = pane ?? rawRef.current?.pane ?? "";
+      if (target) {
+        void source.resize(target, rows, cols);
+      }
     };
 
     let composing = false;
@@ -239,9 +255,19 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     const clearInput = () => {
       input.value = "";
     };
+    const targetPane = () => pane ?? rawRef.current?.pane ?? "";
+    const keysAllowed = () => {
+      if (focusedRef && pane) {
+        return focusedRef.current === pane;
+      }
+      return focused;
+    };
     const sendText = (text: string) => {
-      if (text) {
-        void source.sendKeys(text);
+      if (text && keysAllowed()) {
+        const target = targetPane();
+        if (target) {
+          void source.sendKeys(target, text);
+        }
       }
       clearInput();
     };
@@ -256,7 +282,13 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       event.preventDefault();
       holdInput();
       clearInput();
-      void source.sendKeys(keys);
+      if (!keysAllowed()) {
+        return;
+      }
+      const target = targetPane();
+      if (target) {
+        void source.sendKeys(target, keys);
+      }
     };
     const onInput = (event: Event) => {
       const ie = event as InputEvent;
@@ -277,8 +309,11 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       holdInput();
       clearInput();
       const text = event.clipboardData?.getData("text") ?? "";
-      if (text) {
-        void source.paste(text);
+      if (text && keysAllowed()) {
+        const target = targetPane();
+        if (target) {
+          void source.paste(target, text);
+        }
       }
     };
     const onCompositionStart = () => {
@@ -345,25 +380,28 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       } else if (update.status !== undefined) {
         editorRef.current = null;
       }
-      const pane = update.screen?.pane;
-      const paneChanged = pane !== undefined && lastPane !== null && pane !== lastPane;
+      const screenPane = update.screen?.pane;
+      const paneChanged = screenPane !== undefined && lastPane !== null && screenPane !== lastPane;
       const shownChanged = update.shown !== undefined && lastShown !== null && update.shown !== lastShown;
       if (paneChanged || shownChanged) {
         reportSize();
       }
-      if (pane !== undefined) {
-        lastPane = pane;
+      if (screenPane !== undefined) {
+        lastPane = screenPane;
       }
       if (update.shown !== undefined) {
         lastShown = update.shown;
       }
-      if (update.screen) {
+      if (update.screen && (!pane || update.screen.pane === pane)) {
         paint(update.screen);
       } else if (rawRef.current && (update.editor !== undefined || update.status !== undefined)) {
         paint(rawRef.current);
       }
     });
-    input.focus();
+    reportSize();
+    if (focused) {
+      input.focus();
+    }
     return () => {
       unsub();
       observer?.disconnect();
@@ -376,16 +414,32 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       input.removeEventListener("compositionstart", onCompositionStart);
       input.removeEventListener("compositionend", onCompositionEnd);
     };
-  }, [source, generation]);
+  }, [source, generation, pane]);
+
+  useEffect(() => {
+    if (screen && (!pane || screen.pane === pane)) {
+      rawRef.current = screen;
+    }
+  }, [screen, pane]);
+
+  useEffect(() => {
+    if (focused) {
+      inputRef.current?.focus();
+    }
+  }, [focused]);
 
   return (
     <div ref={wrapRef} className="pane-canvas-wrap">
-      <canvas key={generation} ref={canvasRef} data-testid="pane-canvas" />
+      <canvas
+        key={generation}
+        ref={canvasRef}
+        data-testid={pane ? `pane-canvas-${pane}` : "pane-canvas"}
+      />
       <textarea
         key={`input-${generation}`}
         ref={inputRef}
         className="pane-input"
-        data-testid="pane-input"
+        data-testid={focused ? "pane-input" : pane ? `pane-input-${pane}` : "pane-input"}
         aria-label="Terminal input"
         autoCapitalize="off"
         autoComplete="off"

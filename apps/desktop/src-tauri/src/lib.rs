@@ -9,7 +9,10 @@ use std::{
     sync::Mutex,
     thread,
 };
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri::{
+    menu::{Menu, MenuItem, Submenu},
+    AppHandle, Emitter, Manager, RunEvent, State, WindowEvent,
+};
 
 /// Secure event input is on only while the window is active and the shown pane has echo off.
 pub fn secure_input_wanted(active: bool, secret: bool) -> bool {
@@ -67,6 +70,8 @@ pub struct AppState {
     secure: Mutex<Secure>,
     latest: Mutex<Update>,
     screens: Mutex<HashMap<String, Update>>,
+    split_right: Mutex<Option<MenuItem<tauri::Wry>>>,
+    split_down: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
 
 fn merge_update(dst: &mut Update, src: Update) {
@@ -419,6 +424,68 @@ fn read_panels(path: &Path) -> Panels {
         .unwrap_or_default()
 }
 
+fn app_menu(
+    app: &AppHandle,
+) -> tauri::Result<(Menu<tauri::Wry>, MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)> {
+    let menu = Menu::default(app)?;
+    let split_right =
+        MenuItem::with_id(app, "split-right", "Split Right", true, Some("CmdOrCtrl+D"))?;
+    let split_down = MenuItem::with_id(
+        app,
+        "split-down",
+        "Split Down",
+        true,
+        Some("CmdOrCtrl+Shift+D"),
+    )?;
+    let zoom = MenuItem::with_id(app, "zoom", "Zoom", true, Some("CmdOrCtrl+Shift+Enter"))?;
+    let close = MenuItem::with_id(
+        app,
+        "close-pane",
+        "Close Pane",
+        true,
+        Some("CmdOrCtrl+Shift+W"),
+    )?;
+    let left = MenuItem::with_id(
+        app,
+        "focus-left",
+        "Focus Left",
+        true,
+        Some("CmdOrCtrl+Alt+Left"),
+    )?;
+    let right = MenuItem::with_id(
+        app,
+        "focus-right",
+        "Focus Right",
+        true,
+        Some("CmdOrCtrl+Alt+Right"),
+    )?;
+    let up = MenuItem::with_id(app, "focus-up", "Focus Up", true, Some("CmdOrCtrl+Alt+Up"))?;
+    let down = MenuItem::with_id(
+        app,
+        "focus-down",
+        "Focus Down",
+        true,
+        Some("CmdOrCtrl+Alt+Down"),
+    )?;
+    let pane = Submenu::with_items(
+        app,
+        "Pane",
+        true,
+        &[
+            &split_right,
+            &split_down,
+            &zoom,
+            &close,
+            &left,
+            &right,
+            &up,
+            &down,
+        ],
+    )?;
+    menu.append(&pane)?;
+    Ok((menu, split_right, split_down))
+}
+
 fn write_panels(path: &Path, panels: &Panels) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -607,6 +674,22 @@ fn snapshot(state: State<AppState>) -> Result<Update, String> {
 }
 
 #[tauri::command]
+fn set_split_menu(right: bool, down: bool, state: State<AppState>) -> Result<(), String> {
+    if let Some(item) = state
+        .split_right
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+    {
+        item.set_enabled(right).map_err(|e| e.to_string())?;
+    }
+    if let Some(item) = state.split_down.lock().map_err(|e| e.to_string())?.as_ref() {
+        item.set_enabled(down).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     if state.inner.lock().map_err(|e| e.to_string())?.refused {
         return Ok(());
@@ -618,8 +701,9 @@ fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .menu(tauri::menu::Menu::default)
         .setup(|app| {
+            let (menu, split_right, split_down) = app_menu(app.handle())?;
+            app.set_menu(menu)?;
             let bench_home = if bench::enabled() {
                 Some(bench::BenchHome::prepare().map_err(std::io::Error::other)?)
             } else {
@@ -660,6 +744,8 @@ pub fn run() {
                 }),
                 latest: Mutex::new(Update::default()),
                 screens: Mutex::new(HashMap::new()),
+                split_right: Mutex::new(Some(split_right)),
+                split_down: Mutex::new(Some(split_down)),
             };
             app.manage(state);
             if let Some(home) = bench_home {
@@ -693,12 +779,29 @@ pub fn run() {
             get_panels,
             set_panels,
             snapshot,
+            set_split_menu,
             restart,
             bench::bench_mode,
             bench::bench_push,
             bench::bench_done,
             bench::bench_fail
         ])
+        .on_menu_event(|app, event| {
+            let id = event.id().0.as_str();
+            if matches!(
+                id,
+                "split-right"
+                    | "split-down"
+                    | "zoom"
+                    | "close-pane"
+                    | "focus-left"
+                    | "focus-right"
+                    | "focus-up"
+                    | "focus-down"
+            ) {
+                let _ = app.emit("ptyra://menu", id.to_string());
+            }
+        })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(active) => {
                 if let Some(state) = window.try_state::<AppState>() {

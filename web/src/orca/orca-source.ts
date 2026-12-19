@@ -123,13 +123,17 @@ export function createOrcaSource(plugin: OrcaPlugin = pluginFromWindow()): Ptyra
       const state = await plugin.request("select", { pane: next }, TIMEOUT);
       apply(state);
     },
+    async openTile(next) {
+      await this.show?.(next);
+    },
+    async closeTile() {},
     async sendKeys() {
       throw new Error(UNAVAILABLE);
     },
     async paste() {
       throw new Error(UNAVAILABLE);
     },
-    async answer(id, choice) {
+    async answer(_pane, id, choice) {
       await plugin.request("answer", { id, choice }, TIMEOUT);
     },
     async focus() {
@@ -138,11 +142,24 @@ export function createOrcaSource(plugin: OrcaPlugin = pluginFromWindow()): Ptyra
     async resize() {
       throw new Error(UNAVAILABLE);
     },
+    async split() {
+      throw new Error(UNAVAILABLE);
+    },
+    async closePane() {
+      throw new Error(UNAVAILABLE);
+    },
+    async zoom() {
+      throw new Error(UNAVAILABLE);
+    },
+    async recentDestinations() {
+      return [];
+    },
+    async rememberDestination() {},
     async createTab() {
       throw new Error(UNAVAILABLE);
     },
-    async searchBlocks(query) {
-      const found = await plugin.request("search", { pane: pane ?? "", query }, TIMEOUT);
+    async searchBlocks(target, query) {
+      const found = await plugin.request("search", { pane: target || pane || "", query }, TIMEOUT);
       return Array.isArray(found) ? (found as Block[]) : [];
     },
   };
