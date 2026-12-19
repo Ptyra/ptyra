@@ -38,3 +38,9 @@ The Intended end-to-end suite runs the worker against a separate debug server in
 ```sh
 npm --prefix apps/orca run e2e
 ```
+
+The same command also runs the browser suite, written with `@intendedjs/playwright`. It loads the built panel (`npm --prefix web run build:orca`) in Chromium at Orca's 360 px width, connects it to the real worker and a temporary server, and drives it by clicking and typing. Open ptyra is caught by the test and never starts the app. Install Playwright's Chromium once with `npx --prefix apps/orca playwright install chromium`. To run only the browser suite:
+
+```sh
+npm --prefix apps/orca run e2e:panel
+```

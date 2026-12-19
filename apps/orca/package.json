@@ -3,9 +3,11 @@
   "type": "module",
   "scripts": {
     "test": "node --test worker/*.test.mjs",
-    "e2e": "intended"
+    "e2e": "intended",
+    "e2e:panel": "intended e2e/panel.intent.ts"
   },
   "devDependencies": {
+    "@intendedjs/playwright": "0.2.1",
     "intended": "0.1.3"
   }
 }

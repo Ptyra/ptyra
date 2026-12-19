@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -93,11 +93,15 @@ export const panel = steps("a connected Orca panel", it => it.given(server)
     t.cleanup(() => stop(child));
     await once(child, "spawn");
     const posts: Post[] = [];
+    const events = new EventEmitter<{ post: [Post] }>();
     const replies: { result?: unknown; error?: string }[] = [];
+    let sent = 0;
     createInterface({ input: child.stdout }).on("line", line => {
       const message = JSON.parse(line);
-      if (message.name) posts.push(message);
-      else replies.push(message);
+      if (message.name) {
+        posts.push(message);
+        events.emit("post", message);
+      } else replies.push(message);
     });
     const last = () => posts.at(-1)?.payload;
     const describe = () => inspect(last(), { depth: 7, maxArrayLength: 4, maxStringLength: 100 });
@@ -111,16 +115,18 @@ export const panel = steps("a connected Orca panel", it => it.given(server)
         return s;
       }, { timeout, interval: 20 });
     }
-    async function request(name: string, input: object) {
+    async function request(name: string, input: unknown, options?: { timeoutMs?: number }) {
+      // The host replies in order even when keystrokes start overlapping searches.
+      const index = sent++;
       child.stdin.write(JSON.stringify({ name, input }) + "\n");
       const reply = await t.waitFor(() => {
-        const next = replies.shift();
+        const next = replies[index];
         if (!next) throw new Error(`expected ${name} reply, last post: ${describe()}`);
         return next;
-      }, { timeout: 5000, interval: 10 });
+      }, { timeout: options?.timeoutMs ?? 5000, interval: 10 });
       if (reply.error) throw new Error(reply.error);
       return reply.result;
     }
     await posted("running", s => s.status.server === "running");
-    return { posts, posted, request };
+    return { posts, posted, request, events };
   }));
