@@ -1,5 +1,6 @@
 //! Grid socket session. One dirty frame per client. Scrollback is pull.
 
+use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -58,6 +59,7 @@ pub struct Publish {
 }
 
 struct HelloMsg {
+    binding: Option<(String, String)>,
     proto: u32,
     token: Option<String>,
     principal: Option<String>,
@@ -75,6 +77,8 @@ struct Event {
 }
 
 struct Client {
+    view: Option<String>,
+    pane: String,
     id: String,
     peer: Option<u32>,
     caps: Vec<String>,
@@ -95,7 +99,7 @@ pub struct Grid {
     busy: bool,
     integration: bool,
     account: Option<String>,
-    raw: Vec<u8>,
+    raw: HashMap<String, Vec<u8>>,
     palette: [Option<[u8; 3]>; 256],
 }
 
@@ -110,18 +114,48 @@ impl Grid {
             busy: false,
             integration: true,
             account: None,
-            raw: Vec::new(),
+            raw: HashMap::new(),
             palette: [None; 256],
         }
     }
 
-    pub fn set_primary(&mut self, pane: &str) {
-        self.pane = pane.to_string();
-        self.raw.clear();
+    pub fn follow_views(&mut self, bus: &crate::Bus) -> Vec<String> {
+        bus.primary().clone_into(&mut self.pane);
+        let mut changed = Vec::new();
         for client in &mut self.clients {
-            client.force_snapshot = true;
-            client.dirty = None;
+            let pane = client
+                .view
+                .as_deref()
+                .and_then(|v| bus.grid_pane(v, None))
+                .unwrap_or(bus.primary());
+            if client.pane != pane {
+                pane.clone_into(&mut client.pane);
+                client.force_snapshot = true;
+                client.in_flight = None;
+                client.dirty = None;
+                changed.push(client.id.clone());
+            }
         }
+        changed
+    }
+
+    pub fn disconnect(&mut self, id: &str) {
+        self.clients.retain(|c| c.id != id);
+    }
+
+    pub fn pane_for(&self, id: &str) -> Option<&str> {
+        self.clients
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.pane.as_str())
+    }
+
+    pub fn ids_for(&self, pane: &str) -> Vec<String> {
+        self.clients
+            .iter()
+            .filter(|c| c.pane == pane)
+            .map(|c| c.id.clone())
+            .collect()
     }
 
     pub fn restarted(&self) -> bool {
@@ -155,6 +189,15 @@ impl Grid {
     }
 
     pub fn hello(&mut self, request: &str, peer: Option<u32>) -> Result<Welcome, Fault> {
+        self.hello_with_bus(request, peer, None)
+    }
+
+    pub fn hello_with_bus(
+        &mut self,
+        request: &str,
+        peer: Option<u32>,
+        bus: Option<&crate::Bus>,
+    ) -> Result<Welcome, Fault> {
         let msg: HelloMsg = parse_hello(request).map_err(|_| Fault::Rejected)?;
         if msg.proto != PROTO {
             self.closed += 1;
@@ -169,6 +212,15 @@ impl Grid {
                 return Err(Fault::Rejected);
             }
         }
+        let (view, pane) = match msg.binding {
+            Some((view, token)) => {
+                let pane = bus
+                    .and_then(|b| b.grid_pane(&view, Some(&token)))
+                    .ok_or(Fault::Rejected)?;
+                (Some(view), pane.to_owned())
+            }
+            None => (None, self.pane.clone()),
+        };
         let id = format!("c{}", self.next_conn);
         self.next_conn += 1;
         let caps = msg
@@ -177,6 +229,8 @@ impl Grid {
             .filter(|cap| cap == "images" || cap == "kitty")
             .collect();
         self.clients.push(Client {
+            view,
+            pane,
             id: id.clone(),
             peer,
             caps,
@@ -387,14 +441,35 @@ impl Grid {
     }
 
     pub fn write_output(&mut self, bytes: &[u8]) {
-        self.raw.extend_from_slice(bytes);
+        self.raw
+            .entry(self.pane.clone())
+            .or_default()
+            .extend_from_slice(bytes);
     }
 
     pub fn scrollback(&self, raw_off: u64, max_bytes: u64) -> Vec<u8> {
-        let start = usize::try_from(raw_off).unwrap_or(0).min(self.raw.len());
+        self.pane_scrollback(&self.pane, raw_off, max_bytes)
+    }
+
+    pub fn forget_output(&mut self, pane: &str) {
+        self.raw.remove(pane);
+    }
+
+    pub fn append_output(&mut self, pane: &str, bytes: &[u8]) {
+        self.raw
+            .entry(pane.to_owned())
+            .or_default()
+            .extend_from_slice(bytes);
+    }
+
+    pub fn pane_scrollback(&self, pane: &str, raw_off: u64, max_bytes: u64) -> Vec<u8> {
+        let Some(raw) = self.raw.get(pane) else {
+            return vec![];
+        };
+        let start = usize::try_from(raw_off).unwrap_or(0).min(raw.len());
         let end = start.saturating_add(usize::try_from(max_bytes).unwrap_or(0));
-        let end = end.min(self.raw.len());
-        self.raw[start..end].to_vec()
+        let end = end.min(raw.len());
+        raw[start..end].to_vec()
     }
 
     pub fn pushed_history(&self, _id: &str) -> u64 {
@@ -530,7 +605,17 @@ fn parse_hello(request: &str) -> Result<HelloMsg, ()> {
                 .collect()
         })
         .unwrap_or_default();
+    let binding = value
+        .get("view")
+        .map(|view| {
+            Ok::<_, ()>((
+                view.as_str().ok_or(())?.to_owned(),
+                value["view_token"].as_str().ok_or(())?.to_owned(),
+            ))
+        })
+        .transpose()?;
     Ok(HelloMsg {
+        binding,
         proto: u32::try_from(proto).unwrap_or(0),
         token,
         principal,

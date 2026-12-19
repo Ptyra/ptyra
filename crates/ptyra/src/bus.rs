@@ -484,6 +484,14 @@ impl Bus {
             .unwrap_or_default()
     }
 
+    pub(crate) fn grid_pane(&self, id: &str, token: Option<&str>) -> Option<&str> {
+        let view = self.views.iter().find(|view| view.id == id)?;
+        if token.is_some_and(|token| !matches_secret(token, &view.token)) {
+            return None;
+        }
+        Some(view.shown.as_deref().unwrap_or(&self.primary))
+    }
+
     fn view_pane<'a>(&'a self, params: &Value, default: &'a str) -> &'a str {
         self.view(params)
             .and_then(|v| v.shown.as_deref())

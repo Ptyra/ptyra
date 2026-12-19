@@ -26,7 +26,8 @@ pub use chrome::{AskRow, Notice, TreePane, Workspace};
 pub use client::{Desk, HistoryRow, SearchHit};
 pub use gate::{Gate, Kind};
 pub use grid::{
-    bind_user_socket, bind_user_socket_with, dump_rpc, glyph_width, Fault, Flushed, Grid, WidthMode,
+    bind_user_socket, bind_user_socket_with, dump_rpc, glyph_width, Fault, Flushed, Grid, Welcome,
+    WidthMode,
 };
 pub use index::Index;
 pub use layout::Layout;

@@ -167,18 +167,19 @@ fn serve() -> ExitCode {
     if let Some(name) = &account {
         grid.set_account(name);
     }
+    let (hello, hellos) = mpsc::channel();
     let hub = Arc::new(GridHub {
+        hello,
         grid: Mutex::new(grid),
         outs: Mutex::new(HashMap::new()),
-        resize: Mutex::new(None),
+        resize: Mutex::new(HashMap::new()),
         wake: Arc::clone(&wake),
     });
     let grid_hub = Arc::clone(&hub);
     thread::spawn(move || accept_grid(grid_listener, grid_hub));
     let opened = Instant::now();
     let mut seq = 0u64;
-    // The primary changed since the last grid frame.
-    let mut dirty = false;
+
     let mut held: Vec<Held> = Vec::new();
     // Panes with output or an exit this pass, and whether a call ran (M36).
     let mut touched: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -219,10 +220,9 @@ fn serve() -> ExitCode {
         }
         if primary != bus.primary() {
             primary = bus.primary().to_string();
-            hub.grid.lock().expect("grid").set_primary(&primary);
+
             stale.insert(primary.clone());
             last_read.remove(&primary);
-            dirty = true;
         }
         // Panes are only added by bring_up and only removed below, so none is missed.
         for pane in panes.values() {
@@ -230,9 +230,27 @@ fn serve() -> ExitCode {
                 inside.push(pane.pid() as i32);
             }
         }
-        if let Some((rows, cols)) = hub.resize.lock().expect("resize").take() {
-            if let Some(pane) = panes.get_mut(&primary) {
+        hub.follow_views(&bus, &mut seq);
+        for (request, peer, reply) in hellos.try_iter() {
+            let welcome = hub
+                .grid
+                .lock()
+                .expect("grid")
+                .hello_with_bus(&request, peer, Some(&bus));
+            if let Ok(welcome) = &welcome {
+                seq = seq.saturating_add(1);
+                hub.grid
+                    .lock()
+                    .expect("grid")
+                    .paint(&welcome.connection_id, seq, 0, "");
+            }
+            let _ = reply.send(welcome);
+        }
+        for (id, (rows, cols)) in hub.resize.lock().expect("resize").drain() {
+            if let Some(pane) = panes.get_mut(&id) {
                 pane.resize(rows, cols);
+                stale.insert(id.clone());
+                last_read.remove(&id);
             }
         }
         bus.save_layout(&layout_path);
@@ -244,6 +262,7 @@ fn serve() -> ExitCode {
             .collect();
         for id in gone {
             panes.remove(&id);
+            hub.grid.lock().expect("grid").forget_output(&id);
             stale.remove(&id);
             last_read.remove(&id);
             bus.note_images(&id, Vec::new());
@@ -251,8 +270,7 @@ fn serve() -> ExitCode {
         let ids: Vec<String> = panes.keys().cloned().collect();
         let mut alt = false;
         let mut mouse = false;
-        let mut primary_text = String::new();
-        let mut primary_output = Vec::new();
+        let now = u64::try_from(opened.elapsed().as_millis()).unwrap_or(u64::MAX);
         let at = store.out_len();
         for id in &ids {
             if let Some(pane) = panes.get(id) {
@@ -299,19 +317,23 @@ fn serve() -> ExitCode {
             if id == &primary {
                 alt = pane_alt;
                 mouse = pane_mouse;
-                if let Some(text) = &text {
-                    primary_text = text.clone();
+            }
+            if !output.is_empty() || text.is_some() {
+                let mut grid = hub.grid.lock().expect("grid");
+                if !output.is_empty() {
+                    grid.append_output(id, &output);
                 }
-                primary_output = output.clone();
+                seq = seq.saturating_add(1);
+                for client in grid.ids_for(id) {
+                    grid.paint(&client, seq, 0, "");
+                }
             }
             bus.feed(id, &output);
             bus.note_flags(id, pane_alt, pane_mouse);
             if text.is_some() {
                 if let Some(pane) = panes.get(id) {
                     let images = pane.images();
-                    if id == &primary {
-                        publish_images(&hub, id, &images);
-                    }
+                    publish_images(&hub, id, &images);
                     bus.note_images(id, images);
                 }
             }
@@ -319,25 +341,10 @@ fn serve() -> ExitCode {
                 bus.note_screen(id, text);
                 bus.note_primary(id, text, pane_alt);
             }
-        }
-        if !primary_output.is_empty() {
-            hub.grid.lock().expect("grid").write_output(&primary_output);
-        }
-        dirty |= !primary_output.is_empty();
-        // Mode 2026 holds grid frames until the reset, or for at most 150 ms (M33).
-        let hold = panes.get(&primary).is_some_and(PtyPane::held);
-        if dirty && !hold {
-            dirty = false;
-            seq = seq.saturating_add(1);
-            let painted = last_line(&primary_text);
-            let client_ids = hub.grid.lock().expect("grid").ids();
-            for id in client_ids {
-                hub.grid.lock().expect("grid").paint(&id, seq, 0, &painted);
+            let clients = hub.grid.lock().expect("grid").ids_for(id);
+            if !clients.is_empty() {
+                panes[id].with_screen(|screen| publish_grid(&hub, screen, id, clients, now, seq));
             }
-        }
-        let now = u64::try_from(opened.elapsed().as_millis()).unwrap_or(u64::MAX);
-        if let Some(pane) = panes.get(&primary) {
-            pane.with_screen(|screen| publish_grid(&hub, screen, &primary, now, seq));
         }
         // Blocks change on output, on an exit, or on a call. Only those panes are synced.
         for id in bus.open_ids() {
@@ -371,8 +378,6 @@ fn serve() -> ExitCode {
         called = false;
         settle(&mut held, &bus, alt, mouse);
         for (line, reply, peer) in lines {
-            // A call can change any pane. The next pass runs at once and syncs them all.
-            called = true;
             // A frame the caller already has is held until it changes (M36).
             if let Some(after) = frame_after(&line) {
                 let (response, _) = bus.call(&line, alt, mouse);
@@ -388,6 +393,8 @@ fn serve() -> ExitCode {
                 }
                 continue;
             }
+            // A call can change any pane. The next pass runs at once and syncs them all.
+            called = true;
             // A model call can take seconds. It runs beside the loop so panes keep painting.
             if let Some(job) = Bus::model_job(&line) {
                 thread::spawn(move || {
@@ -436,6 +443,7 @@ fn serve() -> ExitCode {
                         let live: Vec<i32> = panes.values().map(|p| p.pid() as i32).collect();
                         peer::outside(peer, &live, &inside, peer::info)
                     });
+                    hub.follow_views(&bus, &mut seq);
                     store.remember(&line, &response);
                     telem.note(&line, &response);
                     send_input(&mut store, &mut panes, &bus, &write);
@@ -462,7 +470,7 @@ fn serve() -> ExitCode {
         } else if !held.is_empty() {
             // ponytail: held waits poll at 100 Hz; compute each wait's own deadline if many are held.
             Some(Duration::from_millis(10))
-        } else if frames_due || dirty || !stale.is_empty() || (frames_dirty && !frames.is_empty()) {
+        } else if frames_due || !stale.is_empty() || (frames_dirty && !frames.is_empty()) {
             Some(Duration::from_millis(16))
         } else {
             frames
@@ -509,11 +517,32 @@ struct Out {
     images_sent: AtomicU64,
 }
 
+type GridHello = (
+    String,
+    Option<u32>,
+    mpsc::Sender<Result<ptyra::Welcome, Fault>>,
+);
+
+impl GridHub {
+    fn follow_views(&self, bus: &Bus, seq: &mut u64) {
+        let outs = self.outs.lock().expect("outs");
+        let mut grid = self.grid.lock().expect("grid");
+        for id in grid.follow_views(bus) {
+            if let Some(out) = outs.get(&id) {
+                out.images_sent.store(0, Ordering::Relaxed);
+                *seq = seq.saturating_add(1);
+                grid.paint(&id, *seq, 0, "");
+            }
+        }
+    }
+}
+
 struct GridHub {
+    hello: mpsc::Sender<GridHello>,
     grid: Mutex<Grid>,
     outs: Mutex<HashMap<String, Out>>,
     /// The size owner's last resize, for the main loop to apply (M34).
-    resize: Mutex<Option<(u16, u16)>>,
+    resize: Mutex<HashMap<String, (u16, u16)>>,
     /// Wakes the main loop on a hello, an ack, a resize, or a disconnect (M36).
     wake: Arc<Wake>,
 }
@@ -533,12 +562,16 @@ fn grid_client(mut conn: UnixStream, hub: Arc<GridHub>) {
     let Some(request) = read_client_line(&mut conn) else {
         return;
     };
-    let welcome = hub
-        .grid
-        .lock()
-        .expect("grid")
-        .hello(&request, peer_uid(&conn));
-    let welcome = match welcome {
+    let mut writer = match conn.try_clone() {
+        Ok(writer) => writer,
+        Err(_) => return,
+    };
+    let (reply, rx) = mpsc::channel();
+    if hub.hello.send((request, peer_uid(&conn), reply)).is_err() {
+        return;
+    }
+    hub.wake.wake();
+    let welcome = match rx.recv().unwrap_or(Err(Fault::Rejected)) {
         Ok(welcome) => welcome,
         Err(Fault::ProtocolMismatch) => {
             let _ = writeln!(conn, "{{\"error\":\"ProtocolMismatch\"}}");
@@ -551,6 +584,10 @@ fn grid_client(mut conn: UnixStream, hub: Arc<GridHub>) {
     };
     let line = serde_json::to_string(&welcome).unwrap_or_default();
     if writeln!(conn, "{line}").is_err() {
+        hub.grid
+            .lock()
+            .expect("grid")
+            .disconnect(&welcome.connection_id);
         return;
     }
     let id = welcome.connection_id;
@@ -564,10 +601,6 @@ fn grid_client(mut conn: UnixStream, hub: Arc<GridHub>) {
             images_sent: AtomicU64::new(0),
         },
     );
-    let mut writer = match conn.try_clone() {
-        Ok(writer) => writer,
-        Err(_) => return,
-    };
     thread::spawn(move || {
         while let Ok(frame) = rx.recv() {
             if writer
@@ -585,6 +618,7 @@ fn grid_client(mut conn: UnixStream, hub: Arc<GridHub>) {
         hub.wake.wake();
     }
     hub.outs.lock().expect("outs").remove(&id);
+    hub.grid.lock().expect("grid").disconnect(&id);
     hub.wake.wake();
 }
 
@@ -596,16 +630,15 @@ fn on_client_line(hub: &GridHub, id: &str, line: &str) {
         hub.grid.lock().expect("grid").ack(id, seq);
     }
     if let Some(size) = value.get("resize") {
-        // The size owner is the earliest grid client still attached. Others change nothing.
-        let owner = {
-            let outs = hub.outs.lock().expect("outs");
-            hub.grid
-                .lock()
-                .expect("grid")
-                .ids()
-                .into_iter()
-                .find(|client| outs.contains_key(client))
+        let outs = hub.outs.lock().expect("outs");
+        let grid = hub.grid.lock().expect("grid");
+        let Some(pane) = grid.pane_for(id) else {
+            return;
         };
+        let owner = grid
+            .ids_for(pane)
+            .into_iter()
+            .find(|client| outs.contains_key(client));
         let dim = |key: &str| {
             size.get(key)
                 .and_then(|n| n.as_u64())
@@ -613,7 +646,10 @@ fn on_client_line(hub: &GridHub, id: &str, line: &str) {
         };
         if owner.as_deref() == Some(id) {
             if let (Some(rows), Some(cols)) = (dim("rows"), dim("cols")) {
-                *hub.resize.lock().expect("resize") = Some((rows, cols));
+                hub.resize
+                    .lock()
+                    .expect("resize")
+                    .insert(pane.to_owned(), (rows, cols));
             }
         }
         return;
@@ -625,11 +661,13 @@ fn on_client_line(hub: &GridHub, id: &str, line: &str) {
         .get("max_bytes")
         .and_then(|max| max.as_u64())
         .unwrap_or(0);
-    let bytes = hub
-        .grid
-        .lock()
-        .expect("grid")
-        .scrollback(raw_off, max_bytes);
+    let bytes = {
+        let grid = hub.grid.lock().expect("grid");
+        let Some(pane) = grid.pane_for(id) else {
+            return;
+        };
+        grid.pane_scrollback(pane, raw_off, max_bytes)
+    };
     let frame = scroll_frame(raw_off, &bytes);
     let tx = hub
         .outs
@@ -647,7 +685,7 @@ fn publish_images(hub: &GridHub, pane: &str, images: &[ptyra::kitty::Image]) {
     let Some(newest) = images.iter().map(|image| image.seq).max() else {
         return;
     };
-    let ids = hub.grid.lock().expect("grid").ids();
+    let ids = hub.grid.lock().expect("grid").ids_for(pane);
     for id in ids {
         if !hub.grid.lock().expect("grid").accepts_image(&id) {
             continue;
@@ -684,14 +722,20 @@ fn publish_images(hub: &GridHub, pane: &str, images: &[ptyra::kitty::Image]) {
     }
 }
 
-/// Runs under the primary's screen lock: an open mode 2026 update flushes nothing,
+/// Runs under the pane's screen lock: an open mode 2026 update flushes nothing,
 /// and the snapshot is built once, only if some client has a frame to flush.
-fn publish_grid(hub: &GridHub, screen: &ptyra::Screen, pane: &str, now: u64, seq: u64) {
+fn publish_grid(
+    hub: &GridHub,
+    screen: &ptyra::Screen,
+    pane: &str,
+    ids: Vec<String>,
+    now: u64,
+    seq: u64,
+) {
     if screen.held() {
         return;
     }
     let mut built: Option<Snapshot> = None;
-    let ids = hub.grid.lock().expect("grid").ids();
     for id in ids {
         let last_sent = {
             let outs = hub.outs.lock().expect("outs");
@@ -731,7 +775,7 @@ fn publish_grid(hub: &GridHub, screen: &ptyra::Screen, pane: &str, now: u64, seq
     }
 }
 
-/// The primary pane's cells at the flushed seq (M33).
+/// The shown pane's cells at the flushed seq (M33).
 // ponytail: a diff carries every row; send only changed rows when bandwidth matters.
 fn encode_flushed(screen: &Snapshot, flushed: &Flushed) -> Result<Vec<u8>, frame::FrameError> {
     if flushed.kind == "snapshot" {
@@ -763,16 +807,6 @@ fn scroll_frame(raw_off: u64, bytes: &[u8]) -> Vec<u8> {
     payload.extend_from_slice(&raw_off.to_le_bytes());
     payload.extend_from_slice(bytes);
     frame::wrap(frame::SCROLLBACK, &payload).unwrap_or_default()
-}
-
-fn last_line(text: &str) -> String {
-    text.lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or("")
-        .chars()
-        .take(200)
-        .collect()
 }
 
 fn read_client_line(conn: &mut UnixStream) -> Option<String> {
