@@ -250,7 +250,28 @@ fn secure_input_follows_the_secret_pane() {
     );
     assert!(reply.contains(r#""result""#), "{reply}");
     while !next() {}
-    wait_until(|| secure_input_pid() == Some(pid), "secure input on", 10);
+    // Secure input is on only while the window is key. Without Accessibility the test
+    // cannot raise it, and macOS may keep another app in front on a shared desktop.
+    let mut was_front = false;
+    let start = Instant::now();
+    loop {
+        if ax::trusted() {
+            ax::raise(pid as i32);
+        }
+        let front = front_pid() == Some(pid);
+        was_front |= front;
+        if front && secure_input_pid() == Some(pid) {
+            break;
+        }
+        if start.elapsed() > Duration::from_secs(10) {
+            if !was_front {
+                eprintln!("skip: another app kept the front while the secret was open");
+                return;
+            }
+            panic!("secure input on");
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
     let sent = server.rpc("pane.send_keys", r#"{"keys":"\n"}"#);
     assert!(sent.contains("result"), "{sent}");
     server.rpc("input.release", "{}");
@@ -378,6 +399,18 @@ fn secure_input_pid() -> Option<u32> {
         .take_while(char::is_ascii_digit)
         .collect();
     digits.parse().ok()
+}
+
+/// The pid of the frontmost app, as the window server reports it.
+fn front_pid() -> Option<u32> {
+    let front = Command::new("lsappinfo").arg("front").output().ok()?;
+    let asn = String::from_utf8_lossy(&front.stdout).trim().to_string();
+    let info = Command::new("lsappinfo")
+        .args(["info", "-only", "pid", &asn])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&info.stdout);
+    text.rsplit('=').next()?.trim().parse().ok()
 }
 
 static FOCUS: std::sync::Mutex<()> = std::sync::Mutex::new(());
