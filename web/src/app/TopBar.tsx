@@ -46,7 +46,7 @@ export function TopBar({
   onToggleNavigator: () => void;
   onToggleHistory: () => void;
 }) {
-  const tabs = tree.flatMap((node) => node.tabs);
+  const tabs = tree.flatMap((node) => node.tabs).filter((tab) => tab.panes.length > 0);
   return (
     <header className="top">
       {tabs.map((tab) => {

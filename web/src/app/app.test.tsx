@@ -242,6 +242,29 @@ describe("layout chrome", () => {
     expect(screen.getByTitle("New tab")).toBeVisible();
   });
 
+  it("hides_tabs_with_no_panes", () => {
+    const source = staticSource({
+      shown: "p1",
+      tree: [
+        {
+          workspace: "main",
+          tabs: [
+            { id: "tab-live", title: "shell", panes: [{ id: "p1" }] },
+            { id: "tab-empty", title: "gone", panes: [] },
+          ],
+        },
+      ],
+      asks: [],
+      blocks: [],
+      agents: [],
+    });
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    expect(screen.getByTestId("tab-tab-live")).toBeVisible();
+    expect(screen.queryByTestId("tab-tab-empty")).toBeNull();
+    expect(screen.getByTestId("navigator")).toHaveTextContent("shell");
+    expect(screen.getByTestId("navigator")).not.toHaveTextContent("gone");
+  });
+
   it("history_skips_the_prompt_being_typed", () => {
     const block = (id: string, command: string, state: string): Block => ({
       id,

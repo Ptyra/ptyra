@@ -23,38 +23,40 @@ export function Navigator({
       {tree.map((node) => (
         <div key={node.workspace} className="workspace">
           <div className="workspace-name">{node.workspace}</div>
-          {node.tabs.map((tab) => (
-            <div key={tab.id} className="tab-block">
-              <div className="tab-name">{tab.title}</div>
-              {tab.panes.map((pane) => {
-                const state = visibleState(pane.state);
-                const ask = asks.some((item) => item.pane === pane.id);
-                return (
-                  <button
-                    key={pane.id}
-                    type="button"
-                    className={pane.id === shown ? "pane on" : "pane"}
-                    onClick={() => onShow(pane.id)}
-                  >
-                    <span className={`dot ${stateClass(pane.state)}`} />
-                    <span className="pane-label">
-                      {pane.occupant ?? pane.id}
-                      {pane.occupant ? (
-                        <span
-                          className="agent-state"
-                          data-testid={`agent-state-${pane.occupant}`}
-                          data-state={state}
-                        >
-                          {state}
-                        </span>
-                      ) : null}
-                    </span>
-                    {ask ? <span className="badge">ask</span> : null}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+          {node.tabs
+            .filter((tab) => tab.panes.length > 0)
+            .map((tab) => (
+              <div key={tab.id} className="tab-block">
+                <div className="tab-name">{tab.title}</div>
+                {tab.panes.map((pane) => {
+                  const state = visibleState(pane.state);
+                  const ask = asks.some((item) => item.pane === pane.id);
+                  return (
+                    <button
+                      key={pane.id}
+                      type="button"
+                      className={pane.id === shown ? "pane on" : "pane"}
+                      onClick={() => onShow(pane.id)}
+                    >
+                      <span className={`dot ${stateClass(pane.state)}`} />
+                      <span className="pane-label">
+                        {pane.occupant ?? pane.id}
+                        {pane.occupant ? (
+                          <span
+                            className="agent-state"
+                            data-testid={`agent-state-${pane.occupant}`}
+                            data-state={state}
+                          >
+                            {state}
+                          </span>
+                        ) : null}
+                      </span>
+                      {ask ? <span className="badge">ask</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
         </div>
       ))}
       <div className="h">
