@@ -300,11 +300,18 @@ impl PtyPane {
     }
 
     pub fn screen_text(&self) -> String {
+        self.screen_text_alt().0
+    }
+
+    /// The screen text and whether it is the alternate screen, read under one lock:
+    /// the reader can switch screens between two separate reads.
+    pub fn screen_text_alt(&self) -> (String, bool) {
         let screen = self.screen.lock().expect("screen");
-        (0..self.rows)
+        let text = (0..self.rows)
             .map(|row| screen.row(row))
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        (text, screen.alternate_screen())
     }
 
     /// The server is stopping. The child gets one SIGHUP, which is what closing

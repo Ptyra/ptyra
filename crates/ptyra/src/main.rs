@@ -301,7 +301,7 @@ fn serve() -> ExitCode {
                 stale.remove(id);
                 frames_dirty = true;
                 last_read.insert(id.clone(), Instant::now());
-                panes.get(id).map(PtyPane::screen_text)
+                panes.get(id).map(PtyPane::screen_text_alt)
             } else {
                 None
             };
@@ -337,9 +337,9 @@ fn serve() -> ExitCode {
                     bus.note_images(id, images);
                 }
             }
-            if let Some(text) = &text {
+            if let Some((text, text_alt)) = &text {
                 bus.note_screen(id, text);
-                bus.note_primary(id, text, pane_alt);
+                bus.note_primary(id, text, *text_alt);
             }
             let clients = hub.grid.lock().expect("grid").ids_for(id);
             if !clients.is_empty() {
