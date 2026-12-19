@@ -85,9 +85,21 @@ function colsOf(screen: Screen): number {
   return cols;
 }
 
+function specialKeys(event: KeyboardEvent): string | null {
+  const keys = keysFromEvent(event);
+  if (keys === null) {
+    return null;
+  }
+  if (event.key.length === 1 && !event.ctrlKey && !event.altKey) {
+    return null;
+  }
+  return keys;
+}
+
 export function CellCanvas({ source }: { source: PtyraSource }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const lastRef = useRef<Screen | null>(null);
   const rawRef = useRef<Screen | null>(null);
   const editorRef = useRef<string | null>(null);
@@ -114,7 +126,8 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
   useEffect(() => {
     const wrap = wrapRef.current;
     const canvas = canvasRef.current;
-    if (!wrap || !canvas) {
+    const input = inputRef.current;
+    if (!wrap || !canvas || !input) {
       return;
     }
     lastRef.current = null;
@@ -215,20 +228,69 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       void source.resize(rows, cols);
     };
 
+    let composing = false;
+    let skipInput = false;
+    const holdInput = () => {
+      skipInput = true;
+      queueMicrotask(() => {
+        skipInput = false;
+      });
+    };
+    const clearInput = () => {
+      input.value = "";
+    };
+    const sendText = (text: string) => {
+      if (text) {
+        void source.sendKeys(text);
+      }
+      clearInput();
+    };
     const onKey = (event: KeyboardEvent) => {
-      const keys = keysFromEvent(event);
+      if (event.metaKey) {
+        return;
+      }
+      const keys = specialKeys(event);
       if (keys === null) {
         return;
       }
       event.preventDefault();
+      holdInput();
+      clearInput();
       void source.sendKeys(keys);
+    };
+    const onInput = (event: Event) => {
+      const ie = event as InputEvent;
+      if (composing || ie.isComposing || skipInput) {
+        skipInput = false;
+        clearInput();
+        return;
+      }
+      const text = input.value.replace(/\r\n/g, "\n");
+      if (text === "\n" || text === "\r") {
+        clearInput();
+        return;
+      }
+      sendText(text);
     };
     const onPaste = (event: ClipboardEvent) => {
       event.preventDefault();
+      holdInput();
+      clearInput();
       const text = event.clipboardData?.getData("text") ?? "";
       if (text) {
         void source.paste(text);
       }
+    };
+    const onCompositionStart = () => {
+      composing = true;
+    };
+    const onCompositionEnd = (event: CompositionEvent) => {
+      composing = false;
+      holdInput();
+      sendText(event.data || input.value);
+    };
+    const focusInput = () => {
+      input.focus();
     };
 
     const onDpr = () => {
@@ -256,8 +318,12 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       setGeneration((n) => n + 1);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
-    canvas.addEventListener("keydown", onKey);
-    canvas.addEventListener("paste", onPaste);
+    wrap.addEventListener("mousedown", focusInput);
+    input.addEventListener("keydown", onKey);
+    input.addEventListener("input", onInput);
+    input.addEventListener("paste", onPaste);
+    input.addEventListener("compositionstart", onCompositionStart);
+    input.addEventListener("compositionend", onCompositionEnd);
     const observer =
       typeof ResizeObserver === "undefined"
         ? null
@@ -283,20 +349,35 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
         paint(rawRef.current);
       }
     });
-    canvas.focus();
+    input.focus();
     return () => {
       unsub();
       observer?.disconnect();
       dprQuery?.removeEventListener("change", onDpr);
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      canvas.removeEventListener("keydown", onKey);
-      canvas.removeEventListener("paste", onPaste);
+      wrap.removeEventListener("mousedown", focusInput);
+      input.removeEventListener("keydown", onKey);
+      input.removeEventListener("input", onInput);
+      input.removeEventListener("paste", onPaste);
+      input.removeEventListener("compositionstart", onCompositionStart);
+      input.removeEventListener("compositionend", onCompositionEnd);
     };
   }, [source, generation]);
 
   return (
     <div ref={wrapRef} className="pane-canvas-wrap">
-      <canvas key={generation} ref={canvasRef} tabIndex={0} data-testid="pane-canvas" />
+      <canvas key={generation} ref={canvasRef} data-testid="pane-canvas" />
+      <textarea
+        key={`input-${generation}`}
+        ref={inputRef}
+        className="pane-input"
+        data-testid="pane-input"
+        aria-label="Terminal input"
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+      />
     </div>
   );
 }

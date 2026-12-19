@@ -158,15 +158,15 @@ describe("desktop app UI", () => {
     const source = spySource();
     render(<App source={source} panels={{ navigator: true, history: true }} />);
 
-    const canvas = screen.getByTestId("pane-canvas");
-    canvas.focus();
+    const input = screen.getByTestId("pane-input");
+    input.focus();
     await user.keyboard("Yes{Enter}");
-    await user.click(canvas);
+    await user.click(input);
     const paste = new Event("paste", { bubbles: true });
     Object.defineProperty(paste, "clipboardData", {
       value: { getData: () => "Yes" },
     });
-    canvas.dispatchEvent(paste);
+    input.dispatchEvent(paste);
     expect(source.calls.answer).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Yes" }));

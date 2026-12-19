@@ -95,6 +95,45 @@ function editorSource(editor: string | undefined): PtyraSource {
   };
 }
 
+function stubCanvas(): void {
+  HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, kind: string) {
+    if (kind !== "2d") {
+      return null;
+    }
+    const ctx = stubContext();
+    Object.defineProperty(ctx, "canvas", { configurable: true, value: this });
+    return ctx;
+  } as typeof HTMLCanvasElement.prototype.getContext;
+}
+
+function inputSource(): PtyraSource & { sent: string[]; pasted: string[] } {
+  const sent: string[] = [];
+  const pasted: string[] = [];
+  const screen = promptScreen();
+  return {
+    sent,
+    pasted,
+    subscribe(listener) {
+      listener({ screen });
+      return () => {};
+    },
+    async show() {},
+    async sendKeys(keys) {
+      sent.push(keys);
+    },
+    async paste(text) {
+      pasted.push(text);
+    },
+    async answer() {},
+    async focus() {},
+    async resize() {},
+    async createTab() {},
+    async searchBlocks() {
+      return [];
+    },
+  };
+}
+
 afterEach(() => {
   cleanup();
   HTMLCanvasElement.prototype.getContext = originalGetContext;
@@ -204,5 +243,50 @@ describe("CellCanvas", () => {
       expect(calls.some((call) => call.op === "fillText" && call.args[0] === "$")).toBe(true);
     });
     expect(calls.some((call) => call.op === "fillText" && call.args[0] === "e")).toBe(false);
+  });
+
+  it("paste_on_the_terminal_input_calls_paste_not_send_keys", async () => {
+    stubCanvas();
+    const source = inputSource();
+    render(<CellCanvas source={source} />);
+    const input = await screen.findByTestId("pane-input");
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", {
+      value: { getData: () => "hello paste" },
+    });
+    act(() => {
+      input.dispatchEvent(paste);
+    });
+    expect(paste.defaultPrevented).toBe(true);
+    expect(source.pasted).toEqual(["hello paste"]);
+    expect(source.sent).toEqual([]);
+  });
+
+  it("typing_a_via_the_input_event_calls_send_keys", async () => {
+    stubCanvas();
+    const source = inputSource();
+    render(<CellCanvas source={source} />);
+    const input = (await screen.findByTestId("pane-input")) as HTMLTextAreaElement;
+    act(() => {
+      input.value = "a";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(source.sent).toEqual(["a"]);
+    expect(input.value).toBe("");
+  });
+
+  it("enter_keydown_sends_return_once", async () => {
+    stubCanvas();
+    const source = inputSource();
+    render(<CellCanvas source={source} />);
+    const input = await screen.findByTestId("pane-input");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => {
+      input.dispatchEvent(enter);
+      (input as HTMLTextAreaElement).value = "\n";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(source.sent).toEqual(["\r"]);
   });
 });
