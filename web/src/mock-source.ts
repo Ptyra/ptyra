@@ -44,13 +44,14 @@ function makeScreen(pane: string, lines: string[], seq: number): Screen {
   while (rows.length < 8) {
     rows.push(rowFrom("", cols));
   }
+  const last = lines[lines.length - 1] ?? "";
   return {
     pane,
     seq,
     buffer: "primary",
     rows,
     palette: [],
-    cursor: { row: Math.min(lines.length, rows.length - 1), col: 0, visible: true },
+    cursor: { row: Math.max(0, lines.length - 1), col: last.length, visible: true },
   };
 }
 

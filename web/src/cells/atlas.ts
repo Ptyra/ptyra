@@ -72,6 +72,13 @@ export function pushGlyph(
 export const ATLAS_SIZE = 2048;
 const ATLAS = ATLAS_SIZE;
 
+function fontAtScale(font: string, scale: number): string {
+  if (scale === 1) {
+    return font;
+  }
+  return font.replace(/(\d+(?:\.\d+)?)px/, (_match, size: string) => `${Number(size) * scale}px`);
+}
+
 export type PackedSlot = Slot & { gen: number };
 
 export class AtlasPacker {
@@ -285,19 +292,24 @@ export class GlyphAtlas {
     this.overflowed = this.packer.overflowed;
   }
 
-  slot(text: string, font: string, cellW: number, cellH: number): Slot | null {
-    const key = `${font}\0${text}`;
+  slot(text: string, font: string, cellW: number, cellH: number, dpr = 1): Slot | null {
+    const scale = dpr > 0 ? dpr : 1;
+    const key = `${scale}\0${font}\0${text}`;
     const hit = this.packer.lookup(key);
     if (hit) {
       return hit;
     }
     const ctx = this.atlasCtx;
-    ctx.font = font;
+    const deviceFont = fontAtScale(font, scale);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = deviceFont;
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     const measured = Math.ceil(ctx.measureText(text).width);
-    const w = Math.max(1, Math.min(ATLAS, Math.max(measured, cellW)));
-    const h = Math.max(1, cellH);
+    const cellDeviceW = Math.max(1, Math.round(cellW * scale));
+    const cellDeviceH = Math.max(1, Math.round(cellH * scale));
+    const w = Math.max(1, Math.min(ATLAS, Math.max(measured, cellDeviceW)));
+    const h = Math.max(1, cellDeviceH);
     const placed = this.packer.place(key, w, h);
     if (!placed) {
       this.overflowed = true;
@@ -307,7 +319,7 @@ export class GlyphAtlas {
     const y = placed.y;
     ctx.clearRect(x, y, w, h);
     ctx.fillStyle = "#ffffff";
-    ctx.font = font;
+    ctx.font = deviceFont;
     ctx.fillText(text, x, y);
     const pixels = ctx.getImageData(x, y, w, h).data;
     let color = false;

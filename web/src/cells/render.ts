@@ -1,12 +1,12 @@
 import type { Cell, Color, Screen } from "../source.ts";
 import { atlasFor, makeBatch, pushGlyph, type GlyphBatch } from "./atlas.ts";
 
-export type Metrics = { cellW: number; cellH: number; font: string };
+export type Metrics = { cellW: number; cellH: number; font: string; dpr?: number };
 
 type Rgb = [number, number, number];
 
 const FALLBACK_FG: Rgb = [0xd8, 0xd8, 0xd8];
-const FALLBACK_BG: Rgb = [0x1c, 0x1c, 0x1c];
+const FALLBACK_BG: Rgb = [0x10, 0x12, 0x16];
 
 const XTERM_BASE: Rgb[] = [
   [0, 0, 0],
@@ -77,6 +77,10 @@ function defaults(palette: Screen["palette"]): { fg: Rgb; bg: Rgb } {
     };
   }
   return { fg: FALLBACK_FG, bg: FALLBACK_BG };
+}
+
+export function defaultBackground(palette: Screen["palette"]): string {
+  return css(defaults(palette).bg);
 }
 
 function resolve(color: Color, palette: Screen["palette"], fallback: Rgb): Rgb {
@@ -202,6 +206,7 @@ export function drawRows(
   const cols = colsOf(screen);
   const limit = cols * metrics.cellW;
   const look = defaults(screen.palette);
+  const dpr = metrics.dpr && metrics.dpr > 0 ? metrics.dpr : 1;
   const atlas = ctx.canvas ? atlasFor(ctx) : null;
   const useAtlas = atlas !== null;
   glyphBatch.n = 0;
@@ -278,9 +283,18 @@ export function drawRows(
         }
         if (useAtlas && !style.attrs.hidden && cell.text !== "") {
           const font = fontOf(metrics.font, style);
-          const slot = atlas.slot(cell.text, font, metrics.cellW, metrics.cellH);
+          const slot = atlas.slot(cell.text, font, metrics.cellW, metrics.cellH, dpr);
           if (slot) {
-            pushGlyph(glyphBatch, slot, x, top, ink.fg[0], ink.fg[1], ink.fg[2], style.attrs.dim ? 0.6 : 1);
+            pushGlyph(
+              glyphBatch,
+              slot,
+              x * dpr,
+              top * dpr,
+              ink.fg[0],
+              ink.fg[1],
+              ink.fg[2],
+              style.attrs.dim ? 0.6 : 1,
+            );
           } else {
             fallback.push({
               text: cell.text,
@@ -312,17 +326,18 @@ export function drawRows(
     atlas.resize(ctx.canvas.width, ctx.canvas.height);
     atlas.begin();
     atlas.draw(glyphBatch);
+    const cssW = ctx.canvas.width / dpr;
     for (const y of rowIndexes) {
       const top = y * metrics.cellH;
       ctx.drawImage(
         atlas.canvas,
         0,
-        top,
+        top * dpr,
         ctx.canvas.width,
-        metrics.cellH,
+        metrics.cellH * dpr,
         0,
         top,
-        ctx.canvas.width,
+        cssW,
         metrics.cellH,
       );
     }

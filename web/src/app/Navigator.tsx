@@ -60,14 +60,24 @@ export function Navigator({
       <div className="h">
         <span>Needs you</span>
       </div>
-      <div className="needs">
-        <span className="dot wait" />
-        {asks.length} {asks.length === 1 ? "ask" : "asks"}
-      </div>
-      <div className="needs">
-        <span className="dot fail" />
-        {failed.length} failed {failed.length === 1 ? "block" : "blocks"}
-      </div>
+      {asks.length === 0 && failed.length === 0 ? (
+        <div className="needs empty">Nothing needs you</div>
+      ) : (
+        <>
+          {asks.length > 0 ? (
+            <div className="needs">
+              <span className="dot wait" />
+              {asks.length} {asks.length === 1 ? "ask" : "asks"}
+            </div>
+          ) : null}
+          {failed.length > 0 ? (
+            <div className="needs">
+              <span className="dot fail" />
+              {failed.length} failed {failed.length === 1 ? "block" : "blocks"}
+            </div>
+          ) : null}
+        </>
+      )}
     </aside>
   );
 }

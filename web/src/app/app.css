@@ -153,11 +153,15 @@ body,
   padding: 3px 0;
 }
 
+.tab-name {
+  padding-left: 10px;
+}
+
 .pane {
   display: flex;
   align-items: center;
   width: 100%;
-  padding: 4px 6px;
+  padding: 4px 6px 4px 20px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -203,6 +207,10 @@ body,
   color: #c9ced8;
 }
 
+.needs.empty {
+  color: #7d8596;
+}
+
 .center {
   flex: 1;
   display: flex;
@@ -246,6 +254,8 @@ body,
   min-height: 0;
   overflow: hidden;
   background: #101216;
+  padding: 8px 12px;
+  box-sizing: border-box;
 }
 
 .pane-canvas-wrap canvas {
@@ -302,7 +312,6 @@ body,
   color: #7d8596;
   font-size: 11px;
   display: flex;
-  gap: 14px;
   flex: none;
 }
 

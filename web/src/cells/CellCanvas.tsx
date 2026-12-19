@@ -1,15 +1,30 @@
 import { useEffect, useRef } from "react";
 import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
-import { drawRows, rowEqual, type Metrics } from "./render.ts";
+import { defaultBackground, drawRows, rowEqual, type Metrics } from "./render.ts";
 
 const FONT = "13px ui-monospace, SFMono-Regular, Menlo, monospace";
 
-function measure(ctx: CanvasRenderingContext2D): Metrics {
+function currentDpr(): number {
+  const dpr = window.devicePixelRatio;
+  return dpr > 0 ? dpr : 1;
+}
+
+function measure(ctx: CanvasRenderingContext2D, dpr: number): Metrics {
   ctx.font = FONT;
   const cellW = Math.max(1, Math.ceil(ctx.measureText("M").width));
   const cellH = 18;
-  return { cellW, cellH, font: FONT };
+  return { cellW, cellH, font: FONT, dpr };
+}
+
+function contentBox(wrap: HTMLElement): { width: number; height: number } {
+  const style = getComputedStyle(wrap);
+  const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  return {
+    width: Math.max(0, (wrap.clientWidth || 0) - padX),
+    height: Math.max(0, (wrap.clientHeight || 0) - padY),
+  };
 }
 
 function paletteEqual(a: Screen["palette"], b: Screen["palette"]): boolean {
@@ -47,17 +62,26 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     }
 
     const paint = (screen: Screen) => {
-      const metrics = measure(ctx);
+      const dpr = currentDpr();
+      const metrics = measure(ctx, dpr);
       metricsRef.current = metrics;
       const cols = screen.rows.reduce((max, row) => Math.max(max, row.length), 0);
-      const width = Math.max(cols * metrics.cellW, wrap.clientWidth || 0);
-      const height = Math.max(screen.rows.length * metrics.cellH, wrap.clientHeight || 0);
+      const box = contentBox(wrap);
+      const width = Math.max(cols * metrics.cellW, box.width || 0);
+      const height = Math.max(screen.rows.length * metrics.cellH, box.height || 0);
+      const backW = Math.max(1, Math.round(width * dpr));
+      const backH = Math.max(1, Math.round(height * dpr));
       const last = lastRef.current;
-      const resized = canvas.width !== width || canvas.height !== height;
+      const resized = canvas.width !== backW || canvas.height !== backH;
       if (resized) {
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = backW;
+        canvas.height = backH;
       }
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const bg = defaultBackground(screen.palette);
+      wrap.style.background = bg;
       const full =
         resized ||
         !last ||
@@ -93,11 +117,11 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
 
       const unique = [...new Set(dirty)].filter((y) => y >= 0 && y < screen.rows.length);
       if (full) {
-        ctx.fillStyle = "#101216";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, width, height);
       }
       for (const y of unique) {
-        ctx.clearRect(0, y * metrics.cellH, canvas.width, metrics.cellH);
+        ctx.clearRect(0, y * metrics.cellH, width, metrics.cellH);
       }
       if (unique.length > 0) {
         drawRows(ctx, screen, metrics, unique);
@@ -106,10 +130,11 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     };
 
     const reportSize = () => {
-      const metrics = metricsRef.current ?? measure(ctx);
+      const metrics = metricsRef.current ?? measure(ctx, currentDpr());
       metricsRef.current = metrics;
-      const cols = Math.max(1, Math.floor((wrap.clientWidth || metrics.cellW) / metrics.cellW));
-      const rows = Math.max(1, Math.floor((wrap.clientHeight || metrics.cellH) / metrics.cellH));
+      const box = contentBox(wrap);
+      const cols = Math.max(1, Math.floor((box.width || metrics.cellW) / metrics.cellW));
+      const rows = Math.max(1, Math.floor((box.height || metrics.cellH) / metrics.cellH));
       void source.resize(rows, cols);
     };
 
@@ -129,6 +154,26 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       }
     };
 
+    const onDpr = () => {
+      metricsRef.current = null;
+      reportSize();
+      if (lastRef.current) {
+        paint(lastRef.current);
+      }
+      armDpr();
+    };
+
+    let dprQuery: MediaQueryList | null = null;
+    const armDpr = () => {
+      dprQuery?.removeEventListener("change", onDpr);
+      if (typeof window.matchMedia !== "function") {
+        dprQuery = null;
+        return;
+      }
+      dprQuery = window.matchMedia(`(resolution: ${currentDpr()}dppx)`);
+      dprQuery.addEventListener("change", onDpr);
+    };
+
     canvas.addEventListener("keydown", onKey);
     canvas.addEventListener("paste", onPaste);
     const observer =
@@ -141,6 +186,7 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
             }
           });
     observer?.observe(wrap);
+    armDpr();
     reportSize();
 
     const unsub = source.subscribe((update) => {
@@ -152,6 +198,7 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     return () => {
       unsub();
       observer?.disconnect();
+      dprQuery?.removeEventListener("change", onDpr);
       canvas.removeEventListener("keydown", onKey);
       canvas.removeEventListener("paste", onPaste);
     };

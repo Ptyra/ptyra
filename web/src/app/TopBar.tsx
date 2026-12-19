@@ -53,6 +53,10 @@ export function TopBar({
         const active = tab.panes.some((pane) => pane.id === shown);
         const state = tabState(tab, asks);
         const needs = tabNeedsYou(tab, asks, blocks);
+        const panes = new Set(tab.panes.map((pane) => pane.id));
+        const askOpen = asks.some((ask) => panes.has(ask.pane));
+        const failed = blocks.some((block) => panes.has(block.pane) && block.exit !== null && block.exit !== 0);
+        const dotClass = askOpen ? "wait" : failed ? "fail" : stateClass(state);
         return (
           <button
             key={tab.id}
@@ -67,8 +71,7 @@ export function TopBar({
               }
             }}
           >
-            <span className={`dot ${stateClass(state)}`} data-state={visibleState(state)} />
-            {needs ? <span className="dot wait" data-needs-dot="true" /> : null}
+            <span className={`dot ${dotClass}`} data-state={visibleState(state)} />
             {tab.title}
           </button>
         );
