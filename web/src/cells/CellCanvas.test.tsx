@@ -293,6 +293,28 @@ describe("CellCanvas", () => {
     expect(resized).toEqual([grid]);
   });
 
+  // A hidden or unlaid-out tile has no size. Reporting it as one column made zsh think its
+  // prompt wrapped onto many lines, and its next redraw erased the screen above the prompt.
+  it("canvas_without_a_size_reports_no_resize", async () => {
+    stubCanvas();
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 0 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 0 });
+    const resized: { rows: number; cols: number }[] = [];
+    const source: PtyraSource = stubSource({
+      subscribe(listener) {
+        listener({ screen: promptScreen(), shown: "p1" });
+        return () => {};
+      },
+      async resize(_pane, rows, cols) {
+        resized.push({ rows, cols });
+      },
+    });
+    render(<CellCanvas source={source} />);
+    await screen.findByTestId("pane-canvas");
+    await new Promise((done) => setTimeout(done, 50));
+    expect(resized).toEqual([]);
+  });
+
   it("enter_keydown_sends_return_once", async () => {
     stubCanvas();
     const source = inputSource();

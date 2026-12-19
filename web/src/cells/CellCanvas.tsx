@@ -236,8 +236,13 @@ export function CellCanvas({
       const metrics = metricsRef.current ?? measure(currentDpr());
       metricsRef.current = metrics;
       box = contentBox(wrap);
-      const cols = Math.max(1, Math.floor((box.width || metrics.cellW) / metrics.cellW));
-      const rows = Math.max(1, Math.floor((box.height || metrics.cellH) / metrics.cellH));
+      // A hidden or not yet laid out canvas has no size: report nothing rather than one
+      // cell, or a shell redraws its prompt as if it wrapped and erases the screen.
+      const cols = Math.floor(box.width / metrics.cellW);
+      const rows = Math.floor(box.height / metrics.cellH);
+      if (cols < 1 || rows < 1) {
+        return;
+      }
       const target = pane ?? rawRef.current?.pane ?? "";
       if (target) {
         void source.resize(target, rows, cols);

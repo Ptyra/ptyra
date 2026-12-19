@@ -4,6 +4,7 @@ import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { Navigator } from "./Navigator.tsx";
 import { SplitDialog } from "./SplitDialog.tsx";
 import { StatusLine } from "./StatusLine.tsx";
+import { Dialog } from "./Dialog.tsx";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
 import { canSplit, neighbor, paneOf, tabOf, tiledIds } from "./tiles.ts";
 import { slotsFor, Tiles } from "./Tiles.tsx";
@@ -383,27 +384,26 @@ export function App({
         />
       ) : null}
       {confirmClose ? (
-        <div className="dialog-back" data-testid="close-confirm">
-          <div className="dialog" role="dialog" aria-label="Close pane">
-            <p>A block is running in {confirmClose}. Close this pane?</p>
-            <div className="dialog-actions">
-              <button type="button" className="btn g" onClick={() => setConfirmClose(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  const pane = confirmClose;
-                  setConfirmClose(null);
-                  void source.closePane(pane);
-                }}
-              >
-                Close
-              </button>
-            </div>
+        <Dialog
+          label="Close pane"
+          testId="close-confirm"
+          onCancel={() => setConfirmClose(null)}
+          onSubmit={() => {
+            const pane = confirmClose;
+            setConfirmClose(null);
+            void source.closePane(pane);
+          }}
+        >
+          <p>A block is running in {confirmClose}. Close this pane?</p>
+          <div className="dialog-actions">
+            <button type="button" className="btn g" autoFocus onClick={() => setConfirmClose(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn">
+              Close
+            </button>
           </div>
-        </div>
+        </Dialog>
       ) : null}
       <span hidden>{paneOf(tree, shown)?.id ?? ""}</span>
     </div>

@@ -211,6 +211,50 @@ describe("tiled desktop UI", () => {
     expect(source.calls.remember).toEqual(["mac-mini"]);
   });
 
+  it("split_dialog_holds_the_keyboard", async () => {
+    const user = userEvent.setup();
+    const source = spy(tiled({ panes: [{ id: "p1" }], tiles: { dir: "right", groups: [["p1"]] } }));
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    const input = await screen.findByTestId("pane-input");
+    input.focus();
+    await user.keyboard("{Meta>}{Shift>}d{/Shift}{/Meta}");
+    expect(screen.getByTestId("split-dialog")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("split-dialog")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    await user.keyboard("{Meta>}{Shift>}d{/Shift}{/Meta}");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(source.calls.split).toEqual([{ pane: "p1", direction: "below" }]));
+    expect(source.calls.sendKeys).toEqual([]);
+  });
+
+  it("close_confirm_holds_the_keyboard_and_enter_keeps_the_pane", async () => {
+    const user = userEvent.setup();
+    const source = spy(
+      tiled({
+        blocks: [
+          {
+            id: "b-run",
+            pane: "p1",
+            command: "sleep 9",
+            exit: null,
+            durationMs: null,
+            via: "keyboard",
+            principal: "",
+            state: "running",
+          },
+        ],
+      }),
+    );
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Close" }));
+    expect(screen.getByTestId("close-confirm")).toBeVisible();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByTestId("close-confirm")).toBeNull();
+    expect(source.calls.closePane).toEqual([]);
+    expect(source.calls.sendKeys).toEqual([]);
+  });
+
   it("failed_ssh_destination_is_not_remembered", async () => {
     const user = userEvent.setup();
     const source = spy(
