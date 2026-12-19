@@ -7,8 +7,75 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ptyra::Log;
-use serde_json::Value;
+use ptyra::{Index, Log};
+use serde_json::{json, Value};
+
+#[test]
+fn closing_every_pane_then_restarting_does_not_reuse_ids() {
+    let dir = temp::dir();
+    let state = dir.join("state");
+    let path = dir.join("control");
+    let socket = path.to_str().unwrap();
+    let call = |method, params: Value| {
+        let reply = rpc(socket, 1, method, &params.to_string());
+        serde_json::from_str::<Value>(&reply).expect("reply")["result"].clone()
+    };
+    let start = |command| {
+        let server = serve(&PathBuf::from("/bin/bash"), &state, socket);
+        let guard = Reap(server.id());
+        wait_until(|| path.exists(), "socket");
+        wait_value(|| rpc(socket, 2, "view.frame", "{}"), r#""status":"edit"#);
+        let pane = call("pane.list", json!({}))[0].clone();
+        let result = call(
+            "block.run",
+            json!({"command":command,"wait":true,"timeout":1500}),
+        );
+        assert_eq!(result["block"]["state"], "finished", "{result}");
+        (
+            server,
+            guard,
+            pane,
+            result["block"]["id"].as_str().unwrap().to_owned(),
+        )
+    };
+    let close = |mut server: std::process::Child, pane: &Value| {
+        call("pane.close", json!({"pane":pane["id"]}));
+        wait_until(|| server.try_wait().unwrap().is_some(), "last pane exit");
+    };
+
+    let (first, guard, old, kept) = start("echo firstsession");
+    close(first, &old);
+    drop(guard);
+    let index = Index::open(&state.join("index.sqlite"));
+    let offsets = index.output_row(&kept).unwrap();
+    let old_ids = index.ids_by_out_start(old["id"].as_str().unwrap());
+    let (second, _guard, new, fresh) = start("echo secondsession");
+    for key in ["id", "workspace", "tab"] {
+        assert_ne!(new[key], old[key], "{key}");
+    }
+    assert!(
+        old_ids.iter().all(|id| id_number(&fresh) > id_number(id)),
+        "{fresh} after {old_ids:?}"
+    );
+    let listed = call("block.list", json!({"pane":old["id"],"filter":"finished"}));
+    assert_eq!(listed[0]["id"], kept, "{listed}");
+    assert_eq!(listed[0]["command_typed"], "echo firstsession");
+    assert_eq!(listed[0]["state"], "finished");
+    close(second, &new);
+
+    let after = Log::open(&state);
+    assert_eq!(index.output_row(&kept).unwrap(), offsets);
+    assert!(
+        after.block(&fresh).unwrap().out_start.unwrap()
+            >= after.block(&kept).unwrap().out_end.unwrap()
+    );
+    let bytes = after.read_output(&kept).unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains("firstsession"));
+    assert!(!String::from_utf8_lossy(&bytes).contains("secondsession"));
+    assert!(String::from_utf8_lossy(&after.read_output(&fresh).unwrap()).contains("secondsession"));
+    assert_eq!(index.search("firstsession"), [kept]);
+    assert_eq!(index.search("secondsession"), [fresh]);
+}
 
 #[test]
 fn the_next_start_brings_each_saved_pane_back() {

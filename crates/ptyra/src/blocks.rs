@@ -1,6 +1,24 @@
 //! Shell-integration state. Markers are OSC 133 and OSC 633. Bytes with no
 //! marker do not create blocks.
 
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
+
+#[derive(Clone, Default)]
+pub(crate) struct BlockIds(Arc<AtomicU64>);
+
+impl BlockIds {
+    pub(crate) fn resume_after(&self, id: u64) {
+        self.0.fetch_max(id, Ordering::Relaxed);
+    }
+
+    fn mint(&self) -> String {
+        (self.0.fetch_add(1, Ordering::Relaxed) + 1).to_string()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub id: String,
@@ -45,7 +63,7 @@ pub struct Machine {
     blocks: Vec<Block>,
     host: Option<String>,
     cwd: Option<String>,
-    next_id: u64,
+    ids: BlockIds,
     pane_log: Vec<u8>,
     nonce: Option<String>,
     /// The last `A` offered `click_events=1`: a click at the prompt may move the cursor.
@@ -61,12 +79,16 @@ impl Default for Machine {
 
 impl Machine {
     pub fn new() -> Self {
+        Self::with_ids(BlockIds::default())
+    }
+
+    pub(crate) fn with_ids(ids: BlockIds) -> Self {
         Self {
             buf: Vec::new(),
             blocks: Vec::new(),
             host: None,
             cwd: None,
-            next_id: 0,
+            ids,
             pane_log: Vec::new(),
             nonce: None,
             click_events: false,
@@ -248,9 +270,8 @@ impl Machine {
     }
 
     fn open(&mut self, parent_id: Option<String>) {
-        self.next_id += 1;
         self.blocks.push(Block {
-            id: self.next_id.to_string(),
+            id: self.ids.mint(),
             parent_id,
             state: "prompt",
             exit_code: None,
@@ -357,8 +378,7 @@ impl Machine {
 
     /// Text the agent client recorded. The pane bytes are not read.
     pub fn record_agent(&mut self, text: &str, principal: &str) -> String {
-        self.next_id += 1;
-        let id = self.next_id.to_string();
+        let id = self.ids.mint();
         self.blocks.push(Block {
             id: id.clone(),
             parent_id: None,

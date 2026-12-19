@@ -149,7 +149,7 @@ fn serve() -> ExitCode {
     let (rows, cols) = server_size();
     let hooks = ShellHooks::install();
     let (grid_rows, _) = Live::layout(rows);
-    let mut store = durable::Store::open(&state, bus.workspace());
+    let mut store = durable::Store::open(&state, &mut bus);
     let mut telem = telemetry::Telemetry::open(&state, account.is_some());
     let mut board = tasks::Board::open(&state);
     let mut panes: HashMap<String, PtyPane> = HashMap::new();

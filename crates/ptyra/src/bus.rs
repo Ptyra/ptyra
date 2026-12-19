@@ -2,12 +2,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::blocks::BlockIds;
 use crate::layout::{Layout, Record};
 use crate::live::{rpc_error, rpc_ok, Live, PendingWait, Wait};
+use crate::Index;
 
 struct Event {
     id: u64,
@@ -73,6 +76,8 @@ pub struct Bus {
     view_secret: String,
     layout: Layout,
     lives: HashMap<String, Live>,
+    block_ids: BlockIds,
+    previous: Option<(Rc<Index>, u64)>,
     primary: String,
     events: Vec<Event>,
     next_event: u64,
@@ -115,26 +120,31 @@ impl Bus {
     /// Loads a saved tree when one exists. Otherwise starts a fresh workspace.
     pub fn resume(shell: &str, socket: &str, cwd: Option<PathBuf>, saved: &Path) -> Self {
         if let Ok(mut layout) = Layout::load(saved) {
-            if first_open(&layout).is_some() {
+            if first_open(&layout).is_none() {
+                layout = layout.restart(shell, socket, cwd);
+            } else {
                 layout.retarget(socket);
-                return Self::from_layout(layout);
             }
+            return Self::from_layout(layout);
         }
         Self::new(shell, socket, cwd)
     }
 
     fn from_layout(layout: Layout) -> Self {
         let primary = first_open(&layout).unwrap_or_default();
+        let block_ids = BlockIds::default();
         let mut lives = HashMap::new();
         for pane in layout.pane_infos() {
             if !pane.ended {
-                lives.insert(pane.id, Live::new());
+                lives.insert(pane.id, Live::with_ids(block_ids.clone()));
             }
         }
         Self {
             view_secret: credential().expect("view secret entropy"),
             layout,
             lives,
+            block_ids,
+            previous: None,
             primary,
             events: Vec::new(),
             next_event: 0,
@@ -150,6 +160,13 @@ impl Bus {
             vt: HashMap::new(),
             screens: HashMap::new(),
         }
+    }
+
+    /// Called after log recovery, before any pane can produce a prompt.
+    pub fn resume_blocks(&mut self, index: Rc<Index>) {
+        let last = index.last_block_id();
+        self.block_ids.resume_after(last);
+        self.previous = Some((index, last));
     }
 
     pub fn process_exited(&mut self, pane: &str) {
@@ -297,7 +314,7 @@ impl Bus {
     }
 
     fn insert_live(&mut self, id: String) {
-        let mut live = Live::new();
+        let mut live = Live::with_ids(self.block_ids.clone());
         if let Some(account) = self.account.clone() {
             live.set_account(&account);
         }
@@ -870,19 +887,16 @@ impl Bus {
         } else if primary.contains(query) {
             hits.push(json!({"source": "scrollback", "text": query}));
         }
-        if let Some(live) = self.lives.get(pane) {
-            if let Ok(blocks) = live.listed(None, None) {
-                for block in blocks {
-                    if block.get("fullscreen").and_then(|flag| flag.as_bool()) == Some(true) {
-                        continue;
-                    }
-                    let Some(command) = block.get("command_typed").and_then(|cmd| cmd.as_str())
-                    else {
-                        continue;
-                    };
-                    if command.contains(query) {
-                        hits.push(json!({"source": "block", "text": command}));
-                    }
+        if let Ok(Value::Array(blocks)) = self.list_blocks(&json!({"pane":pane})) {
+            for block in blocks {
+                if block["fullscreen"] == true {
+                    continue;
+                }
+                if let Some(command) = block["command_typed"]
+                    .as_str()
+                    .filter(|cmd| cmd.contains(query))
+                {
+                    hits.push(json!({"source": "block", "text": command}));
                 }
             }
         }
@@ -1568,7 +1582,10 @@ impl Bus {
                 return Err("Rejected");
             }
         }
-        let mut rows = Vec::new();
+        let mut rows = match &self.previous {
+            Some((index, last)) => index.previous_blocks(*last, pane, workspace, since, filter),
+            None => Vec::new(),
+        };
         for info in self.layout.pane_infos() {
             if let Some(pane) = pane {
                 if info.id != pane {

@@ -296,6 +296,50 @@ impl Index {
         }
     }
 
+    pub(crate) fn last_block_id(&self) -> u64 {
+        self.conn
+            .query_row(
+                "SELECT COALESCE(MAX(CAST(id AS INTEGER)), 0) FROM blocks",
+                [],
+                |row| row.get(0),
+            )
+            .expect("last block id")
+    }
+
+    // Live rows are already in the index too. Only read through the id seen at startup.
+    pub(crate) fn previous_blocks(
+        &self,
+        last: u64,
+        pane: Option<&str>,
+        workspace: Option<&str>,
+        since: Option<u64>,
+        filter: Option<&str>,
+    ) -> Vec<serde_json::Value> {
+        let since = since.unwrap_or(0);
+        if since >= last {
+            return Vec::new();
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT id, state, command_typed, exit_code, fullscreen, via, principal, routed_by
+             FROM blocks WHERE CAST(id AS INTEGER) > ?1 AND CAST(id AS INTEGER) <= ?2
+             AND (?3 IS NULL OR pane_id = ?3) AND (?4 IS NULL OR workspace_id = ?4)
+             AND (?5 IS NULL OR state = ?5 OR (?5 = 'failed' AND state = 'finished' AND exit_code != 0))
+             ORDER BY CAST(id AS INTEGER)"
+        ).expect("block history");
+        stmt.query_map(params![since, last, pane, workspace, filter], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "state": row.get::<_, String>(1)?,
+                "command_typed": row.get::<_, Option<String>>(2)?,
+                "exit_code": row.get::<_, Option<i32>>(3)?,
+                "fullscreen": row.get::<_, bool>(4)?,
+                "via": row.get::<_, String>(5)?,
+                "principal": row.get::<_, Option<String>>(6)?,
+                "routed_by": row.get::<_, Option<String>>(7)?.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()),
+            }))
+        }).expect("list history").collect::<Result<_,_>>().expect("read history")
+    }
+
     pub fn ids_by_out_start(&self, pane: &str) -> Vec<String> {
         self.ids(
             "SELECT id FROM blocks WHERE pane_id = ?1 ORDER BY out_start",

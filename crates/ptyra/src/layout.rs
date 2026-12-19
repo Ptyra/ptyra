@@ -124,8 +124,22 @@ pub struct Layout {
 impl Layout {
     /// `integration` is true when this process is a local shell the server starts.
     pub fn open(shell: &str, socket: &str, cwd: Option<PathBuf>, integration: bool) -> Self {
+        Self::open_at(shell, socket, cwd, integration, 1)
+    }
+
+    pub(crate) fn restart(self, shell: &str, socket: &str, cwd: Option<PathBuf>) -> Self {
+        Self::open_at(shell, socket, cwd, true, self.next)
+    }
+
+    fn open_at(
+        shell: &str,
+        socket: &str,
+        cwd: Option<PathBuf>,
+        integration: bool,
+        next: u64,
+    ) -> Self {
         let mut layout = Self {
-            next: 1,
+            next,
             socket: socket.to_string(),
             workspaces: Vec::new(),
             tabs: Vec::new(),

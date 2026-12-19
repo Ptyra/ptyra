@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::agents::valid_name;
-use crate::blocks::{Block, Machine};
+use crate::blocks::{Block, BlockIds, Machine};
 use crate::gate::{Gate, Kind};
 
 const NATIVE: &str = "native";
@@ -100,8 +100,12 @@ impl Default for Live {
 
 impl Live {
     pub fn new() -> Self {
+        Self::with_ids(BlockIds::default())
+    }
+
+    pub(crate) fn with_ids(ids: BlockIds) -> Self {
         Self {
-            machine: Machine::new(),
+            machine: Machine::with_ids(ids),
             pending: String::new(),
             asks: Vec::new(),
             next_ask: 1,

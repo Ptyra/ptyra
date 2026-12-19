@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use ptyra::{Index, Log, Stream};
+use ptyra::{Bus, Index, Log, Stream};
 use serde_json::{json, Value};
 
 pub struct Store {
     log: Log,
-    index: Index,
+    index: Rc<Index>,
     workspace: String,
     starts: HashMap<String, u64>,
     full: HashMap<String, bool>,
@@ -21,22 +22,23 @@ pub fn dir() -> PathBuf {
 }
 
 impl Store {
-    pub fn open(root: &Path, workspace: &str) -> Self {
+    pub fn open(root: &Path, bus: &mut Bus) -> Self {
         fs::create_dir_all(root).expect("state");
         let log = if root.join("meta.json").exists() {
             Log::open(root)
         } else {
             Log::create(root, 64 * 1024)
         };
-        let index = Index::open(&root.join("index.sqlite"));
+        let index = Rc::new(Index::open(&root.join("index.sqlite")));
         let mut store = Self {
             log,
             index,
-            workspace: workspace.to_string(),
+            workspace: bus.workspace().to_string(),
             starts: HashMap::new(),
             full: HashMap::new(),
         };
         store.adopt();
+        bus.resume_blocks(store.index.clone());
         store
     }
 
