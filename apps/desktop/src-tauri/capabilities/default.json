@@ -18,6 +18,10 @@
     "allow-set-panels",
     "allow-get-panels",
     "allow-snapshot",
-    "allow-restart"
+    "allow-restart",
+    "allow-bench-mode",
+    "allow-bench-push",
+    "allow-bench-done",
+    "allow-bench-fail"
   ]
 }

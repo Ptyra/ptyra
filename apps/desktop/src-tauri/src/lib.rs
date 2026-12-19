@@ -1,3 +1,5 @@
+mod bench;
+
 use desk_core::{find_or_start, location, Block, Location, Session, Start, Status, Update};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -328,15 +330,32 @@ fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let loc = location();
-            let config = app
-                .path()
-                .app_config_dir()
-                .unwrap_or_else(|_| loc.state.clone());
+            let bench_home = if bench::enabled() {
+                Some(bench::BenchHome::prepare().map_err(std::io::Error::other)?)
+            } else {
+                None
+            };
+            let loc = if let Some(home) = &bench_home {
+                Location {
+                    control: home.loc.control.clone(),
+                    grid_dir: home.loc.grid_dir.clone(),
+                    state: home.loc.state.clone(),
+                }
+            } else {
+                location()
+            };
+            let panels = if let Some(home) = &bench_home {
+                home.panels_path()
+            } else {
+                app.path()
+                    .app_config_dir()
+                    .unwrap_or_else(|_| loc.state.clone())
+                    .join("panels.json")
+            };
             let state = AppState {
                 loc,
                 ptyra: locate_ptyra(),
-                panels_path: Mutex::new(config.join("panels.json")),
+                panels_path: Mutex::new(panels),
                 inner: Mutex::new(Inner {
                     session: None,
                     refused: false,
@@ -349,6 +368,13 @@ pub fn run() {
                 latest: Mutex::new(Update::default()),
             };
             app.manage(state);
+            if let Some(home) = bench_home {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_always_on_top(true);
+                    let _ = window.set_focus();
+                }
+                app.manage(home);
+            }
             // Finding or starting the server can take seconds: the window opens first,
             // and a late UI reads the status through `snapshot`.
             let handle = app.handle().clone();
@@ -367,7 +393,11 @@ pub fn run() {
             get_panels,
             set_panels,
             snapshot,
-            restart
+            restart,
+            bench::bench_mode,
+            bench::bench_push,
+            bench::bench_done,
+            bench::bench_fail
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(active) => {
@@ -396,6 +426,7 @@ pub fn run() {
                 if let Some(state) = app.try_state::<AppState>() {
                     drop_session(&state);
                 }
+                bench::on_exit(app);
             }
         });
 }

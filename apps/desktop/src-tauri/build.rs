@@ -18,6 +18,10 @@ fn main() {
             "set_panels",
             "snapshot",
             "restart",
+            "bench_mode",
+            "bench_push",
+            "bench_done",
+            "bench_fail",
         ]),
     ))
     .expect("tauri build");

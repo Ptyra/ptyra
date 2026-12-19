@@ -3,6 +3,18 @@ import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
 import { defaultBackground, drawRows, rowEqual, type Metrics } from "./render.ts";
 
+export type PaintNotice = {
+  screen: Screen;
+  drawMs: number;
+  at: number;
+};
+
+let paintNotice: ((notice: PaintNotice) => void) | null = null;
+
+export function setPaintNotice(next: ((notice: PaintNotice) => void) | null): void {
+  paintNotice = next;
+}
+
 const FONT = "13px ui-monospace, SFMono-Regular, Menlo, monospace";
 
 function currentDpr(): number {
@@ -62,6 +74,7 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     }
 
     const paint = (screen: Screen) => {
+      const t0 = paintNotice ? performance.now() : 0;
       const dpr = currentDpr();
       const metrics = measure(ctx, dpr);
       metricsRef.current = metrics;
@@ -127,6 +140,10 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
         drawRows(ctx, screen, metrics, unique);
       }
       lastRef.current = screen;
+      if (paintNotice) {
+        const at = performance.now();
+        paintNotice({ screen, drawMs: at - t0, at });
+      }
     };
 
     const reportSize = () => {

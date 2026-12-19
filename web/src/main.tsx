@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.tsx";
@@ -35,11 +36,27 @@ function Root() {
   );
 }
 
-const root = document.getElementById("root");
-if (root) {
+async function boot(): Promise<void> {
+  const root = document.getElementById("root");
+  if (!root) {
+    return;
+  }
+  if (inTauri()) {
+    try {
+      if (await invoke<boolean>("bench_mode")) {
+        const { runDeskBench } = await import("./bench.ts");
+        await runDeskBench();
+        return;
+      }
+    } catch {
+      // Normal launch: bench_mode is absent or the invoke is denied.
+    }
+  }
   createRoot(root).render(
     <StrictMode>
       <Root />
     </StrictMode>,
   );
 }
+
+void boot();
