@@ -147,8 +147,19 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
   );
 }
 
+// Orca puts its theme on <html> as a light or dark class and keeps it current.
+// Outside Orca, follow the OS preference once.
+function ensureThemeClass(): void {
+  const html = document.documentElement;
+  if (!html.classList.contains("light") && !html.classList.contains("dark")) {
+    const light = window.matchMedia?.("(prefers-color-scheme: light)").matches ?? false;
+    html.classList.add(light ? "light" : "dark");
+  }
+}
+
 const root = typeof document !== "undefined" ? document.getElementById("root") : null;
 if (root && !root.dataset.mounted) {
   root.dataset.mounted = "1";
+  ensureThemeClass();
   createRoot(root).render(<Panel />);
 }

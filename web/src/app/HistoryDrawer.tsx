@@ -66,7 +66,12 @@ export function HistoryDrawer({
           const failed = block.exit !== null && block.exit !== 0;
           return (
             <div key={block.id} className="row">
-              <span className="cmd">{caretCommand(block.command)}</span>
+              {block.command ? (
+                <span className="cmd">{caretCommand(block.command)}</span>
+              ) : (
+                // A prompt that ended before anything ran has no command: say so, not a blank.
+                <span className="cmd none">no command</span>
+              )}
               <span className={failed ? "meta err" : "meta"}>
                 {block.exit === null ? block.state : `exit ${block.exit}`}
                 {block.durationMs !== null ? ` · ${duration(block.durationMs)}` : ""}

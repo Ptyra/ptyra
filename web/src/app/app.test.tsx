@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
 import type { Agent, Ask, Block, PtyraSource, Status, TreeNode } from "../source.ts";
 import { App } from "./App.tsx";
+import { HistoryDrawer } from "./HistoryDrawer.tsx";
 
 afterEach(() => {
   cleanup();
@@ -184,6 +185,15 @@ describe("desktop app UI", () => {
       expect(mark.className).not.toMatch(/\bidle\b/);
       expect(mark).toHaveTextContent("unknown");
     }
+  });
+
+  it("block_without_command_shows_placeholder", () => {
+    const blocks: Block[] = [
+      { id: "1", pane: "p1", command: "", exit: null, durationMs: null, via: "api", principal: "", state: "aborted" },
+    ];
+    render(<HistoryDrawer source={createMockSource()} pane="p1" blocks={blocks} />);
+    expect(screen.getByText("no command")).toHaveClass("cmd", "none");
+    expect(screen.getByText(/aborted/)).toBeInTheDocument();
   });
 
   it("refused_attach_is_shown_once", async () => {

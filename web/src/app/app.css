@@ -314,6 +314,11 @@ body,
   white-space: nowrap;
 }
 
+.cmd.none {
+  color: #7d8596;
+  font-style: italic;
+}
+
 .meta {
   color: #7d8596;
   white-space: nowrap;
@@ -479,75 +484,75 @@ body,
   overflow-wrap: anywhere;
 }
 
-@media (prefers-color-scheme: light) {
-  :root:has(.orca-panel) {
-    color-scheme: light;
-  }
+/* Light theme: Orca sets the light or dark class on <html>; the panel sets it
+   from the OS preference only when Orca has not. */
+html.light:has(.orca-panel) {
+  color-scheme: light;
+}
 
-  html:has(.orca-panel),
-  body:has(.orca-panel),
-  #root:has(.orca-panel) {
-    background: #f4f5f7;
-    color: #1c1f26;
-  }
+html.light:has(.orca-panel),
+html.light body:has(.orca-panel),
+html.light #root:has(.orca-panel) {
+  background: #f4f5f7;
+  color: #1c1f26;
+}
 
-  .orca-panel {
-    background: #f4f5f7;
-    color: #1c1f26;
-  }
+html.light .orca-panel {
+  background: #f4f5f7;
+  color: #1c1f26;
+}
 
-  .orca-status {
-    background: #ffffff;
-    border-bottom-color: #d5d8e0;
-    color: #1c1f26;
-  }
+html.light .orca-status {
+  background: #ffffff;
+  border-bottom-color: #d5d8e0;
+  color: #1c1f26;
+}
 
-  .orca-needs,
-  .orca-panel .side,
-  .orca-panel .drawer {
-    background: #ffffff;
-    border-color: #d5d8e0;
-  }
+html.light .orca-needs,
+html.light .orca-panel .side,
+html.light .orca-panel .drawer {
+  background: #ffffff;
+  border-color: #d5d8e0;
+}
 
-  .orca-panel .h,
-  .orca-ask-pane,
-  .orca-trimmed,
-  .orca-note,
-  .orca-panel .meta,
-  .orca-panel .agent-state,
-  .orca-panel .workspace-name,
-  .orca-panel .tab-name,
-  .orca-panel .needs.empty {
-    color: #5c6472;
-  }
+html.light .orca-panel .h,
+html.light .orca-ask-pane,
+html.light .orca-trimmed,
+html.light .orca-note,
+html.light .orca-panel .meta,
+html.light .orca-panel .agent-state,
+html.light .orca-panel .workspace-name,
+html.light .orca-panel .tab-name,
+html.light .orca-panel .needs.empty {
+  color: #5c6472;
+}
 
-  .orca-panel .pane.on {
-    background: #e6e9ef;
-    color: #1c1f26;
-  }
+html.light .orca-panel .pane.on {
+  background: #e6e9ef;
+  color: #1c1f26;
+}
 
-  .orca-ask .banner {
-    background: #fff6de;
-    border-color: #e0c56e;
-    color: #5a4308;
-  }
+html.light .orca-ask .banner {
+  background: #fff6de;
+  border-color: #e0c56e;
+  color: #5a4308;
+}
 
-  .orca-panel .search {
-    background: #f4f5f7;
-    border-color: #d5d8e0;
-    color: #1c1f26;
-  }
+html.light .orca-panel .search {
+  background: #f4f5f7;
+  border-color: #d5d8e0;
+  color: #1c1f26;
+}
 
-  .orca-panel .row {
-    border-bottom-color: #e6e9ef;
-  }
+html.light .orca-panel .row {
+  border-bottom-color: #e6e9ef;
+}
 
-  .orca-ask-error,
-  .orca-panel .meta.err {
-    color: #b42318;
-  }
+html.light .orca-ask-error,
+html.light .orca-panel .meta.err {
+  color: #b42318;
+}
 
-  .orca-panel .needs {
-    color: #1c1f26;
-  }
+html.light .orca-panel .needs {
+  color: #1c1f26;
 }
