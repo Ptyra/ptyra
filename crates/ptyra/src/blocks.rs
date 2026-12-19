@@ -67,6 +67,7 @@ impl Block {
 pub struct Machine {
     buf: Vec<u8>,
     blocks: Vec<Block>,
+    first_dirty: usize,
     host: Option<String>,
     cwd: Option<String>,
     ids: BlockIds,
@@ -92,6 +93,7 @@ impl Machine {
         Self {
             buf: Vec::new(),
             blocks: Vec::new(),
+            first_dirty: 0,
             host: None,
             cwd: None,
             ids,
@@ -136,9 +138,10 @@ impl Machine {
 
     /// Prompt, input, and running blocks end. Finished blocks stay finished.
     pub fn abort_live(&mut self) {
-        for block in &mut self.blocks {
+        for (i, block) in self.blocks.iter_mut().enumerate() {
             if matches!(block.state, "prompt" | "input" | "running") {
                 block.state = "aborted";
+                self.first_dirty = self.first_dirty.min(i);
             }
         }
     }
@@ -164,6 +167,13 @@ impl Machine {
 
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    /// Appends fall after the cursor. Edits move it back to the affected block.
+    pub(crate) fn take_dirty_blocks(&mut self) -> &[Block] {
+        let start = self.first_dirty;
+        self.first_dirty = self.blocks.len();
+        &self.blocks[start..]
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
@@ -420,9 +430,9 @@ impl Machine {
     }
 
     fn live_mut(&mut self) -> Option<&mut Block> {
-        self.blocks
-            .last_mut()
-            .filter(|block| matches!(block.state, "prompt" | "input" | "running"))
+        self.live()?;
+        self.first_dirty = self.first_dirty.min(self.blocks.len() - 1);
+        self.blocks.last_mut()
     }
 }
 

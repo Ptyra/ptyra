@@ -194,9 +194,24 @@ fn the_running_server_keeps_finished_blocks_when_the_processes_die() {
     let finished = log.read_output(&kept).unwrap_or_default();
     let text = String::from_utf8_lossy(&finished);
     assert!(text.contains("kept-bytes"), "{text}");
+    assert!(
+        !text.contains("only-alt"),
+        "later output leaked into {kept}"
+    );
+    let finishes = log
+        .durable_record()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|row| row["id"] == kept && row["state"] == "finished")
+        .count();
+    assert_eq!(finishes, 1);
     assert_eq!(log.block(&kept).unwrap().state, "finished");
     assert_eq!(log.block(&hidden_id).unwrap().state, "aborted");
     let index = Index::open(&state.join("index.sqlite"));
+    assert_eq!(
+        index.output_row(&kept).unwrap().2,
+        log.block(&kept).unwrap().out_end.map(|end| end as i64)
+    );
     assert!(
         index.search("keepme").contains(&kept),
         "search missed keepme"

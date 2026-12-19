@@ -148,9 +148,11 @@ impl Store {
                 .and_then(|flag| flag.as_bool())
                 .unwrap_or(false);
             let exit = row.get("exit_code").and_then(|code| code.as_i64());
-            let protected = self.log.block(id).is_some_and(|block| {
-                block.state == "aborted" || (block.state == "finished" && state != "finished")
-            });
+            // Aborting a nested shell can revisit finished rows. Their output ends are final.
+            let protected = self
+                .log
+                .block(id)
+                .is_some_and(|block| matches!(block.state.as_str(), "aborted" | "finished"));
             if protected {
                 continue;
             }

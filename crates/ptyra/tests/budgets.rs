@@ -45,6 +45,7 @@ fn the_budgets_hold_and_nothing_stalls_under_load() {
     let text = scratch("text").join("100mb.txt");
     write_text(&text, 100_000_000);
     settle();
+    check_command_growth();
     let server = Server::start("budgets");
 
     // The best of three: the machine's own background work varies from run to run.
@@ -112,6 +113,28 @@ fn the_budgets_hold_and_nothing_stalls_under_load() {
         failed.push(format!("under load, key p99 was {loaded_p99:.2} ms"));
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// Pair commands on two minimal shells so a change in machine load over the
+/// warmup cannot look like growth. The median tolerates isolated disk stalls.
+fn check_command_growth() {
+    let history = Server::start("history");
+    let mut long = history.connect();
+    for i in 0..350 {
+        long.command_ms(i);
+    }
+    let fresh = Server::start("fresh");
+    let mut short = fresh.connect();
+    let mut ratios = Vec::new();
+    for i in 0..50 {
+        let early = short.command_ms(i);
+        let late = long.command_ms(i + 350);
+        ratios.push(late / early);
+    }
+    ratios.sort_by(f64::total_cmp);
+    let growth = ratios[ratios.len() / 2];
+    eprintln!("command time with 350 more blocks: median {growth:.2}x");
+    assert!(growth <= 1.5, "command cost grew {growth:.2}x");
 }
 
 /// Waits for the machine's own load to fall under 4 per core, for up to 10 minutes.
@@ -262,16 +285,7 @@ impl Server {
             r#"{{"command":"cat {}","wait":true,"timeout":600000}}"#,
             text.display()
         );
-        // The shell may still be starting: `Busy` until its first prompt.
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let (reply, started) = loop {
-            let started = Instant::now();
-            let reply = rpc.call("block.run", &params);
-            if !reply.contains("\"Busy\"") || Instant::now() > deadline {
-                break (reply, started);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        };
+        let (reply, started) = rpc.run(&params);
         // A wait returns after at most 60 s. A slower print is followed to its finish.
         let mut block: serde_json::Value = serde_json::from_str(&reply).expect("json");
         block = block["result"]["block"].take();
@@ -361,6 +375,28 @@ struct Rpc {
 }
 
 impl Rpc {
+    fn command_ms(&mut self, i: usize) -> f64 {
+        let (reply, started) = self.run(&format!(r#"{{"command":": {i}","wait":true}}"#));
+        let released = self.call("input.release", "{}");
+        let ms = started.elapsed().as_secs_f64() * 1000.;
+        assert!(reply.contains(r#""exit_code":0"#), "{reply}");
+        assert!(released.contains("result"), "{released}");
+        ms
+    }
+
+    // Time the accepted command, excluding retries while waiting for the prompt.
+    fn run(&mut self, params: &str) -> (String, Instant) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let started = Instant::now();
+            let reply = self.call("block.run", params);
+            if !reply.contains("\"Busy\"") || Instant::now() > deadline {
+                return (reply, started);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     fn call(&mut self, method: &str, params: &str) -> String {
         self.id += 1;
         writeln!(

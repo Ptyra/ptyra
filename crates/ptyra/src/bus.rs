@@ -378,19 +378,10 @@ impl Bus {
                 view.clipboard = Some(text);
             }
         }
-        let (changed, typed) = {
-            let Some(live) = self.lives.get_mut(pane) else {
-                return Vec::new();
-            };
-            let before = live.listed(None, None).unwrap_or_default();
-            let typed = live.feed(bytes);
-            let after = live.listed(None, None).unwrap_or_default();
-            let changed = after
-                .into_iter()
-                .filter(|row| !before.contains(row))
-                .collect::<Vec<_>>();
-            (changed, typed)
+        let Some(live) = self.lives.get_mut(pane) else {
+            return Vec::new();
         };
+        let (changed, typed) = live.feed_changes(bytes);
         for row in changed {
             let failed = row.get("state").and_then(|state| state.as_str()) == Some("finished")
                 && row
@@ -483,6 +474,13 @@ impl Bus {
         self.lives
             .get(pane)
             .and_then(|live| live.listed(None, None).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn take_dirty_blocks(&mut self, pane: &str) -> Vec<Value> {
+        self.lives
+            .get_mut(pane)
+            .map(Live::take_dirty_blocks)
             .unwrap_or_default()
     }
 

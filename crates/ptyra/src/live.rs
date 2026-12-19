@@ -225,6 +225,28 @@ impl Live {
         std::mem::take(&mut self.pending).into_bytes()
     }
 
+    /// A feed can edit only the last block and append any number of new ones.
+    pub(crate) fn feed_changes(&mut self, bytes: &[u8]) -> (Vec<Value>, Vec<u8>) {
+        let blocks = self.machine.blocks();
+        let start = blocks.len().saturating_sub(1);
+        let before = blocks.last().cloned();
+        let typed = self.feed(bytes);
+        let changes = self.machine.blocks()[start..]
+            .iter()
+            .filter(|block| Some(*block) != before.as_ref())
+            .map(block_json)
+            .collect();
+        (changes, typed)
+    }
+
+    pub(crate) fn take_dirty_blocks(&mut self) -> Vec<Value> {
+        self.machine
+            .take_dirty_blocks()
+            .iter()
+            .map(block_json)
+            .collect()
+    }
+
     fn refresh_clock(&mut self) {
         self.machine.set_now(
             std::time::SystemTime::now()
@@ -1715,6 +1737,25 @@ fn parse_choices(value: Option<&Value>, max_keys: usize) -> Result<Vec<(String, 
 #[cfg(test)]
 mod history_tests {
     use super::*;
+
+    #[test]
+    fn one_read_can_finish_a_block_and_open_several_more() {
+        let mut live = Live::new();
+        live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+        assert_eq!(live.take_dirty_blocks().len(), 1);
+        let (changes, _) = live.feed_changes(
+            b"\x1b]133;D;0\x07\x1b]133;A\x07\x1b]133;B\x07\x1b]133;D;1\x07\x1b]133;A\x07",
+        );
+        assert_eq!(changes.len(), 3);
+        assert_eq!(changes, live.take_dirty_blocks());
+        assert!(live.feed_changes(b"output").0.is_empty());
+        assert!(live.take_dirty_blocks().is_empty());
+        live.process_exited();
+        let aborted = live.take_dirty_blocks();
+        assert_eq!(aborted.len(), 1);
+        assert_eq!(aborted[0]["id"], changes[2]["id"]);
+        assert_eq!(aborted[0]["state"], "aborted");
+    }
 
     #[test]
     fn duration_excludes_prompt_idle_time() {

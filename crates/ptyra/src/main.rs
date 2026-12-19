@@ -360,7 +360,7 @@ fn serve() -> ExitCode {
         // Blocks change on output, on an exit, or on a call. Only those panes are synced.
         for id in bus.open_ids() {
             if called || touched.contains(&id) {
-                let rows = bus.blocks(&id);
+                let rows = bus.take_dirty_blocks(&id);
                 store.sync(&id, &rows, at);
             }
         }
@@ -465,7 +465,7 @@ fn serve() -> ExitCode {
         for (id, pane) in &mut panes {
             if pane.try_exited() {
                 bus.process_exited(id);
-                store.sync(id, &bus.blocks(id), at);
+                store.sync(id, &bus.take_dirty_blocks(id), at);
                 touched.insert(id.clone());
                 called = true;
             }
