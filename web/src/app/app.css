@@ -556,3 +556,13 @@ html.light .orca-panel .meta.err {
 html.light .orca-panel .needs {
   color: #1c1f26;
 }
+
+html.light .orca-panel .btn.g {
+  background: #e6e9ef;
+  color: #1c1f26;
+}
+
+html.light .orca-panel .badge {
+  background: #fff1c7;
+  color: #6b4e00;
+}
