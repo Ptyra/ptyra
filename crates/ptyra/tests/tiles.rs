@@ -641,3 +641,35 @@ impl Drop for Reap {
 
 #[path = "support/temp.rs"]
 mod temp;
+
+/// Zooming the zoomed pane again unzooms its tab, and the layout names an ssh pane's
+/// destination.
+#[test]
+fn zoom_again_unzooms_and_layout_names_the_ssh_destination() {
+    let mut bus = Bus::open();
+    let p1 = bus.primary().to_string();
+    let p2 = result(
+        &mut bus,
+        "pane.split",
+        json!({"pane": p1, "direction": "right", "ssh": ["-p", "2222", "box.tail"]}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let zoomed = |layout: &Value, id: &str| {
+        layout["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pane| pane["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    let layout = result(&mut bus, "pane.zoom", json!({"pane": p1}))["layout"].clone();
+    assert_eq!(zoomed(&layout, &p1)["zoomed"], true, "{layout}");
+    assert_eq!(zoomed(&layout, &p2)["zoomed"], false, "{layout}");
+    assert_eq!(zoomed(&layout, &p2)["ssh"], "box.tail", "{layout}");
+    assert_eq!(zoomed(&layout, &p1)["ssh"], Value::Null, "{layout}");
+    let layout = result(&mut bus, "pane.zoom", json!({"pane": p1}))["layout"].clone();
+    assert_eq!(zoomed(&layout, &p1)["zoomed"], false, "{layout}");
+}

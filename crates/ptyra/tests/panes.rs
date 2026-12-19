@@ -117,8 +117,13 @@ fn create_and_split_start_shells_and_layout_stays_on_the_server() {
         "pane.move",
         &format!(r#"{{"pane":"{pane}","tab":"{tab_id}"}}"#),
     );
+    let moved_json: serde_json::Value = serde_json::from_str(&moved).unwrap();
     assert!(
-        moved.contains(&format!("\"id\":\"{pane}\",\"tab\":\"{tab_id}\"")),
+        moved_json["result"]["layout"]["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == pane.as_str() && item["tab"] == tab_id.as_str()),
         "{moved}"
     );
     assert!(
@@ -127,10 +132,15 @@ fn create_and_split_start_shells_and_layout_stays_on_the_server() {
     );
 
     let zoomed = rpc(&socket, 7, "pane.zoom", &format!(r#"{{"pane":"{pane}"}}"#));
+    let zoomed_json: serde_json::Value = serde_json::from_str(&zoomed).unwrap();
     assert!(
-        zoomed.contains(&format!(
-            "\"id\":\"{pane}\",\"tab\":\"{tab_id}\",\"zoomed\":true"
-        )),
+        zoomed_json["result"]["layout"]["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == pane.as_str()
+                && item["tab"] == tab_id.as_str()
+                && item["zoomed"] == true),
         "{zoomed}"
     );
 
