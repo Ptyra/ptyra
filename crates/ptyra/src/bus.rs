@@ -507,6 +507,12 @@ impl Bus {
 
     fn view_call(&mut self, id: &Value, method: &str, params: &Value) -> Option<String> {
         match method {
+            "view.focus" => {
+                for view in &mut self.views {
+                    view.focused = params["client"] == view.id;
+                }
+                Some(rpc_ok(id, json!({"focused": true})))
+            }
             "view.show" => Some(self.show_view(id, params)),
             "view.image" => Some(self.image_view(id, params)),
             "view.scroll" => Some(self.scroll_view(id, params)),
@@ -1055,7 +1061,12 @@ impl Bus {
         let params = value.get("params").cloned().unwrap_or(Value::Null);
         let view_principal = if matches!(
             method,
-            "view.show" | "view.input" | "view.click" | "view.answer" | "view.appearance"
+            "view.show"
+                | "view.focus"
+                | "view.input"
+                | "view.click"
+                | "view.answer"
+                | "view.appearance"
         ) {
             let Some(view) = self.view(&params) else {
                 return (rpc_error(&id, "Rejected"), Vec::new());

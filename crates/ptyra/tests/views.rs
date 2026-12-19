@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Server(Child);
+struct Server(Child, std::path::PathBuf);
 
 impl Drop for Server {
     fn drop(&mut self) {
@@ -44,6 +44,7 @@ fn setup() -> (
             .env("PTYRA_SKIP_USER_RC", "1")
             .spawn()
             .unwrap(),
+        dir.clone(),
     );
     let grid = dir.join(format!("ptyra-{}.grid.sock", server.0.id()));
     until(60, || {
@@ -72,13 +73,17 @@ fn setup() -> (
     let first = call("pane.list", json!({}))[0]["id"].clone();
     let second = call("pane.create", json!({}))["id"].clone();
     let secret = std::fs::read_to_string(dir.join("view.secret")).unwrap();
-    let attach = || {
-        let v = call("view.attach", json!({"secret":secret.trim()}));
+    let attach = |appearance, focused: bool| {
+        let v = call(
+            "view.attach",
+            json!({"secret":secret.trim(),"appearance":appearance}),
+        );
         assert!(v["id"].is_string(), "{v}");
+        assert_eq!(v["focused"], focused);
         json!({"client":v["id"],"token":v["token"]})
     };
-    let a = attach();
-    let b = attach();
+    let a = attach("dark", true);
+    let b = attach("light", false);
     (server, call, first, second, [a, b])
 }
 
@@ -149,4 +154,41 @@ fn shown_pane_closing_falls_back() {
             .to_string()
             .contains("fallback")
     });
+}
+
+#[test]
+fn focus_follows_active_view() {
+    let (server, call, _, _, [a, mut b]) = setup();
+    assert_eq!(call("view.focus", b.clone()), json!({"focused":true}));
+    b["keys"] = json!("printf '\\033]52;c;aGk=\\a'\r");
+    call("view.input", b.clone());
+    until(5, || call("view.frame", b.clone())["clipboard"] == "hi");
+    assert!(call("view.frame", a)["clipboard"].is_null());
+
+    let dsr = r#"stty raw -echo; printf '\033[?996n'; r=$(dd bs=1 count=9 2>/dev/null); stty sane; [ "$r" = "$(printf '\033[?997;2n')" ] && echo is'light'"#;
+    b["keys"] = json!(format!("{dsr}\r"));
+    call("view.input", b.clone());
+    until(5, || {
+        call("view.frame", b.clone())["text"]
+            .as_str()
+            .unwrap()
+            .contains("islight")
+    });
+    let records = std::fs::read_to_string(server.1.join("records.jsonl")).unwrap();
+    assert!(records.contains(r#""t":"terminal""#), "{records}");
+}
+
+#[test]
+fn view_focus_rejects_bad_token() {
+    let (_server, call, _, _, [mut a, b]) = setup();
+    let mut bad = b.clone();
+    bad["token"] = json!("bad");
+    assert_eq!(call("view.focus", bad.clone()), "Rejected");
+    bad.as_object_mut().unwrap().remove("token");
+    assert_eq!(call("view.focus", bad.clone()), "Rejected");
+    a["keys"] = json!("printf '\\033]52;c;aGk=\\a'\r");
+    call("view.input", a.clone());
+    until(5, || call("view.frame", a.clone())["clipboard"] == "hi");
+    assert!(call("view.frame", b.clone())["clipboard"].is_null());
+    assert_eq!(call("view.focus", b), json!({"focused":true}));
 }
