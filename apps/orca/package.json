@@ -1,1 +1,11 @@
-{"private":true,"type":"module","scripts":{"test":"node --test worker/*.test.mjs"}}
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test worker/*.test.mjs",
+    "e2e": "intended"
+  },
+  "devDependencies": {
+    "intended": "0.1.3"
+  }
+}

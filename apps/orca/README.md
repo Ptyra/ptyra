@@ -32,3 +32,9 @@ orca plugin open local.ptyra --panel dashboard
 Orca reloads the plugin when its files change. `orca plugin logs` shows what the worker printed. The worker's tests run with `npm --prefix apps/orca test`.
 
 `scripts/orca-plugin.sh` builds the plugin into `target/orca-plugin/`, with no tests, ready for its own repository.
+
+The Intended end-to-end suite runs the worker against a separate debug server in a temporary home for each scenario. With Node 22.18 or newer, build `target/debug/ptyra` and run `npm --prefix apps/orca ci` first. If the Orca CLI is on PATH, install the web dependencies with `npm --prefix web ci` too. The suite validates the package without loading it in Orca.
+
+```sh
+npm --prefix apps/orca run e2e
+```
