@@ -3,9 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <title>ptyra canvas repaint bench</title>
+    <style>
+      html, body { margin: 0; background: #101216; }
+      #wrap { width: 800px; height: 600px; }
+      #wrap .pane-canvas-wrap { width: 100%; height: 100%; padding: 0; }
+      #out { color: #c9ced8; font: 12px ui-monospace, Menlo, monospace; }
+    </style>
   </head>
   <body>
-    <canvas id="screen"></canvas>
+    <div id="wrap"></div>
     <pre id="out">running</pre>
     <script type="module" src="./repaint.ts"></script>
   </body>

@@ -32,6 +32,7 @@ const browser = await puppeteer.launch({
 
 try {
   const page = await browser.newPage();
+  await page.setViewport({ width: 1720, height: 1200, deviceScaleFactor: 2 });
   await page.goto(new URL("bench/repaint.html", address).href, { waitUntil: "load", timeout: 120000 });
   await page.waitForFunction(() => window.__benchDone === true, { timeout: 120000 });
   const printed = await page.$eval("#out", (el) => el.textContent ?? "");

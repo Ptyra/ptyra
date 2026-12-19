@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
-import { defaultBackground, drawRows, rowEqual, type Metrics } from "./render.ts";
+import { createGlPainter, type GlPainter } from "./gl.ts";
+import { collectDirtyRows, defaultBackground, drawRows, type Metrics } from "./render.ts";
 
 export type PaintNotice = {
   screen: Screen;
@@ -17,16 +18,30 @@ export function setPaintNotice(next: ((notice: PaintNotice) => void) | null): vo
 
 const FONT = "13px ui-monospace, SFMono-Regular, Menlo, monospace";
 
+let measureCtx: CanvasRenderingContext2D | null = null;
+
 function currentDpr(): number {
   const dpr = window.devicePixelRatio;
   return dpr > 0 ? dpr : 1;
 }
 
-function measure(ctx: CanvasRenderingContext2D, dpr: number): Metrics {
-  ctx.font = FONT;
-  const cellW = Math.max(1, Math.ceil(ctx.measureText("M").width));
-  const cellH = 18;
-  return { cellW, cellH, font: FONT, dpr };
+function fontContext(): CanvasRenderingContext2D | null {
+  if (measureCtx) {
+    return measureCtx;
+  }
+  const canvas = document.createElement("canvas");
+  measureCtx = canvas.getContext("2d");
+  return measureCtx;
+}
+
+function measure(dpr: number): Metrics {
+  const ctx = fontContext();
+  if (ctx) {
+    ctx.font = FONT;
+    const cellW = Math.max(1, Math.ceil(ctx.measureText("M").width));
+    return { cellW, cellH: 18, font: FONT, dpr };
+  }
+  return { cellW: 8, cellH: 18, font: FONT, dpr };
 }
 
 function contentBox(wrap: HTMLElement): { width: number; height: number } {
@@ -56,11 +71,24 @@ function paletteEqual(a: Screen["palette"], b: Screen["palette"]): boolean {
   return true;
 }
 
+function colsOf(screen: Screen): number {
+  let cols = 0;
+  for (const row of screen.rows) {
+    if (row.length > cols) {
+      cols = row.length;
+    }
+  }
+  return cols;
+}
+
 export function CellCanvas({ source }: { source: PtyraSource }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastRef = useRef<Screen | null>(null);
   const metricsRef = useRef<Metrics | null>(null);
+  // A lost GPU context (sleep, GPU switch) leaves a WebGL canvas blank for good:
+  // a fresh canvas gets a fresh context, and resubscribing repaints the screen.
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -68,33 +96,59 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     if (!wrap || !canvas) {
       return;
     }
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
+    lastRef.current = null;
+    const painter: GlPainter | null = createGlPainter(canvas);
+    const ctx = painter ? null : canvas.getContext("2d");
+    if (!painter && !ctx) {
       return;
     }
+
+    let box = contentBox(wrap);
+    let lastBg = "";
+    let lastCssW = "";
+    let lastCssH = "";
+    const dirty: number[] = [];
 
     const paint = (screen: Screen) => {
       const t0 = paintNotice ? performance.now() : 0;
       const dpr = currentDpr();
-      const metrics = measure(ctx, dpr);
-      metricsRef.current = metrics;
-      const cols = screen.rows.reduce((max, row) => Math.max(max, row.length), 0);
-      const box = contentBox(wrap);
+      let metrics = metricsRef.current;
+      if (!metrics || metrics.dpr !== dpr) {
+        metrics = measure(dpr);
+        metricsRef.current = metrics;
+      }
+      const cols = colsOf(screen);
       const width = Math.max(cols * metrics.cellW, box.width || 0);
       const height = Math.max(screen.rows.length * metrics.cellH, box.height || 0);
-      const backW = Math.max(1, Math.round(width * dpr));
-      const backH = Math.max(1, Math.round(height * dpr));
-      const last = lastRef.current;
-      const resized = canvas.width !== backW || canvas.height !== backH;
-      if (resized) {
-        canvas.width = backW;
-        canvas.height = backH;
+      const cssW = `${width}px`;
+      const cssH = `${height}px`;
+      if (cssW !== lastCssW) {
+        canvas.style.width = cssW;
+        lastCssW = cssW;
       }
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (cssH !== lastCssH) {
+        canvas.style.height = cssH;
+        lastCssH = cssH;
+      }
       const bg = defaultBackground(screen.palette);
-      wrap.style.background = bg;
+      if (bg !== lastBg) {
+        wrap.style.background = bg;
+        lastBg = bg;
+      }
+      const last = lastRef.current;
+      let resized = false;
+      if (painter) {
+        resized = painter.resize(width, height, dpr);
+      } else if (ctx) {
+        const backW = Math.max(1, Math.round(width * dpr));
+        const backH = Math.max(1, Math.round(height * dpr));
+        resized = canvas.width !== backW || canvas.height !== backH;
+        if (resized) {
+          canvas.width = backW;
+          canvas.height = backH;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
       const full =
         resized ||
         !last ||
@@ -103,41 +157,22 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
         last.rows.length !== screen.rows.length ||
         !paletteEqual(last.palette, screen.palette);
 
-      const dirty: number[] = [];
-      if (full) {
-        for (let y = 0; y < screen.rows.length; y += 1) {
-          dirty.push(y);
+      collectDirtyRows(last, screen, full, dirty);
+      if (painter) {
+        if (full || dirty.length > 0) {
+          painter.paint(screen, metrics, full ? null : dirty);
         }
-      } else {
-        for (let y = 0; y < screen.rows.length; y += 1) {
-          if (!rowEqual(last.rows[y], screen.rows[y])) {
-            dirty.push(y);
-          }
+      } else if (ctx) {
+        if (full) {
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, width, height);
         }
-        const cursorMoved =
-          last.cursor?.row !== screen.cursor?.row ||
-          last.cursor?.col !== screen.cursor?.col ||
-          last.cursor?.visible !== screen.cursor?.visible;
-        if (cursorMoved) {
-          if (last.cursor) {
-            dirty.push(last.cursor.row);
-          }
-          if (screen.cursor) {
-            dirty.push(screen.cursor.row);
-          }
+        for (const y of dirty) {
+          ctx.clearRect(0, y * metrics.cellH, width, metrics.cellH);
         }
-      }
-
-      const unique = [...new Set(dirty)].filter((y) => y >= 0 && y < screen.rows.length);
-      if (full) {
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, width, height);
-      }
-      for (const y of unique) {
-        ctx.clearRect(0, y * metrics.cellH, width, metrics.cellH);
-      }
-      if (unique.length > 0) {
-        drawRows(ctx, screen, metrics, unique);
+        if (dirty.length > 0) {
+          drawRows(ctx, screen, metrics, dirty);
+        }
       }
       lastRef.current = screen;
       if (paintNotice) {
@@ -147,9 +182,9 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
     };
 
     const reportSize = () => {
-      const metrics = metricsRef.current ?? measure(ctx, currentDpr());
+      const metrics = metricsRef.current ?? measure(currentDpr());
       metricsRef.current = metrics;
-      const box = contentBox(wrap);
+      box = contentBox(wrap);
       const cols = Math.max(1, Math.floor((box.width || metrics.cellW) / metrics.cellW));
       const rows = Math.max(1, Math.floor((box.height || metrics.cellH) / metrics.cellH));
       void source.resize(rows, cols);
@@ -191,6 +226,11 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       dprQuery.addEventListener("change", onDpr);
     };
 
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      setGeneration((n) => n + 1);
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost);
     canvas.addEventListener("keydown", onKey);
     canvas.addEventListener("paste", onPaste);
     const observer =
@@ -216,14 +256,15 @@ export function CellCanvas({ source }: { source: PtyraSource }) {
       unsub();
       observer?.disconnect();
       dprQuery?.removeEventListener("change", onDpr);
+      canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("keydown", onKey);
       canvas.removeEventListener("paste", onPaste);
     };
-  }, [source]);
+  }, [source, generation]);
 
   return (
     <div ref={wrapRef} className="pane-canvas-wrap">
-      <canvas ref={canvasRef} tabIndex={0} data-testid="pane-canvas" />
+      <canvas key={generation} ref={canvasRef} tabIndex={0} data-testid="pane-canvas" />
     </div>
   );
 }

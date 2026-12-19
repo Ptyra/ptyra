@@ -3,7 +3,7 @@ import { atlasFor, makeBatch, pushGlyph, type GlyphBatch } from "./atlas.ts";
 
 export type Metrics = { cellW: number; cellH: number; font: string; dpr?: number };
 
-type Rgb = [number, number, number];
+export type Rgb = [number, number, number];
 
 const FALLBACK_FG: Rgb = [0xd8, 0xd8, 0xd8];
 const FALLBACK_BG: Rgb = [0x10, 0x12, 0x16];
@@ -63,7 +63,7 @@ function fromPalette(palette: Screen["palette"], index: number): Rgb | undefined
   return [entry[0], entry[1], entry[2]];
 }
 
-function defaults(palette: Screen["palette"]): { fg: Rgb; bg: Rgb } {
+export function defaultLook(palette: Screen["palette"]): { fg: Rgb; bg: Rgb } {
   if (palette.length >= 258) {
     return {
       fg: fromPalette(palette, 256) ?? FALLBACK_FG,
@@ -80,10 +80,10 @@ function defaults(palette: Screen["palette"]): { fg: Rgb; bg: Rgb } {
 }
 
 export function defaultBackground(palette: Screen["palette"]): string {
-  return css(defaults(palette).bg);
+  return css(defaultLook(palette).bg);
 }
 
-function resolve(color: Color, palette: Screen["palette"], fallback: Rgb): Rgb {
+export function resolveColor(color: Color, palette: Screen["palette"], fallback: Rgb): Rgb {
   if (color.kind === "rgb") {
     return [color.r, color.g, color.b];
   }
@@ -93,9 +93,9 @@ function resolve(color: Color, palette: Screen["palette"], fallback: Rgb): Rgb {
   return fallback;
 }
 
-function colorsOf(cell: Cell, palette: Screen["palette"], look: { fg: Rgb; bg: Rgb }): { fg: Rgb; bg: Rgb } {
-  let fg = resolve(cell.fg, palette, look.fg);
-  let bg = resolve(cell.bg, palette, look.bg);
+export function colorsOf(cell: Cell, palette: Screen["palette"], look: { fg: Rgb; bg: Rgb }): { fg: Rgb; bg: Rgb } {
+  let fg = resolveColor(cell.fg, palette, look.fg);
+  let bg = resolveColor(cell.bg, palette, look.bg);
   if (cell.attrs.inverse) {
     const swap = fg;
     fg = bg;
@@ -138,7 +138,7 @@ function sameStyle(a: Cell, b: Cell): boolean {
   );
 }
 
-function fontOf(base: string, cell: Cell): string {
+export function fontOf(base: string, cell: Cell): string {
   let prefix = "";
   if (cell.attrs.italic) {
     prefix += "italic ";
@@ -205,7 +205,7 @@ export function drawRows(
 ): void {
   const cols = colsOf(screen);
   const limit = cols * metrics.cellW;
-  const look = defaults(screen.palette);
+  const look = defaultLook(screen.palette);
   const dpr = metrics.dpr && metrics.dpr > 0 ? metrics.dpr : 1;
   const atlas = ctx.canvas ? atlasFor(ctx) : null;
   const useAtlas = atlas !== null;
@@ -313,7 +313,7 @@ export function drawRows(
         }
         if (cell.underline.style !== "none") {
           const under = cell.underline.color
-            ? css(resolve(cell.underline.color, screen.palette, ink.fg))
+            ? css(resolveColor(cell.underline.color, screen.palette, ink.fg))
             : css(ink.fg);
           paintUnderline(ctx, cell, x, top, clipped, metrics, under);
         }
@@ -391,3 +391,47 @@ export function rowEqual(a: Cell[] | undefined, b: Cell[] | undefined): boolean 
   }
   return true;
 }
+
+export function collectDirtyRows(last: Screen | null, screen: Screen, full: boolean, out: number[]): number[] {
+  out.length = 0;
+  if (full || !last) {
+    for (let y = 0; y < screen.rows.length; y += 1) {
+      out.push(y);
+    }
+    return out;
+  }
+  const seen = dirtySeen;
+  if (seen.length < screen.rows.length) {
+    dirtySeen = new Uint8Array(screen.rows.length);
+  } else {
+    seen.fill(0, 0, screen.rows.length);
+  }
+  const flags = dirtySeen;
+  const mark = (y: number) => {
+    if (y < 0 || y >= screen.rows.length || flags[y]) {
+      return;
+    }
+    flags[y] = 1;
+    out.push(y);
+  };
+  for (let y = 0; y < screen.rows.length; y += 1) {
+    if (!rowEqual(last.rows[y], screen.rows[y])) {
+      mark(y);
+    }
+  }
+  const cursorMoved =
+    last.cursor?.row !== screen.cursor?.row ||
+    last.cursor?.col !== screen.cursor?.col ||
+    last.cursor?.visible !== screen.cursor?.visible;
+  if (cursorMoved) {
+    if (last.cursor) {
+      mark(last.cursor.row);
+    }
+    if (screen.cursor) {
+      mark(screen.cursor.row);
+    }
+  }
+  return out;
+}
+
+let dirtySeen = new Uint8Array(64);

@@ -396,7 +396,10 @@ impl Grid {
             client.force_snapshot = true;
         }
         if let Some(last) = client.last_flush {
-            if now_ms < last.saturating_add(16) {
+            // A single paint is a keystroke echo: send it now. Coalesced paints
+            // are a flood and stay on the 16 ms pace.
+            let flood = client.dirty.as_ref().is_some_and(|dirty| dirty.paints > 1);
+            if flood && now_ms < last.saturating_add(16) {
                 return None;
             }
         }

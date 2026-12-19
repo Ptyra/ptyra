@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cell, Color, Screen } from "../source.ts";
-import { drawScreen } from "./render.ts";
+import { collectDirtyRows, drawScreen } from "./render.ts";
 
 type Call = {
   op: string;
@@ -119,5 +119,26 @@ describe("drawScreen", () => {
     const text = calls.find((call) => call.op === "fillText");
     expect(bgFill?.fillStyle).toBe("rgb(44, 55, 66)");
     expect(text?.fillStyle).toBe("rgb(11, 22, 33)");
+  });
+});
+
+describe("collectDirtyRows", () => {
+  it("reuses_identical_row_arrays_and_marks_cursor_rows", () => {
+    const row0 = [cell("a", 1)];
+    const row1 = [cell("b", 1)];
+    const row2 = [cell("c", 1)];
+    const last = screen([row0, row1, row2]);
+    last.cursor = { row: 1, col: 0, visible: true };
+    const nextRows = [row0, [cell("B", 1)], row2];
+    const next = screen(nextRows);
+    next.seq = 2;
+    next.cursor = { row: 2, col: 0, visible: true };
+    const dirty = collectDirtyRows(last, next, false, []);
+    expect(dirty).toEqual([1, 2]);
+  });
+
+  it("full_repaint_lists_every_row", () => {
+    const current = screen([[cell("a", 1)], [cell("b", 1)]]);
+    expect(collectDirtyRows(null, current, true, [])).toEqual([0, 1]);
   });
 });

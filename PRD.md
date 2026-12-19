@@ -186,7 +186,7 @@ Headless panes are fully emulated. Agents have no GUI, and block text is derived
 
 ### Performance (M36)
 
-The main loop sleeps until something happens: PTY output, a child's exit, a control line, a grid client's hello, ack, resize, or disconnect, or a stop signal. Each of those wakes it. Otherwise it wakes only for the earliest deadline it holds: a held wait's timeout or `idle_ms`, a grid client's 16 ms frame pacing or ack wait, and the 150 ms cap of an open mode 2026 update. With none of those, it does not wake. It never waits on the network or on a child process: a child's exit arrives from that child's own waiting thread, and `model.complete` runs beside the loop.
+The main loop sleeps until something happens: PTY output, a child's exit, a control line, a grid client's hello, ack, resize, or disconnect, or a stop signal. Each of those wakes it. Otherwise it wakes only for the earliest deadline it holds: a held wait's timeout or `idle_ms`, a grid client's 16 ms frame pacing while more than one paint is coalesced or ack wait, and the 150 ms cap of an open mode 2026 update. A single paint, such as a keystroke echo, flushes at once. With none of those, it does not wake. It never waits on the network or on a child process: a child's exit arrives from that child's own waiting thread, and `model.complete` runs beside the loop.
 
 A pass does work only for what changed. A pane with no new output is not re-read, and `layout.json` is written only when the layout changed.
 

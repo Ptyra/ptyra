@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
 import { CellCanvas } from "./CellCanvas.tsx";
@@ -77,5 +77,28 @@ describe("CellCanvas", () => {
     const cssWidth = parseFloat(canvas.style.width);
     expect(cssWidth).toBeGreaterThan(0);
     expect(canvas.width).toBe(cssWidth * 2);
+  });
+
+  it("lost_gpu_context_gets_a_fresh_painted_canvas", async () => {
+    HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, kind: string) {
+      if (kind !== "2d") {
+        return null;
+      }
+      const ctx = stubContext();
+      Object.defineProperty(ctx, "canvas", { configurable: true, value: this });
+      return ctx;
+    } as typeof HTMLCanvasElement.prototype.getContext;
+
+    render(<CellCanvas source={createMockSource()} />);
+    const first = (await screen.findByTestId("pane-canvas")) as HTMLCanvasElement;
+    await waitFor(() => expect(first.style.width).not.toBe(""));
+    const lost = new Event("webglcontextlost", { cancelable: true });
+    act(() => {
+      first.dispatchEvent(lost);
+    });
+    expect(lost.defaultPrevented).toBe(true);
+    const second = (await screen.findByTestId("pane-canvas")) as HTMLCanvasElement;
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(second.style.width).not.toBe(""));
   });
 });

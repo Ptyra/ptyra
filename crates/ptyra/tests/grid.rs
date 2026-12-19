@@ -144,16 +144,22 @@ fn diffs_merge_and_a_lag_or_reconnect_or_a_large_diff_is_a_snapshot() {
     assert_eq!(first.text, "B");
     grid.ack(&id, first.seq);
     grid.paint(&id, 2, 0, "C");
-    assert!(grid.flush(&id, 10).is_none());
-    let second = grid.flush(&id, 16).unwrap();
+    let second = grid.flush(&id, 10).unwrap();
     assert_eq!(second.kind, "diff");
     assert_eq!(second.text, "C");
+    grid.ack(&id, second.seq);
     grid.paint(&id, 3, 0, "D");
-    assert!(grid.flush(&id, 16).is_none());
+    grid.paint(&id, 4, 0, "E");
+    assert!(grid.flush(&id, 20).is_none());
+    let coalesced = grid.flush(&id, 26).unwrap();
+    assert_eq!(coalesced.kind, "diff");
+    assert_eq!(coalesced.text, "E");
+    grid.paint(&id, 5, 0, "F");
+    assert!(grid.flush(&id, 26).is_none());
     assert!(grid.flush(&id, 400).is_none());
     let overdue = grid.flush(&id, 1000).unwrap();
     assert_eq!(overdue.kind, "snapshot", "an ack that never comes is lag");
-    assert_eq!(overdue.text, "D");
+    assert_eq!(overdue.text, "F");
 
     grid.ack(&id, overdue.seq);
     grid.paint(&id, 100, 0, "after another pane flooded");

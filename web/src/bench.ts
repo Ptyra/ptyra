@@ -249,8 +249,8 @@ async function measureKeys(source: PtyraSource): Promise<number[]> {
   for (let i = 0; i < KEYS + KEY_WARM; i += 1) {
     await armWait((notice) => Boolean(notice.screen.cursor), KEY_TIMEOUT_MS, "cursor before key", true);
     const latest = await invoke<{ screen?: Screen }>("snapshot");
-    const before = latest.screen ?? lastNotice?.screen;
-    const cursor = before?.cursor ?? lastNotice?.screen.cursor;
+    const before = lastNotice?.screen ?? latest.screen;
+    const cursor = before?.cursor ?? latest.screen?.cursor;
     if (!before || !cursor) {
       throw new Error("no cursor before key");
     }
