@@ -19,7 +19,7 @@ fn run_bootstrap(shell: &str, home: &Path, tmp: &Path, skip_rc: bool) -> (String
         "unset ZDOTDIR; HOME='{}' TMPDIR='{}' SHELL='{shell}' {}",
         home.display(),
         tmp.display(),
-        remote_command(skip_rc, "m34nonce")
+        remote_command(skip_rc, "m34nonce", "m44report")
     );
     let mut pane = PtyPane::spawn(24, 80, &script);
     let mut seen = Vec::new();

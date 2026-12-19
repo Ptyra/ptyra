@@ -55,8 +55,10 @@ fn main() -> ExitCode {
         Some("serve") => serve(),
         Some("attach") => attach(),
         Some("window") => window::open(),
+        Some("report") => report_cli(args.collect()),
+        Some("hooks") => hooks_cli(args.next().as_deref()),
         Some(_) => {
-            eprintln!("usage: ptyra [serve|attach|window|dump <command>]");
+            eprintln!("usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex]");
             ExitCode::from(2)
         }
         None => {
@@ -70,6 +72,79 @@ fn main() -> ExitCode {
             ensure_server(&socket, rows, cols);
             eprintln!("control {}", socket.display());
             attach()
+        }
+    }
+}
+
+/// Writes one OSC 7701 report to `/dev/tty`. Missing token or tty: silent success.
+fn report_cli(args: Vec<String>) -> ExitCode {
+    let token = env::var("PTYRA_REPORT").unwrap_or_default();
+    if token.is_empty() || args.len() < 2 {
+        return ExitCode::SUCCESS;
+    }
+    let Ok(mut tty) = fs::OpenOptions::new().write(true).open("/dev/tty") else {
+        return ExitCode::SUCCESS;
+    };
+    let seq = format!("\x1b]7701;{};{};{}\x07", token, args[0], args[1]);
+    let _ = tty.write_all(seq.as_bytes());
+    ExitCode::SUCCESS
+}
+
+fn hook_printf(name: &str, state: &str) -> String {
+    format!(
+        "printf '\\033]7701;%s;{name};{state}\\007' \"$PTYRA_REPORT\" > /dev/tty 2>/dev/null || true"
+    )
+}
+
+/// Prints hook configuration the user pastes. Never writes agent settings.
+fn hooks_cli(agent: Option<&str>) -> ExitCode {
+    match agent {
+        Some("claude") => {
+            let cmd = |state: &str| hook_printf("claude", state);
+            let body = serde_json::json!({
+                "hooks": {
+                    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
+                    "PreToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
+                    "Notification": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
+                    "Stop": [{ "hooks": [{ "type": "command", "command": cmd("done") }] }],
+                    "SessionEnd": [{ "hooks": [{ "type": "command", "command": cmd("clear") }] }],
+                }
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&body).unwrap_or_default()
+            );
+            ExitCode::SUCCESS
+        }
+        Some("codex") => {
+            let cmd = |state: &str| hook_printf("codex", state);
+            println!(
+                "# Codex hooks.json (user or project). Paste; ptyra does not write this file."
+            );
+            let body = serde_json::json!({
+                "hooks": {
+                    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
+                    "PreToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
+                    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
+                    "Stop": [{ "hooks": [{ "type": "command", "command": cmd("done") }] }],
+                    "SessionEnd": [{ "hooks": [{ "type": "command", "command": cmd("clear") }] }],
+                }
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&body).unwrap_or_default()
+            );
+            println!();
+            println!("# Codex config.toml, top level. notify runs on agent-turn-complete.");
+            println!(
+                "notify = [\"sh\", \"-c\", {}]",
+                serde_json::to_string(&cmd("done")).unwrap_or_default()
+            );
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("usage: ptyra hooks claude|codex");
+            ExitCode::from(2)
         }
     }
 }
@@ -279,15 +354,24 @@ fn serve() -> ExitCode {
             if let Some(pane) = panes.get(id) {
                 bus.note_secret(id, pane.secret_input());
             }
-            let Some((output, pane_alt, pane_mouse)) = panes.get_mut(id).map(|pane| {
+            let Some((events, pane_alt, pane_mouse)) = panes.get_mut(id).map(|pane| {
                 (
-                    pane.take_output(),
+                    pane.take_events(),
                     pane.alternate_screen(),
                     pane.mouse_tracking(),
                 )
             }) else {
                 continue;
             };
+            let output: Vec<u8> = events
+                .iter()
+                .filter_map(|event| match event {
+                    ptyra::OutEvent::Bytes(bytes) => Some(bytes.as_slice()),
+                    ptyra::OutEvent::Report(_) => None,
+                })
+                .flatten()
+                .copied()
+                .collect();
             // A pane with no new output has the same screen: it is not re-read. A pane
             // in a flood is re-read at most every 16 ms, like a frame, so the loop does
             // not hold the screen lock the reader needs (M36).
@@ -331,14 +415,21 @@ fn serve() -> ExitCode {
                     grid.paint(&client, seq, 0, "");
                 }
             }
-            let typed = bus.feed(id, &output);
-            if let Some(pane) = panes.get_mut(id).filter(|_| !typed.is_empty()) {
-                if pane.secret_input() {
-                    store.redact_in(id);
-                } else {
-                    store.append_in(&typed);
+            for event in &events {
+                match event {
+                    ptyra::OutEvent::Bytes(bytes) => {
+                        let typed = bus.feed(id, bytes);
+                        if let Some(pane) = panes.get_mut(id).filter(|_| !typed.is_empty()) {
+                            if pane.secret_input() {
+                                store.redact_in(id);
+                            } else {
+                                store.append_in(&typed);
+                            }
+                            pane.write_all(&typed);
+                        }
+                    }
+                    ptyra::OutEvent::Report(body) => bus.note_report(id, body),
                 }
-                pane.write_all(&typed);
             }
             bus.note_flags(id, pane_alt, pane_mouse);
             if text.is_some() {
@@ -913,7 +1004,8 @@ fn start_ssh(
     command.args(args);
     let skip = env::var("PTYRA_SKIP_USER_RC").is_ok_and(|value| !value.is_empty());
     let nonce = env.get("PTYRA_NONCE").cloned().unwrap_or_default();
-    command.arg(ptyra::integrate::remote_command(skip, &nonce));
+    let report = env.get("PTYRA_REPORT").cloned().unwrap_or_default();
+    command.arg(ptyra::integrate::remote_command(skip, &nonce, &report));
     command.env("TERM", "xterm-256color");
     if let Some(dir) = cwd.filter(|dir| !dir.is_empty()) {
         command.cwd(dir);

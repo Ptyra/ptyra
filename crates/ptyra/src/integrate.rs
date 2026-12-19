@@ -324,7 +324,7 @@ fi
 /// it hands a base64 POSIX sh script to `sh`. The script makes a private temporary
 /// directory, starts zsh or bash with the hooks, and removes the directory when the shell
 /// exits. Any other shell is started as a plain login shell and stays raw.
-pub fn remote_command(skip_user_rc: bool, nonce: &str) -> String {
+pub fn remote_command(skip_user_rc: bool, nonce: &str, report: &str) -> String {
     let mut zsh = String::new();
     for file in [".zshenv", ".zprofile", ".zshrc", ".zlogin"] {
         let mut body = REMOTE_ZSH_PASS.replace("__FILE__", file);
@@ -344,6 +344,9 @@ pub fn remote_command(skip_user_rc: bool, nonce: &str) -> String {
     // table could read it (PRD section 11).
     if nonce.chars().all(|ch| ch.is_ascii_alphanumeric()) && !nonce.is_empty() {
         skip.push_str(&format!("export PTYRA_NONCE={nonce}\n"));
+    }
+    if report.chars().all(|ch| ch.is_ascii_alphanumeric()) && !report.is_empty() {
+        skip.push_str(&format!("export PTYRA_REPORT={report}\n"));
     }
     let script = format!(
         r#"d=$(mktemp -d "${{TMPDIR:-/tmp}}/ptyra.XXXXXX") || exec "${{SHELL:-/bin/sh}}" -l

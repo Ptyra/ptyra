@@ -64,6 +64,13 @@ pub struct PtyPane {
     reads: Arc<AtomicU64>,
     wake_rx: Receiver<()>,
     pid: u32,
+    events: Arc<Mutex<Vec<OutEvent>>>,
+}
+
+/// Pane output after OSC 7701 is stripped, in arrival order (M44).
+pub enum OutEvent {
+    Bytes(Vec<u8>),
+    Report(Vec<u8>),
 }
 
 impl PtyPane {
@@ -116,6 +123,8 @@ impl PtyPane {
         let screen_for_reader = Arc::clone(&screen);
         let output = Arc::new(Mutex::new(Vec::new()));
         let output_for_reader = Arc::clone(&output);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let events_for_reader = Arc::clone(&events);
         let reads = Arc::new(AtomicU64::new(0));
         let reads_for_reader = Arc::clone(&reads);
         let (wake_tx, wake_rx): (SyncSender<()>, Receiver<()>) = mpsc::sync_channel(1);
@@ -124,6 +133,7 @@ impl PtyPane {
         let reader_handle = thread::spawn(move || {
             interactive();
             let mut buf = [0u8; 4096];
+            let mut splitter = crate::report::Splitter::default();
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
@@ -131,12 +141,37 @@ impl PtyPane {
                         // The screen first: output the loop has taken is always on the
                         // screen it reads next, so a pass never reads a screen older
                         // than the output it saw (M36). No snapshot here: one is built
-                        // when a client takes a frame.
-                        screen_for_reader.lock().expect("screen").feed(&buf[..n]);
-                        output_for_reader
-                            .lock()
-                            .expect("output")
-                            .extend_from_slice(&buf[..n]);
+                        // when a client takes a frame. OSC 7701 never reaches the
+                        // emulator or the log (M44).
+                        let parts = splitter.scan(&buf[..n]);
+                        let mut clean = Vec::new();
+                        let mut batch = Vec::new();
+                        for part in parts {
+                            match part {
+                                crate::report::Part::Text(text) => {
+                                    clean.extend_from_slice(&text);
+                                    match batch.last_mut() {
+                                        Some(OutEvent::Bytes(prev)) => {
+                                            prev.extend_from_slice(&text)
+                                        }
+                                        _ => batch.push(OutEvent::Bytes(text)),
+                                    }
+                                }
+                                crate::report::Part::Report(body) => {
+                                    batch.push(OutEvent::Report(body));
+                                }
+                            }
+                        }
+                        if !clean.is_empty() {
+                            screen_for_reader.lock().expect("screen").feed(&clean);
+                            output_for_reader
+                                .lock()
+                                .expect("output")
+                                .extend_from_slice(&clean);
+                        }
+                        if !batch.is_empty() {
+                            events_for_reader.lock().expect("events").extend(batch);
+                        }
                         reads_for_reader.fetch_add(1, Ordering::Relaxed);
                         // A full wake slot must not stop this read.
                         let _ = wake_tx.try_send(());
@@ -170,6 +205,7 @@ impl PtyPane {
             reads,
             wake_rx,
             pid,
+            events,
         })
     }
 
@@ -210,6 +246,12 @@ impl PtyPane {
 
     pub fn take_output(&self) -> Vec<u8> {
         std::mem::take(&mut *self.output.lock().expect("output"))
+    }
+
+    /// Stripped output and reports, in the order they arrived (M44).
+    pub fn take_events(&self) -> Vec<OutEvent> {
+        let _ = self.take_output();
+        std::mem::take(&mut *self.events.lock().expect("events"))
     }
 
     /// The pane's M33 state: progress, pointer shape, kitty flags, sync, links.

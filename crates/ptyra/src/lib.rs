@@ -17,6 +17,7 @@ mod live;
 mod log;
 mod model;
 mod pty;
+pub mod report;
 mod session;
 #[cfg(target_os = "macos")]
 pub mod shape;
@@ -33,7 +34,7 @@ pub use index::Index;
 pub use layout::Layout;
 pub use live::{Live, PendingWait, Wait};
 pub use log::{KeyResult, Log, Stream};
-pub use pty::{interactive, PtyPane, Wake};
+pub use pty::{interactive, OutEvent, PtyPane, Wake};
 pub use session::{Busy, Session};
 
 /// Block text for search. A fullscreen block is skipped.
@@ -128,6 +129,7 @@ pub struct Screen {
     cols: u16,
     raw: Vec<u8>,
     graphics: kitty::Graphics,
+    reports: report::Splitter,
     /// The size owner's appearance: `Some(true)` dark. `None` is unknown.
     appearance: Option<bool>,
     /// When the emulator first saw the current mode 2026 update.
@@ -332,6 +334,7 @@ impl Screen {
             cols,
             raw: Vec::new(),
             graphics: kitty::Graphics::default(),
+            reports: report::Splitter::default(),
             appearance: None,
             sync_since: None,
             sequences: Sequences::default(),
@@ -439,13 +442,20 @@ impl Screen {
         }
     }
 
-    /// Kitty graphics commands go to the side table. Everything else goes to the emulator.
+    /// Kitty graphics commands go to the side table. OSC 7701 reports are dropped.
+    /// Everything else goes to the emulator.
     pub fn feed(&mut self, bytes: &[u8]) {
         self.raw.extend_from_slice(bytes);
+        let mut clean = Vec::new();
+        for part in self.reports.scan(bytes) {
+            if let report::Part::Text(text) = part {
+                clean.extend(text);
+            }
+        }
         // The formatter reads only the active screen. Save the primary just before
         // the final byte switches screens, including a CSI split across reads.
         let mut start = 0;
-        for (i, &byte) in bytes.iter().enumerate() {
+        for (i, &byte) in clean.iter().enumerate() {
             if byte == b'h'
                 && self.sequences.state == SeqState::Csi
                 && self
@@ -458,7 +468,7 @@ impl Screen {
                             .any(|m| matches!(m, b"47" | b"1047" | b"1049"))
                     })
             {
-                self.feed_grid(&bytes[start..i]);
+                self.feed_grid(&clean[start..i]);
                 start = i;
                 if !self.term.alternate() {
                     self.saved_primary = Some(self.primary_history());
@@ -466,7 +476,7 @@ impl Screen {
             }
             self.sequences.step(byte);
         }
-        self.feed_grid(&bytes[start..]);
+        self.feed_grid(&clean[start..]);
         if !self.term.alternate() {
             self.saved_primary = None;
         }

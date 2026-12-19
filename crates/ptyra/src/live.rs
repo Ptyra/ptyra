@@ -90,6 +90,9 @@ pub struct Live {
     acks: HashSet<String>,
     closed: bool,
     account: Option<String>,
+    report_token: Option<String>,
+    agent: Option<(String, String)>,
+    prompts: u64,
 }
 
 impl Default for Live {
@@ -119,6 +122,9 @@ impl Live {
             acks: HashSet::new(),
             closed: false,
             account: None,
+            report_token: None,
+            agent: None,
+            prompts: 0,
         }
     }
 
@@ -147,6 +153,43 @@ impl Live {
         self.machine.set_nonce(nonce);
     }
 
+    pub(crate) fn set_report_token(&mut self, token: &str) {
+        self.report_token = Some(token.to_string());
+        self.agent = None;
+    }
+
+    pub(crate) fn agent_json(&self) -> Value {
+        match &self.agent {
+            Some((name, state)) => json!({"name": name, "state": state}),
+            None => Value::Null,
+        }
+    }
+
+    pub(crate) fn agent_pair(&self) -> Option<(String, String)> {
+        self.agent.clone()
+    }
+
+    /// Applies one OSC 7701 body. Returns the event body when `agent` changed.
+    pub(crate) fn apply_report(&mut self, body: &[u8]) -> Option<Value> {
+        let (token, name, state) = crate::report::parse(body)?;
+        if self.report_token.as_deref() != Some(token) {
+            return None;
+        }
+        if !valid_name(name) || !crate::report::valid_state(state) {
+            return None;
+        }
+        let next = if state == "clear" {
+            None
+        } else {
+            Some((name.to_string(), state.to_string()))
+        };
+        if self.agent == next {
+            return None;
+        }
+        self.agent = next;
+        Some(json!({"agent": self.agent_json()}))
+    }
+
     pub(crate) fn set_account(&mut self, account: &str) {
         self.account = Some(account.to_string());
     }
@@ -154,6 +197,7 @@ impl Live {
     /// The pane's process exited (a shell exit or an ssh drop). Its live block aborts.
     pub fn process_exited(&mut self) {
         self.machine.abort_live();
+        self.agent = None;
     }
 
     /// The pane is gone. Live blocks abort, asks cancel, and the occupant is cleared.
@@ -171,6 +215,7 @@ impl Live {
             let _ = occupant.child.wait();
         }
         self.pending.clear();
+        self.agent = None;
     }
 
     pub fn drop_client(&mut self) {
@@ -214,6 +259,10 @@ impl Live {
         }
         self.refresh_clock();
         self.machine.feed(bytes);
+        if self.machine.prompts() != self.prompts {
+            self.prompts = self.machine.prompts();
+            self.agent = None;
+        }
         let editing = self
             .machine
             .blocks()

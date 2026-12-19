@@ -170,11 +170,29 @@ impl Bus {
     }
 
     pub fn process_exited(&mut self, pane: &str) {
-        if let Some(live) = self.lives.get_mut(pane) {
+        let had = if let Some(live) = self.lives.get_mut(pane) {
+            let had = live.agent_pair().is_some();
             live.close_pane();
+            had
+        } else {
+            false
+        };
+        if had {
+            self.push("occupants", json!({"pane": pane, "agent": Value::Null}));
         }
         self.layout.close(pane);
         self.advance_primary(pane);
+    }
+
+    /// One OSC 7701 body from this pane. A bad token, name, or state changes nothing.
+    pub fn note_report(&mut self, pane: &str, body: &[u8]) {
+        let changed = self
+            .lives
+            .get_mut(pane)
+            .and_then(|live| live.apply_report(body).map(|_| live.agent_json()));
+        if let Some(agent) = changed {
+            self.push("occupants", json!({"pane": pane, "agent": agent}));
+        }
     }
 
     fn advance_primary(&mut self, pane: &str) {
@@ -344,7 +362,8 @@ impl Bus {
         self.layout.spawn_env(&self.primary)
     }
 
-    /// The env for a shell start. Each start gets a fresh nonce for `633;E` (M34).
+    /// The env for a shell start. Each start gets a fresh nonce for `633;E` (M34)
+    /// and a fresh report token for `ptyra report` (M44).
     pub fn spawn_env_for(&mut self, pane: &str) -> HashMap<String, String> {
         let mut env = self.layout.spawn_env(pane);
         if let Some(nonce) = crate::random_hex(16) {
@@ -352,6 +371,12 @@ impl Bus {
                 live.set_nonce(&nonce);
             }
             env.insert("PTYRA_NONCE".to_string(), nonce);
+        }
+        if let Some(token) = crate::random_hex(16) {
+            if let Some(live) = self.lives.get_mut(pane) {
+                live.set_report_token(&token);
+            }
+            env.insert("PTYRA_REPORT".to_string(), token);
         }
         env
     }
@@ -378,10 +403,18 @@ impl Bus {
                 view.clipboard = Some(text);
             }
         }
-        let Some(live) = self.lives.get_mut(pane) else {
-            return Vec::new();
+        let (changed, typed, agent_changed, agent) = {
+            let Some(live) = self.lives.get_mut(pane) else {
+                return Vec::new();
+            };
+            let before = live.agent_pair();
+            let (changed, typed) = live.feed_changes(bytes);
+            let after = live.agent_pair();
+            (changed, typed, before != after, live.agent_json())
         };
-        let (changed, typed) = live.feed_changes(bytes);
+        if agent_changed {
+            self.push("occupants", json!({"pane": pane, "agent": agent}));
+        }
         for row in changed {
             let failed = row.get("state").and_then(|state| state.as_str()) == Some("finished")
                 && row
@@ -993,11 +1026,17 @@ impl Bus {
                 .get(&info.id)
                 .and_then(|state| state.progress.clone())
                 .map(|(state, value)| json!({"state": state, "value": value}));
+            let agent = self
+                .lives
+                .get(&info.id)
+                .map(|live| live.agent_json())
+                .unwrap_or(Value::Null);
             rows.push(json!({
                 "id": info.id,
                 "workspace": info.workspace,
                 "occupants": occupants,
                 "progress": progress,
+                "agent": agent,
             }));
         }
         Value::Array(rows)
@@ -1406,7 +1445,12 @@ impl Bus {
                 .into_iter()
                 .filter(|pane| !pane.ended)
                 .map(|pane| {
-                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "cwd": pane.cwd, "aborted": pane.aborted, "tiles": pane.tiles})
+                    let agent = self
+                        .lives
+                        .get(&pane.id)
+                        .map(|live| live.agent_json())
+                        .unwrap_or(Value::Null);
+                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "cwd": pane.cwd, "aborted": pane.aborted, "tiles": pane.tiles, "agent": agent})
                 })
                 .collect::<Vec<_>>())),
             "pane.create" => {

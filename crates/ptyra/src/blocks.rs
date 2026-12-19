@@ -76,6 +76,7 @@ pub struct Machine {
     /// The last `A` offered `click_events=1`: a click at the prompt may move the cursor.
     click_events: bool,
     now_ms: Option<u64>,
+    prompts: u64,
 }
 
 impl Default for Machine {
@@ -101,7 +102,13 @@ impl Machine {
             nonce: None,
             click_events: false,
             now_ms: None,
+            prompts: 0,
         }
+    }
+
+    /// How many `133;A` / `633;A` markers this machine has seen.
+    pub(crate) fn prompts(&self) -> u64 {
+        self.prompts
     }
 
     pub fn set_now(&mut self, ms: u64) {
@@ -213,6 +220,7 @@ impl Machine {
             // `A` may carry options, such as `click_events=1` and `redraw=last` (M34).
             ["133" | "633", "A", options @ ..] => {
                 self.click_events = options.contains(&"click_events=1");
+                self.prompts = self.prompts.saturating_add(1);
                 self.on_a();
             }
             ["133" | "633", "B"] => self.on_b(),
