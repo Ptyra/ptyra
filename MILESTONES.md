@@ -824,22 +824,24 @@ Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by t
 
 Status: in progress. Started 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 4, 6, 7, 10, 11, 13 and 14. Design: [docs/superpowers/specs/2026-12-18-gui-client-design.md](docs/superpowers/specs/2026-12-18-gui-client-design.md). Plan: [docs/superpowers/plans/2026-12-18-m40-desktop-app.md](docs/superpowers/plans/2026-12-18-m40-desktop-app.md).
 
-- [ ] The server keeps running after its first pane exits, and stops when the last pane closes.
+- [x] The server keeps running after its first pane exits, and stops when the last pane closes.
   Proof: `server_outlives_first_pane` in tests/lifetime.rs.
-- [ ] `view.show` sets one view's pane for its screen, input, and reads, without moving another view or the keyboard. A closed shown pane falls back to the primary pane.
+- [x] `view.show` sets one view's pane for its screen, input, and reads, without moving another view or the keyboard. A closed shown pane falls back to the primary pane.
   Proof: `views_show_different_panes`, `view_show_rejects_bad_token_and_unknown_pane`, `shown_pane_closing_falls_back` in tests/views.rs.
-- [ ] `view.focus` moves OSC 52, pointer, and appearance to the active view.
+- [x] `view.focus` moves OSC 52, pointer, and appearance to the active view.
   Proof: `focus_follows_active_view` in tests/views.rs.
-- [ ] A grid client bound to a view gets its shown pane's cells, and only the earliest grid client showing a pane resizes it.
+- [x] A grid client bound to a view gets its shown pane's cells, and only the earliest grid client showing a pane resizes it.
   Proof: `grid_follows_shown_pane`, `second_view_on_a_pane_does_not_resize`, `grid_hello_with_bad_view_token_is_rejected` in tests/grid_views.rs.
-- [ ] A second server refuses to take over a live socket, and racing starts leave one server.
+- [x] A second server refuses to take over a live socket, and racing starts leave one server.
   Proof: `serve_refuses_a_live_socket`, `serve_replaces_a_stale_socket`, `racing_starts_leave_one_server` in tests/lifetime.rs.
-- [ ] The app finds or starts the server, shows one pane, answers asks only from the banner, keeps `unknown` unknown, reports a dead server, and closing it leaves shells running.
+- [x] The app finds or starts the server, shows one pane, answers asks only from the banner, keeps `unknown` unknown, reports a dead server, and closing it leaves shells running.
   Proof: crates/desk-core/tests/session.rs and the app UI tests in web/src/app.
 - [ ] A full 200x60 canvas repaint is under 8 ms at p99 through Tauri, on the reference machine.
   Proof: `scripts/desk-bench.sh`, numbers recorded here.
 - [ ] A keystroke reaches the screen within 16.7 ms at p99 end to end, on the reference machine.
   Proof: `scripts/desk-bench.sh`, numbers recorded here.
+
+Bench record, 2026-12-19, MacBook Pro (MacBookPro17,1, Apple M1), release build, not a quiet machine: other programs (a browser, the Neural Engine compiler) held the load average between 8 and 46. 25 consecutive runs of `scripts/desk-bench.sh` all finished. Repaint p99: median 5 ms, range 3 to 11 ms, over 8 ms in 3 runs. Keys p99: median 10 ms, range 5 to 60 ms, over 16.7 ms in 4 runs. Keys p50 2 to 3 ms and repaint p50 1 ms in every run. The two bench checks stay open until a quiet-machine run.
 
 ## Complaint record
 
