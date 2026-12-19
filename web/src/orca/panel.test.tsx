@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Agent, Ask, Block, TreeNode } from "../source.ts";
@@ -209,6 +209,31 @@ describe("orca panel", () => {
     ]);
   });
 
+  it("server_down_hides_stale_sections", async () => {
+    const plugin = fakePlugin(runningState());
+    render(<Panel plugin={plugin} />);
+    expect(await screen.findByText("echo hello")).toBeVisible();
+
+    act(() => {
+      plugin.emit(
+        runningState({
+          status: { server: "down" },
+          tree: [],
+          agents: [],
+          asks: [],
+          blocks: [],
+          pane: undefined,
+        }),
+      );
+    });
+
+    expect(await screen.findByText("ptyra is not running")).toBeVisible();
+    expect(screen.queryByTestId("needs-you")).toBeNull();
+    expect(screen.queryByTestId("navigator")).toBeNull();
+    expect(screen.queryByText(/history/i)).toBeNull();
+    expect(screen.queryByText("echo hello")).toBeNull();
+  });
+
   it("refused_shows_message", async () => {
     const plugin = fakePlugin(
       runningState({
@@ -225,9 +250,7 @@ describe("orca panel", () => {
     );
     render(<Panel plugin={plugin} />);
 
-    expect(
-      await screen.findByText("views cannot attach from inside a ptyra pane"),
-    ).toBeVisible();
+    expect(await screen.findByText("views cannot attach from inside a ptyra pane")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Open ptyra" })).toBeNull();
   });
 });

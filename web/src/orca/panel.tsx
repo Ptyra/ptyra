@@ -89,6 +89,8 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
     });
   };
 
+  // Sections show only while running: otherwise they would hold the last server's
+  // tree and history.
   const down = status.server === "down";
   const refused = status.server === "refused";
 
@@ -112,35 +114,39 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
         {openError ? <span className="orca-ask-error">{openError}</span> : null}
       </div>
 
-      <section className="orca-needs" data-testid="needs-you">
-        <div className="h">
-          <span>Open asks</span>
-        </div>
-        {asks.length === 0 ? (
-          <div className="needs empty">No open asks</div>
-        ) : (
-          asks.map((ask) => (
-            <div key={ask.id} className="orca-ask" data-ask-id={ask.id}>
-              <div className="orca-ask-pane">{ask.pane}</div>
-              <AskBanner ask={ask} onAnswer={answer} />
-              {errors[ask.id] ? <div className="orca-ask-error">{errors[ask.id]}</div> : null}
+      {status.server === "running" ? (
+        <>
+          <section className="orca-needs" data-testid="needs-you">
+            <div className="h">
+              <span>Open asks</span>
             </div>
-          ))
-        )}
-      </section>
+            {asks.length === 0 ? (
+              <div className="needs empty">No open asks</div>
+            ) : (
+              asks.map((ask) => (
+                <div key={ask.id} className="orca-ask" data-ask-id={ask.id}>
+                  <div className="orca-ask-pane">{ask.pane}</div>
+                  <AskBanner ask={ask} onAnswer={answer} />
+                  {errors[ask.id] ? <div className="orca-ask-error">{errors[ask.id]}</div> : null}
+                </div>
+              ))
+            )}
+          </section>
 
-      <Navigator
-        tree={tree}
-        shown={shown}
-        asks={asks}
-        blocks={blocks}
-        onShow={(pane) => {
-          void source.show(pane);
-        }}
-      />
+          <Navigator
+            tree={tree}
+            shown={shown}
+            asks={asks}
+            blocks={blocks}
+            onShow={(pane) => {
+              void source.show(pane);
+            }}
+          />
 
-      <HistoryDrawer source={source} pane={shown} blocks={blocks} />
-      {trimmed ? <div className="orca-trimmed">older blocks trimmed</div> : null}
+          <HistoryDrawer source={source} pane={shown} blocks={blocks} />
+          {trimmed ? <div className="orca-trimmed">older blocks trimmed</div> : null}
+        </>
+      ) : null}
 
       <p className="orca-note">The live terminal is in the ptyra app.</p>
     </div>
