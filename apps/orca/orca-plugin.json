@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "ptyra",
   "name": "ptyra",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Asks, agents, and block history from your ptyra terminal server.",
   "author": { "name": "ptyra" },
   "engines": { "orca": ">=1.4.291" },
