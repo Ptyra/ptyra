@@ -347,6 +347,7 @@ pub fn remote_command(skip_user_rc: bool, nonce: &str, report: &str) -> String {
     }
     if report.chars().all(|ch| ch.is_ascii_alphanumeric()) && !report.is_empty() {
         skip.push_str(&format!("export PTYRA_REPORT={report}\n"));
+        skip.push_str("t=$(tty 2>/dev/null) && export PTYRA_TTY=\"$t\"\n");
     }
     let script = format!(
         r#"d=$(mktemp -d "${{TMPDIR:-/tmp}}/ptyra.XXXXXX") || exec "${{SHELL:-/bin/sh}}" -l

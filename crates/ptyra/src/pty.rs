@@ -109,6 +109,12 @@ impl PtyPane {
                 pixel_height: 0,
             })
             .expect("openpty");
+        // Agents run their hooks without a controlling terminal, so a report goes to the
+        // pane's terminal by path (M44).
+        let mut cmd = cmd;
+        if let Some(name) = pair.master.tty_name() {
+            cmd.env("PTYRA_TTY", name);
+        }
         let mut child = match pair.slave.spawn_command(cmd) {
             Ok(child) => child,
             Err(_) => return Err(()),

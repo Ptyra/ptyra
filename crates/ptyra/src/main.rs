@@ -82,7 +82,9 @@ fn report_cli(args: Vec<String>) -> ExitCode {
     if token.is_empty() || args.len() < 2 {
         return ExitCode::SUCCESS;
     }
-    let Ok(mut tty) = fs::OpenOptions::new().write(true).open("/dev/tty") else {
+    // An agent's hook has no controlling terminal: write to the pane's terminal by path.
+    let path = env::var("PTYRA_TTY").unwrap_or_else(|_| "/dev/tty".to_string());
+    let Ok(mut tty) = fs::OpenOptions::new().write(true).open(path) else {
         return ExitCode::SUCCESS;
     };
     let seq = format!("\x1b]7701;{};{};{}\x07", token, args[0], args[1]);
@@ -92,7 +94,7 @@ fn report_cli(args: Vec<String>) -> ExitCode {
 
 fn hook_printf(name: &str, state: &str) -> String {
     format!(
-        "printf '\\033]7701;%s;{name};{state}\\007' \"$PTYRA_REPORT\" > /dev/tty 2>/dev/null || true"
+        "printf '\\033]7701;%s;{name};{state}\\007' \"$PTYRA_REPORT\" > \"${{PTYRA_TTY:-/dev/tty}}\" 2>/dev/null || true"
     )
 }
 
@@ -105,6 +107,7 @@ fn hooks_cli(agent: Option<&str>) -> ExitCode {
                 "hooks": {
                     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
                     "PreToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
+                    "PostToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
                     "Notification": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
                     "Stop": [{ "hooks": [{ "type": "command", "command": cmd("done") }] }],
                     "SessionEnd": [{ "hooks": [{ "type": "command", "command": cmd("clear") }] }],
@@ -125,6 +128,7 @@ fn hooks_cli(agent: Option<&str>) -> ExitCode {
                 "hooks": {
                     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
                     "PreToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
+                    "PostToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
                     "PermissionRequest": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
                     "Stop": [{ "hooks": [{ "type": "command", "command": cmd("done") }] }],
                     "SessionEnd": [{ "hooks": [{ "type": "command", "command": cmd("clear") }] }],

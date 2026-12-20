@@ -67,6 +67,54 @@ fn report_with_token_sets_pane_agent() {
 }
 
 /// A wrong token, a bad name, or an unknown state changes nothing.
+/// Agents run hooks with no controlling terminal, where `/dev/tty` cannot be opened. The
+/// pane's `PTYRA_TTY` still reaches it, for `ptyra report` and the printed hook line.
+#[test]
+fn hook_without_a_controlling_terminal_reports_by_path() {
+    let server = Server::start("notty");
+    let bin = env!("CARGO_BIN_EXE_ptyra");
+    // perl forks, leaves the session with setsid, and runs the command with no terminal.
+    let detached = |inner: &str| {
+        format!("perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec @ARGV' sh -c '{inner}'")
+    };
+    server.run_nowait(&format!(
+        "{}; sleep 3",
+        detached(&format!("{bin} report claude working"))
+    ));
+    wait_until(
+        || agent_of(&server.tree()).as_deref() == Some("claude:working"),
+        "ptyra report without a terminal",
+    );
+    wait_until(
+        || {
+            server
+                .rpc("pane.wait_for", r#"{"until":"prompt","timeout":500}"#)
+                .contains("\"ready\":true")
+        },
+        "first command finished",
+    );
+    server.rpc("input.release", "{}");
+    let hooks = Command::new(bin)
+        .args(["hooks", "claude"])
+        .output()
+        .expect("hooks");
+    let config: serde_json::Value = serde_json::from_slice(&hooks.stdout).expect("json");
+    let line = config["hooks"]["Notification"][0]["hooks"][0]["command"]
+        .as_str()
+        .expect("command")
+        .to_string();
+    let script = server.dir.join("hook.sh");
+    fs::write(&script, &line).unwrap();
+    server.run_nowait(&format!(
+        "{}; sleep 3",
+        detached(&format!("sh {}", script.display()))
+    ));
+    wait_until(
+        || agent_of(&server.tree()).as_deref() == Some("claude:blocked"),
+        "printed hook without a terminal",
+    );
+}
+
 #[test]
 fn report_without_token_changes_nothing() {
     let server = Server::start("bad");
@@ -420,6 +468,7 @@ fn report_outside_a_pane_is_silent() {
     let out = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .args(["report", "claude", "working"])
         .env_remove("PTYRA_REPORT")
+        .env_remove("PTYRA_TTY")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -431,6 +480,7 @@ fn report_outside_a_pane_is_silent() {
     let out = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .args(["report", "claude", "working"])
         .env("PTYRA_REPORT", "abc123")
+        .env_remove("PTYRA_TTY")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
