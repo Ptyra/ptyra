@@ -51,7 +51,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M42 Split panes | done | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
 | M43 Notifications | done | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
 | M44 Agent state from agent hooks | done | Claude Code and Codex panes show working or blocked. |
-| M45 Quick switcher | not started | Jump to any pane by name or by what needs the user. |
+| M45 Quick switcher | in progress | Jump to any pane by name or by what needs the user. |
 
 ## How to read this
 
@@ -963,6 +963,21 @@ Claude Code 2.1.353 ran in a pane of a scratch server, started with `claude --pe
 The run found and fixed: hooks run with no controlling terminal, so `/dev/tty` failed and no report arrived (the pane now gets `PTYRA_TTY`); Claude's idle reminder and sign-in notices reported `blocked` (only permission and MCP input prompts do now, plus `PermissionRequest`); and Needs you did not list a blocked agent.
 
 Final checks for M42 and M44 on 2a20715 with the records above: `cargo fmt --all --check` and clippy clean, `cargo test --workspace` 300 passed, `cargo test --release --test budgets` 2 of 2, web 59 of 59, apps/orca `npm test` 13 of 13 and `npm run e2e` 14 of 14.
+
+## M45 Quick switcher
+
+Status: in progress. Started 2026-12-19 after M43, by the user's decision, while M35 and M40 wait on their benches. PRD section 7, "Quick switcher (M45)". Design: [docs/superpowers/specs/2026-12-19-quick-switcher-design.md](docs/superpowers/specs/2026-12-19-quick-switcher-design.md).
+
+- [ ] Cmd+P opens the switcher, listing panes that need the user first (open ask, blocked reported agent with no occupant, unseen notification entry newest first), one row per pane, then every other pane.
+  Proof: `switcher_lists_what_needs_you_first` in web/src/app.
+- [ ] Typing filters by every word, ignoring case, over the pane id, agent or occupant name, host, ssh destination, directory, and tab title.
+  Proof: `switcher_filters_by_every_word` in web/src/app.
+- [ ] Up, Down, Enter, a click, and Escape work, and showing a pane takes the navigator's path, into its tile when tiled and otherwise into the focused tile.
+  Proof: `switcher_shows_the_chosen_pane`, `switcher_escape_closes_and_keeps_focus` in web/src/app.
+- [ ] No key typed while the switcher is open reaches a pane, and using it writes nothing to a PTY and answers no ask.
+  Proof: `switcher_keys_never_reach_a_pane` in web/src/app.
+- [ ] In the real app, Cmd+P, a few letters, and Enter reach a pane in another tab, and a blocked or asking pane is offered first, in dark and light, recorded here.
+  Proof: the run recorded here.
 
 ## Complaint record
 
