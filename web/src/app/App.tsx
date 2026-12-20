@@ -63,6 +63,11 @@ export function App({
   const reactionsRef = useRef(new Reactions(() => Date.now()));
   const showPaneRef = useRef<(pane: string) => void>(() => {});
   const [windowActive, setWindowActive] = useState(() => document.hasFocus());
+  const activeRef = useRef(windowActive);
+  const setActive = (active: boolean) => {
+    activeRef.current = active;
+    setWindowActive(active);
+  };
 
   const focusShown = (pane: string) => {
     focusedRef.current = pane;
@@ -115,20 +120,23 @@ export function App({
 
   useEffect(() => {
     const onFocus = () => {
-      setWindowActive(document.hasFocus());
+      setActive(true);
       const pane = focusedRef.current;
       if (pane) {
         void source.focus(pane);
       }
     };
     const onBlur = () => {
-      setWindowActive(false);
+      setActive(false);
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
+    // The app's own window events win: a web view can keep focus while its app is hidden.
+    const stopWindow = source.onWindowFocus?.(setActive);
     return () => {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
+      stopWindow?.();
     };
   }, [source]);
 
@@ -375,7 +383,7 @@ export function App({
   }, [source, asks, tree]);
 
   useEffect(() => {
-    if (!document.hasFocus()) {
+    if (!windowActive) {
       return;
     }
     for (const pane of onScreen(tree, focused, shownBySlot)) {
@@ -385,7 +393,7 @@ export function App({
 
   useEffect(() => {
     const react = (n: Notification) => {
-      const active = document.hasFocus();
+      const active = activeRef.current;
       const looking =
         active && onScreen(treeRef.current, focusedRef.current, shownBySlotRef.current).has(n.pane);
       const action = reactionsRef.current.react(n, looking, active);

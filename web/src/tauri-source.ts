@@ -132,6 +132,10 @@ export function createTauriSource(): PtyraSource {
       const stop = listen("ptyra://dock-click", () => listener());
       return () => void stop.then((unlisten) => unlisten());
     },
+    onWindowFocus(listener) {
+      const stop = listen<boolean>("ptyra://window-focus", ({ payload }) => listener(payload));
+      return () => void stop.then((unlisten) => unlisten());
+    },
     onNotificationClick(listener) {
       const stop = listen<{ pane: string }>("ptyra://notification-click", ({ payload }) => listener(payload.pane));
       return () => void stop.then((unlisten) => unlisten());

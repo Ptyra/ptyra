@@ -864,6 +864,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(active) => {
+                let _ = window.emit("ptyra://window-focus", *active);
                 if let Some(state) = window.try_state::<AppState>() {
                     if let Ok(mut secure) = state.secure.lock() {
                         secure.active = *active;

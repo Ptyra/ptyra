@@ -95,6 +95,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
   calls: MockNotifyCalls;
   emitNotification: (n: Notification) => void;
   emitDockClick: () => void;
+  emitWindowFocus: (active: boolean) => void;
   emitNotificationClick: (pane: string) => void;
   setAgent: (pane: string, agent: ReportedAgent | null) => void;
 } {
@@ -147,6 +148,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
   const listeners = new Set<Listener>();
   const notificationListeners = new Set<(n: Notification) => void>();
   const dockListeners = new Set<() => void>();
+  const windowListeners = new Set<(active: boolean) => void>();
   const clickListeners = new Set<(pane: string) => void>();
   const calls: MockNotifyCalls = { bounce: 0, badge: [], notify: [] };
   let nextPane = paneList.length + 1;
@@ -226,6 +228,11 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
     emitDockClick() {
       for (const listener of dockListeners) {
         listener();
+      }
+    },
+    emitWindowFocus(active) {
+      for (const listener of windowListeners) {
+        listener(active);
       }
     },
     emitNotificationClick(pane) {
@@ -427,6 +434,12 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       dockListeners.add(listener);
       return () => {
         dockListeners.delete(listener);
+      };
+    },
+    onWindowFocus(listener) {
+      windowListeners.add(listener);
+      return () => {
+        windowListeners.delete(listener);
       };
     },
     onNotificationClick(listener) {

@@ -30,10 +30,14 @@ it("routes the desktop notification events and commands", async () => {
   const stopClick = source.onNotificationClick!(listener);
   expect(listen).toHaveBeenLastCalledWith("ptyra://notification-click", expect.any(Function));
   emit({ payload: { pane: "p2" } });
-  expect(listener.mock.calls).toEqual([[note], [], ["p2"]]);
+  const stopWindow = source.onWindowFocus!(listener);
+  expect(listen).toHaveBeenLastCalledWith("ptyra://window-focus", expect.any(Function));
+  emit({ payload: false });
+  expect(listener.mock.calls).toEqual([[note], [], ["p2"], [false]]);
   stopNote();
   stopDock();
   stopClick();
+  stopWindow();
   await source.bounce!();
   await source.setBadge!(0);
   await source.notify!("Agent", note.prompt, note.pane);

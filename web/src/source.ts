@@ -61,6 +61,8 @@ export interface PtyraSource {
   onMenu?(listener: (id: string) => void): () => void;
   onNotification?(listener: (n: Notification) => void): () => void;
   onDockClick?(listener: () => void): () => void;
+  /** The app window became key or stopped being key. The web view's own focus can lag (desktop only). */
+  onWindowFocus?(listener: (active: boolean) => void): () => void;
   onNotificationClick?(listener: (pane: string) => void): () => void;
   bounce?(): Promise<void>;
   setBadge?(count: number): Promise<void>;

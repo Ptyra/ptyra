@@ -16,6 +16,7 @@ type NotifyMock = PtyraSource & {
   calls: { bounce: number; badge: number[]; notify: NotifyCall[] };
   emitNotification: (n: Notification) => void;
   emitDockClick: () => void;
+  emitWindowFocus: (active: boolean) => void;
   emitNotificationClick: (pane: string) => void;
   setAgent: (pane: string, agent: { name: string; state: string } | null) => void;
   closePane: (pane: string) => Promise<void>;
@@ -46,6 +47,18 @@ function stubFocus(active: boolean) {
 }
 
 describe("web notification reactions", () => {
+  it("hidden_app_window_bounces_even_when_the_page_keeps_focus", async () => {
+    // A web view can keep document focus after its app is hidden (Cmd+H).
+    stubFocus(true);
+    const source = twoTabs();
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await waitFor(() => expect(screen.getByTestId("tile-p1")).toBeVisible());
+    source.emitWindowFocus(false);
+    source.emitNotification({ kind: "failed", pane: "p1", block: "b1", command: "false", exit: 1 });
+    await waitFor(() => expect(source.calls.bounce).toBe(1));
+    expect(source.calls.notify).toEqual([{ title: "builder", body: "false exited 1", pane: "p1" }]);
+  });
+
   it("reacts_only_to_unseen_panes", async () => {
     stubFocus(true);
     const source = twoTabs();
