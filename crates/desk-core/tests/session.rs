@@ -37,13 +37,22 @@ impl Server {
                 .status()
                 .unwrap()
                 .success());
-            std::env::current_exe()
+            let bin = std::env::current_exe()
                 .unwrap()
                 .parent()
                 .unwrap()
                 .parent()
                 .unwrap()
-                .join("ptyra")
+                .join("ptyra");
+            // Keep macOS first-launch checks outside the server startup deadline.
+            #[cfg(target_os = "macos")]
+            assert!(std::process::Command::new(&bin)
+                .args(["hooks", "claude"])
+                .output()
+                .unwrap()
+                .status
+                .success());
+            bin
         });
         find_or_start(&self.0, bin).unwrap()
     }
@@ -215,8 +224,10 @@ fn mismatched_proto_is_reported() {
 fn stub_hello(reply: Value) -> Start {
     let s = Server::new();
     let _c = UnixListener::bind(&s.0.control).unwrap();
-    fs::write(s.0.state.join("c.pid"), "123").unwrap();
-    let g = UnixListener::bind(s.0.grid_dir.join("ptyra-123.grid.sock")).unwrap();
+    // The stub has no process. Use a grid id that Drop cannot parse as a signed pid.
+    let id = u32::MAX;
+    fs::write(s.0.state.join("c.pid"), id.to_string()).unwrap();
+    let g = UnixListener::bind(s.0.grid_dir.join(format!("ptyra-{id}.grid.sock"))).unwrap();
     std::thread::spawn(move || {
         let (mut sock, _) = g.accept().unwrap();
         let mut line = String::new();
@@ -373,6 +384,72 @@ fn two_tiles(
     wait(&rx_a, 8, |u| u["shown"] == p1);
     wait(&rx_b, 8, |u| u["shown"] == p2);
     (p1, p2, a, b, rx_a, rx_b)
+}
+#[test]
+fn one_stream_for_all_tiles() {
+    let s = Server::new();
+    let (_, p2, _a, _b, _rx_a, _rx_b) = two_tiles(&s);
+    let mut stream = Notifications::open(&s.0).unwrap();
+    let ask = s.call("ask.open", json!({"pane":p2,"prompt":"Ship it?"}));
+    let mut notes = Vec::new();
+    wait_until(2, || {
+        notes = stream.poll().unwrap();
+        !notes.is_empty()
+    });
+    assert_eq!(
+        notes,
+        [json!({"kind":"ask","pane":p2,"ask":ask["id"],"prompt":"Ship it?"})]
+    );
+    assert!(stream.poll().unwrap().is_empty());
+    assert!(Notifications::open(&s.0)
+        .unwrap()
+        .poll()
+        .unwrap()
+        .is_empty());
+}
+#[test]
+fn poller_resets_after_a_server_restart() {
+    let s = Server::new();
+    assert_eq!(s.start(), Start::Started);
+    let mut stream = Notifications::open(&s.0).unwrap();
+    s.call("ask.open", json!({"prompt":"Before?"}));
+    assert_eq!(stream.poll().unwrap()[0]["prompt"], "Before?");
+    s.stop();
+    wait_until(2, || !s.0.state.join("c.pid").exists());
+    assert!(stream.poll().is_err());
+
+    assert_eq!(s.start(), Start::Started);
+    let mut stream = Notifications::open(&s.0).unwrap();
+    assert!(stream.poll().unwrap().is_empty());
+    s.call("ask.open", json!({"prompt":"After?"}));
+    let notes = stream.poll().unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["prompt"], "After?");
+}
+#[test]
+fn poller_resumes_at_a_lower_cursor() {
+    let s = Server::new();
+    let listener = UnixListener::bind(&s.0.control).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut lines = BufReader::new(socket.try_clone().unwrap()).lines();
+        for (since, result) in [
+            (None, json!({"cursor":10,"snapshot":[]})),
+            (Some(10), json!({"cursor":1,"events":[]})),
+            (
+                Some(1),
+                json!({"cursor":2,"events":[{"id":2,"kind":"notifications","body":{"kind":"done","pane":"p1","name":"agent"}}]}),
+            ),
+        ] {
+            let request: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+            assert_eq!(request["params"]["since"].as_u64(), since);
+            writeln!(socket, "{}", json!({"result":result})).unwrap();
+        }
+    });
+    let mut stream = Notifications::open(&s.0).unwrap();
+    assert!(stream.poll().unwrap().is_empty());
+    assert_eq!(stream.poll().unwrap()[0]["kind"], "done");
+    server.join().unwrap();
 }
 #[test]
 fn each_tile_sizes_its_pane() {

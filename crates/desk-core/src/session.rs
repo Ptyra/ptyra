@@ -14,9 +14,9 @@ use std::{
     time::Duration,
 };
 
-struct Rpc(BufReader<UnixStream>);
+pub(crate) struct Rpc(BufReader<UnixStream>);
 impl Rpc {
-    fn connect(loc: &Location) -> Result<Self> {
+    pub(crate) fn connect(loc: &Location) -> Result<Self> {
         let stream = UnixStream::connect(&loc.control)?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         let mut rpc = Self(BufReader::new(stream));
@@ -47,7 +47,7 @@ impl Rpc {
         }
         Ok(reply)
     }
-    fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         Ok(
             self.exchange(json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))?
                 ["result"]
