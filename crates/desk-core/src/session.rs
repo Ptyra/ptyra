@@ -385,10 +385,6 @@ fn read_frames(
                             state: agent["state"].as_str().unwrap_or("unknown").into(),
                         })
                     });
-                let host = p["ssh"]
-                    .as_str()
-                    .map(str::to_owned)
-                    .or_else(|| p["host"].as_str().map(str::to_owned));
                 panes.push(Pane {
                     id,
                     cwd: info["cwd"].as_str().map(str::to_owned),
@@ -396,7 +392,8 @@ fn read_frames(
                     state: occupant.map(|a| a.state.clone()),
                     agent: reported,
                     zoomed: p["zoomed"].as_bool(),
-                    host,
+                    host: p["host"].as_str().map(str::to_owned),
+                    ssh: p["ssh"].as_str().map(str::to_owned),
                 });
             }
             let tiles = t

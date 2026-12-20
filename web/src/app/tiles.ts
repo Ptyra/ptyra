@@ -114,6 +114,6 @@ export function displayAgent(pane: TreePane | undefined): { name: string; state:
   return undefined;
 }
 
-export function paneHost(pane: TreePane | undefined): string | undefined {
-  return pane?.host || pane?.cwd;
+export function paneWhere(pane: TreePane | undefined): string | undefined {
+  return pane?.ssh || pane?.cwd;
 }

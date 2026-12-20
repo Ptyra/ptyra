@@ -33,6 +33,9 @@ export function App({
   const [destinations, setDestinations] = useState<string[]>([]);
   const [splitError, setSplitError] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // ssh splits not yet remembered: pane -> destination, and whether the tree has shown it.
+  const pendingSsh = useRef(new Map<string, { dest: string; seen: boolean }>());
   const focusedRef = useRef<string | undefined>(undefined);
   const openedRef = useRef(new Set<string>());
   const treeRef = useRef(tree);
@@ -189,6 +192,7 @@ export function App({
       return;
     }
     setSplitError(null);
+    setNotice(null);
     setSplit({ slot, direction });
     void source.recentDestinations().then(setDestinations);
   };
@@ -200,7 +204,10 @@ export function App({
     try {
       const pane = await source.split(split.slot, split.direction, ssh);
       if (ssh) {
-        await source.rememberDestination(ssh);
+        const seen = treeRef.current.some((node) =>
+          node.tabs.some((tab) => tab.panes.some((item) => item.id === pane)),
+        );
+        pendingSsh.current.set(pane, { dest: ssh, seen });
       }
       setSplit(null);
       setSplitError(null);
@@ -304,6 +311,25 @@ export function App({
     });
   }, [source, tiles, shownBySlot, blocks]);
 
+  // A destination is remembered once a shell there reports its host (OSC 7), so a typo or
+  // an offline machine is not kept. A pane that ends first gets a notice: its tile closes
+  // too fast to read ssh's own error.
+  useEffect(() => {
+    const panes = tree.flatMap((node) => node.tabs.flatMap((tab) => tab.panes));
+    for (const [id, pending] of pendingSsh.current) {
+      const pane = panes.find((item) => item.id === id);
+      if (pane?.host) {
+        pendingSsh.current.delete(id);
+        void source.rememberDestination(pending.dest);
+      } else if (pane) {
+        pending.seen = true;
+      } else if (pending.seen) {
+        pendingSsh.current.delete(id);
+        setNotice(`ssh ${pending.dest} ended before a shell started`);
+      }
+    }
+  }, [source, tree]);
+
   useEffect(() => {
     const slot = slotOf(focused);
     void source.setSplitMenu?.(
@@ -380,7 +406,7 @@ export function App({
           ) : null}
         </div>
       </div>
-      <StatusLine status={status} />
+      <StatusLine status={status} notice={notice} />
       {split ? (
         <SplitDialog
           direction={split.direction}

@@ -29,7 +29,7 @@
 
 1. **A tile closing under the user** (its pane's shell exits, or another client closes it). The arrangement closes up, the app drops that tile's session, focus moves to a remaining tile, and no key goes to the closed pane. Test: `closed_tile_moves_focus_and_drops_its_session` (Task 4) and `shell_exit_closes_up_the_tiles` (Task 1).
 2. **Two app windows, or the app plus the terminal view, on one tab.** The earliest grid client per pane keeps sizing it. A second window's tiles don't resize panes it does not own. Test: `second_client_does_not_resize_a_tiled_pane` (Task 2).
-3. **An ssh destination that fails** (typo, offline Tailscale host). The pane shows ssh's own error and exits like any pane. The tile closes up, and the app keeps the destination out of the remembered list until a split to it has started. Test: `failed_ssh_destination_is_not_remembered` (Task 4).
+3. **An ssh destination that fails** (typo, offline Tailscale host). The pane shows ssh's own error and exits like any pane. The tile closes up, the status line says the ssh ended before a shell started, and the app keeps the destination out of the remembered list until a shell there reports its host (OSC 7). Test: `failed_ssh_destination_is_not_remembered` (Task 4).
 4. **Restart with a pane whose shell fails to start.** It is dropped from `tiles`, and the rest stay tiled. Test: `tiles_survive_a_restart` covers a failed spawn (Task 1).
 5. **Keys typed during a focus change** (a click on another tile mid-typing). Each key goes to the tile focused when it was pressed. Test: `keys_follow_focus_at_keypress` (Task 4).
 

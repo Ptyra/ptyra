@@ -80,6 +80,13 @@ function spy(base: PtyraSource) {
   return source;
 }
 
+/** The id of the tile whose header names this ssh destination. */
+async function splitPaneShowing(dest: string): Promise<string> {
+  const header = await screen.findByText(dest, { selector: ".tile-host" });
+  const id = header.closest("[data-testid^='tile-header-']")?.getAttribute("data-testid");
+  return id!.replace("tile-header-", "");
+}
+
 describe("tiled desktop UI", () => {
   it("tiles_render_each_pane", async () => {
     render(<App source={tiled()} panels={{ navigator: true, history: true }} />);
@@ -192,13 +199,12 @@ describe("tiled desktop UI", () => {
 
   it("split_on_another_machine_runs_ssh", async () => {
     const user = userEvent.setup();
-    const source = spy(
-      tiled({
-        panes: [{ id: "p1" }],
-        tiles: { dir: "right", groups: [["p1"]] },
-        destinations: ["old-box"],
-      }),
-    );
+    const base = tiled({
+      panes: [{ id: "p1" }],
+      tiles: { dir: "right", groups: [["p1"]] },
+      destinations: ["old-box"],
+    });
+    const source = spy(base);
     render(<App source={source} panels={{ navigator: false, history: false }} />);
     await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Split down" }));
     expect(screen.getByTestId("split-dialog")).toBeVisible();
@@ -208,7 +214,30 @@ describe("tiled desktop UI", () => {
     await user.type(screen.getByTestId("ssh-destination"), "mac-mini");
     await user.click(screen.getByRole("button", { name: "Split" }));
     await waitFor(() => expect(source.calls.split).toEqual([{ pane: "p1", direction: "below", ssh: "mac-mini" }]));
-    expect(source.calls.remember).toEqual(["mac-mini"]);
+    const pane = await splitPaneShowing("mac-mini");
+    // Remembered only once a shell on that machine reports in, so a typo is not kept.
+    expect(source.calls.remember).toEqual([]);
+    base.locate(pane, "mac-mini.tail");
+    await waitFor(() => expect(source.calls.remember).toEqual(["mac-mini"]));
+  });
+
+  it("ssh_that_ends_before_a_shell_is_noticed_and_not_remembered", async () => {
+    const user = userEvent.setup();
+    const base = tiled({ panes: [{ id: "p1" }], tiles: { dir: "right", groups: [["p1"]] } });
+    const source = spy(base);
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Split down" }));
+    await user.click(screen.getByLabelText("Another machine"));
+    await user.type(screen.getByTestId("ssh-destination"), "typo-box");
+    await user.click(screen.getByRole("button", { name: "Split" }));
+    const pane = await splitPaneShowing("typo-box");
+    await base.closePane(pane);
+    await waitFor(() =>
+      expect(screen.getByTestId("status-line")).toHaveTextContent(
+        "ssh typo-box ended before a shell started",
+      ),
+    );
+    expect(source.calls.remember).toEqual([]);
   });
 
   it("split_dialog_holds_the_keyboard", async () => {

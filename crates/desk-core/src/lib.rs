@@ -90,8 +90,12 @@ pub struct Pane {
     pub agent: Option<ReportedAgent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoomed: Option<bool>,
+    /// The host the pane's shell last reported (OSC 7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// The ssh destination the pane was started with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<String>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Agent {

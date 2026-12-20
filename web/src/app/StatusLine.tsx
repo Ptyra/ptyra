@@ -1,6 +1,6 @@
 import type { Status } from "../source.ts";
 
-export function StatusLine({ status }: { status: Status }) {
+export function StatusLine({ status, notice }: { status: Status; notice?: string | null }) {
   const lease = status.lease ? `lease: ${status.lease}` : "lease: free";
   const server =
     status.server === "running"
@@ -19,6 +19,7 @@ export function StatusLine({ status }: { status: Status }) {
   return (
     <footer className="status" data-testid="status-line">
       {items.join(" · ")}
+      {notice ? <span className="notice"> · {notice}</span> : null}
     </footer>
   );
 }

@@ -16,6 +16,7 @@ export interface TreePane {
   agent?: ReportedAgent | null;
   zoomed?: boolean;
   host?: string;
+  ssh?: string;
 }
 export interface TreeNode { workspace: string; tabs: { id: string; title: string; tiles?: Tiles | null; panes: TreePane[] }[] }
 export interface Status { lease: string | null; server: "running" | "starting" | "down" | "refused" | "mismatch"; message?: string }

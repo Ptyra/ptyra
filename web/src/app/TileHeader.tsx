@@ -1,5 +1,5 @@
 import type { TreePane } from "../source.ts";
-import { displayAgent, paneHost, SPLIT_FULL } from "./tiles.ts";
+import { displayAgent, paneWhere, SPLIT_FULL } from "./tiles.ts";
 import { stateClass, visibleState } from "./state.ts";
 
 export function TileHeader({
@@ -22,7 +22,7 @@ export function TileHeader({
   onClose: () => void;
 }) {
   const agent = displayAgent(pane);
-  const host = paneHost(pane);
+  const host = paneWhere(pane);
   const state = visibleState(agent?.state);
   return (
     <div className="tile-header" data-testid={`tile-header-${shown}`}>

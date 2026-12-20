@@ -74,6 +74,8 @@ export type MockInit = {
 
 export function createMockSource(init: MockInit = {}): PtyraSource & {
   tiles: () => Tiles | null | undefined;
+  /** A pane's shell reports its host (OSC 7), as a remote shell does once ssh connects. */
+  locate: (pane: string, host: string) => void;
   destinations: () => string[];
 } {
   const paneList: MockPane[] = init.panes ?? [
@@ -141,6 +143,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
             agent: pane.agent,
             zoomed: pane.zoomed,
             host: pane.host,
+            ssh: pane.ssh,
           })),
         },
       ],
@@ -266,7 +269,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
         throw new Error(init.splitError);
       }
       const id = `pane-${nextPane++}`;
-      paneList.push({ id, cwd: "/tmp", host: ssh, lines: ssh ? [`ssh ${ssh}`, "$ "] : [`$ ${id}`, "$ "] });
+      paneList.push({ id, cwd: "/tmp", ssh, lines: ssh ? [`ssh ${ssh}`, "$ "] : [`$ ${id}`, "$ "] });
       screens[id] = makeScreen(id, paneList.at(-1)!.lines!, seq);
       if (!tiles || tiles.groups.length === 0) {
         tiles = { dir: direction, groups: [[pane], [id]] };
@@ -307,6 +310,13 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
         item.zoomed = !already && item.id === pane;
       }
       emitAll();
+    },
+    locate(pane, host) {
+      const item = paneList.find((entry) => entry.id === pane);
+      if (item) {
+        item.host = host;
+        emitAll();
+      }
     },
     async recentDestinations() {
       return [...destinations];
