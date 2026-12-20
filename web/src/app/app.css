@@ -215,6 +215,17 @@ body,
   color: #7d8596;
 }
 
+button.needs {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .center {
   flex: 1;
   display: flex;

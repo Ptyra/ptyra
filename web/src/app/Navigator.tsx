@@ -16,6 +16,10 @@ export function Navigator({
   onShow: (pane: string) => void;
 }) {
   const failed = blocks.filter((block) => block.exit !== null && block.exit !== 0);
+  // A blocked occupant already has an open ask, counted under asks.
+  const blocked = tree
+    .flatMap((node) => node.tabs.flatMap((tab) => tab.panes))
+    .filter((pane) => !pane.occupant && pane.agent?.state === "blocked");
   return (
     <aside className="side tree" data-testid="navigator">
       <div className="h">
@@ -64,10 +68,22 @@ export function Navigator({
       <div className="h">
         <span>Needs you</span>
       </div>
-      {asks.length === 0 && failed.length === 0 ? (
+      {asks.length === 0 && failed.length === 0 && blocked.length === 0 ? (
         <div className="needs empty">Nothing needs you</div>
       ) : (
         <>
+          {blocked.map((pane) => (
+            <button
+              key={pane.id}
+              type="button"
+              className="needs"
+              data-testid={`needs-${pane.id}`}
+              onClick={() => onShow(pane.id)}
+            >
+              <span className="dot wait" />
+              {pane.agent?.name} blocked · {pane.id}
+            </button>
+          ))}
           {asks.length > 0 ? (
             <div className="needs">
               <span className="dot wait" />

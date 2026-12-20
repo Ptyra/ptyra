@@ -445,4 +445,29 @@ describe("tiled desktop UI", () => {
     expect(mark).toHaveTextContent("blocked");
     expect(screen.queryByTestId("agent-state-claude")).toBeNull();
   });
+
+  it("needs_you_lists_a_blocked_reported_agent", async () => {
+    render(
+      <App
+        source={tiled({
+          panes: [
+            { id: "p1", agent: { name: "claude", state: "blocked" } },
+            { id: "p2", agent: { name: "codex", state: "working" } },
+            {
+              id: "p3",
+              occupant: "builder",
+              state: "blocked",
+              agent: { name: "claude", state: "blocked" },
+            },
+          ],
+        })}
+        panels={{ navigator: true, history: false }}
+      />,
+    );
+    const row = await screen.findByTestId("needs-p1");
+    expect(row).toHaveTextContent("claude blocked · p1");
+    expect(screen.queryByTestId("needs-p2")).toBeNull();
+    expect(screen.queryByTestId("needs-p3")).toBeNull();
+    expect(screen.queryByText("Nothing needs you")).toBeNull();
+  });
 });
