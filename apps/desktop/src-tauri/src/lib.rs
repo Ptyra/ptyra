@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    menu::{Menu, MenuItem, Submenu},
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     AppHandle, Emitter, Manager, RunEvent, State, WindowEvent,
 };
 
@@ -493,11 +493,20 @@ fn app_menu(
         true,
         Some("CmdOrCtrl+Alt+Down"),
     )?;
+    let go = MenuItem::with_id(
+        app,
+        "go-to-pane",
+        "Go to Pane...",
+        true,
+        Some("CmdOrCtrl+P"),
+    )?;
     let pane = Submenu::with_items(
         app,
         "Pane",
         true,
         &[
+            &go,
+            &PredefinedMenuItem::separator(app)?,
             &split_right,
             &split_down,
             &zoom,
@@ -850,7 +859,8 @@ pub fn run() {
             let id = event.id().0.as_str();
             if matches!(
                 id,
-                "split-right"
+                "go-to-pane"
+                    | "split-right"
                     | "split-down"
                     | "zoom"
                     | "close-pane"
