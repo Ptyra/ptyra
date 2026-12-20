@@ -17,24 +17,16 @@ function paneTitle(tree: TreeNode[], pane: string): string {
   return found?.occupant || found?.agent?.name || pane;
 }
 
-function lookingAt(
-  pane: string,
-  tree: TreeNode[],
-  focused: string | undefined,
-  shownBySlot: Record<string, string>,
-): boolean {
-  if (!document.hasFocus()) {
-    return false;
+/** Panes on screen in the shown tab: tiled, shown in a slot, or focused. */
+function onScreen(tree: TreeNode[], focused: string | undefined, shownBySlot: Record<string, string>): Set<string> {
+  const seen = new Set<string>(tiledIds(tabOf(tree, focused)));
+  for (const slot of slotsFor(tree, focused, shownBySlot).slots) {
+    seen.add(slot.shown);
   }
-  const tab = tabOf(tree, focused);
-  if (tiledIds(tab).includes(pane)) {
-    return true;
+  if (focused) {
+    seen.add(focused);
   }
-  const { slots } = slotsFor(tree, focused, shownBySlot);
-  if (slots.some((slot) => slot.shown === pane)) {
-    return true;
-  }
-  return focused === pane;
+  return seen;
 }
 
 export function App({
@@ -386,14 +378,7 @@ export function App({
     if (!document.hasFocus()) {
       return;
     }
-    const seen = new Set<string>(tiledIds(tabOf(tree, focused)));
-    for (const slot of slotsFor(tree, focused, shownBySlot).slots) {
-      seen.add(slot.shown);
-    }
-    if (focused) {
-      seen.add(focused);
-    }
-    for (const pane of seen) {
+    for (const pane of onScreen(tree, focused, shownBySlot)) {
       reactionsRef.current.look(pane);
     }
   }, [tree, focused, shownBySlot, windowActive]);
@@ -401,7 +386,8 @@ export function App({
   useEffect(() => {
     const react = (n: Notification) => {
       const active = document.hasFocus();
-      const looking = lookingAt(n.pane, treeRef.current, focusedRef.current, shownBySlotRef.current);
+      const looking =
+        active && onScreen(treeRef.current, focusedRef.current, shownBySlotRef.current).has(n.pane);
       const action = reactionsRef.current.react(n, looking, active);
       if (action === "drop") {
         return;
