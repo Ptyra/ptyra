@@ -9,6 +9,15 @@
 <link rel="icon" href="icon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0b1020">
+<link rel="canonical" href="%SITE%/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ptyra">
+<meta property="og:title" content="ptyra - every agent in one terminal">
+<meta property="og:description" content="Run Claude Code, Codex, Grok and OpenCode side by side. Each pane tells you when it needs you. Free and open source.">
+<meta property="og:url" content="%SITE%/">
+<meta property="og:image" content="%SITE%/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "ptyra", "url": "%SITE%/", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS", "description": "A local terminal for running Claude Code, Codex, Grok and OpenCode side by side. Each pane shows whether it is free, busy, done or needs you, from reports the agents send themselves.", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/Ptyra/ptyra/releases/latest", "codeRepository": "https://github.com/Ptyra/ptyra", "image": "%SITE%/og.png", "featureList": ["Pane borders that show free, busy, done and needs you", "Agent state from Claude Code, Codex, OpenCode and Grok hooks", "Questions only a person can answer", "Shells that keep running after the window closes", "A Git worktree per pane", "Chat beside each pane that keeps context across models", "JSON-RPC control socket for scripts and agents"]}, {"@type": "WebSite", "name": "ptyra", "url": "%SITE%/"}]}</script>
 <style>
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-400.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-700.woff2) format("woff2");font-weight:700;font-display:swap}
@@ -95,7 +104,7 @@ footer img{height:26px;display:block}
 <div class="wrap">
 <header>
   <a href="#" aria-label="ptyra home"><img src="lockup.svg" alt="ptyra"></a>
-  <nav><a href="#features">Features</a><a href="#install">Install</a><a href="https://github.com/Ptyra/ptyra">GitHub</a></nav>
+  <nav><a href="#features">Features</a><a href="docs/">Docs</a><a href="#install">Install</a><a href="https://github.com/Ptyra/ptyra">GitHub</a></nav>
 </header>
 
 <main>
@@ -105,7 +114,7 @@ footer img{height:26px;display:block}
     <p class="lede">Each pane tells you when it needs you. ptyra runs Claude Code, Codex, Grok and OpenCode side by side on your machine. Close the window and they keep working. Come back and see at a glance who is busy, who is done, and who is waiting.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/Ptyra/ptyra/releases/latest">Download for Mac</a>
-      <a class="btn quiet" href="https://github.com/Ptyra/ptyra">View on GitHub</a>
+      <a class="btn quiet" href="docs/">Read the docs</a>
     </div>
   </div>
 
@@ -147,7 +156,7 @@ Plan ready: 2 changes</p>
     <div><dt>A worktree per pane</dt><dd>Split a pane into its own branch checkout, so two agents can work on one repository without touching each other's files.</dd></div>
     <div><dt>Chat that keeps context</dt><dd>Ask any model beside the active pane. Switch from Claude to Codex mid-conversation and the next one picks up where the last left off.</dd></div>
     <div><dt>Splits and a quick switcher</dt><dd>Split, move and zoom panes. Press Cmd+P to jump to the pane that needs you first.</dd></div>
-    <div><dt>Check in from your phone</dt><dd>Open the same panes in a browser on another device over your Tailscale network, with a private link that stops working when you stop sharing.</dd></div>
+    <div><dt>Check in from your phone</dt><dd>From a source checkout, open the same panes in a browser on another device over your Tailscale network, with a private link that stops working when you stop sharing.</dd></div>
   </dl>
 </section>
 
@@ -156,9 +165,9 @@ Plan ready: 2 changes</p>
   <ol class="steps">
     <li><strong>Download the app</strong><span class="sub">Get the latest <code>.dmg</code> from <a href="https://github.com/Ptyra/ptyra/releases/latest">Releases</a> and drag ptyra to Applications. It runs on Macs with Apple silicon.</span></li>
     <li><strong>Open it the first time</strong><span class="sub">The app is not notarized by Apple yet. If macOS blocks it, open System Settings, then Privacy &amp; Security, and choose Open Anyway.</span></li>
-    <li><strong>Put the command on your PATH</strong><span class="sub">Agent hooks call <code>ptyra report</code>, so the command needs to be on your PATH.</span><pre><span class="p">$ </span>sudo ln -s /Applications/ptyra.app/Contents/MacOS/ptyra /usr/local/bin/ptyra</pre></li>
+    <li><strong>Put the command on your PATH</strong><span class="sub">This lets you run <code>ptyra</code> in any terminal. The OpenCode plugin needs it too.</span><pre><span class="p">$ </span>sudo ln -s /Applications/ptyra.app/Contents/MacOS/ptyra /usr/local/bin/ptyra</pre></li>
   </ol>
-  <p class="note">Prefer to build it yourself? The <a href="https://github.com/Ptyra/ptyra#readme">README</a> has the steps, along with agent hooks, Chat providers and phone access.</p>
+  <p class="note">Next, <a href="docs/agents.html">connect your agents</a> so their panes show when they need you. Prefer to build it yourself? See <a href="docs/#build-from-source">Build from source</a>.</p>
 </section>
 </main>
 

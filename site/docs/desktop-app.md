@@ -1,0 +1,104 @@
+# Desktop app
+
+> Panes, tabs, splits, worktrees, Chat, notifications and phone access in the ptyra desktop app.
+
+The desktop app shows every pane of your ptyra server. It starts the server the first time you open it, and finds the running one after that. Closing the app leaves the server and every shell running.
+
+## The window
+
+- The **navigator** lists workspaces, tabs and panes, each pane with a colored dot for its state. Click a pane to show it.
+- The **tab bar** at the top switches tabs. The **+** button opens a new tab.
+- The **tiles** in the middle show up to four panes of the current tab, each with a header that names it.
+- **Chat** and **History** are side panels. History lists recent commands with their directory, exit code and duration.
+- The sliders button at the top right opens **Settings**.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| <kbd>Cmd</kbd>+<kbd>D</kbd> | Split the active pane right |
+| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Split the active pane down |
+| <kbd>Cmd</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move to the neighboring pane |
+| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | Zoom the active pane, or unzoom it |
+| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | Close the active pane |
+| <kbd>Cmd</kbd>+<kbd>P</kbd> | Go to pane: the quick switcher |
+| <kbd>Shift</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> | Scroll the pane's history |
+| <kbd>Esc</kbd> | Return from scrollback to live output |
+
+The same actions are in the **Pane** menu. Every other key goes to the shell, so <kbd>Ctrl</kbd>+<kbd>C</kbd> interrupts the running program as usual.
+
+## Panes, tabs and splits
+
+A tab tiles up to four panes. Split a pane to add one beside it or below it. Closing a pane closes up the space it left. A new pane starts in the directory the pane you split from was last in.
+
+Rename anything by clicking its name: the workspace name in the navigator, a tab by double-clicking it, or a pane by clicking the name in its header. **Enter** saves and **Esc** cancels. Names are shared with every client and survive restarts. Scripts keep using the ids.
+
+## Quick switcher
+
+Press <kbd>Cmd</kbd>+<kbd>P</kbd>. The switcher lists panes that need you first, then every other pane. Type any words to filter, for example `api claude`, then press **Enter** to show that pane.
+
+## Pane states and border colors
+
+Each pane's border, its header line, its navigator dot and Chat's accent show the pane's state:
+
+- **Free** (green): at a prompt.
+- **Busy** (yellow): a command or an agent is running.
+- **Done** (purple): for four seconds after a command succeeds, or until an agent that reported `done` reports again.
+- **Needs you** (red): an open question, a failed command you have not looked at, or an agent that reported `blocked`.
+
+To change the colors, open **Settings**, then **Border colors**. A profile sets one color for the navigator, one for History, and four colors (free, busy, done, needs you) for each pane position, so side-by-side panes can be told apart. Create, rename and switch profiles there, then **Save**.
+
+## Notifications
+
+When a pane you are not looking at needs you, the app bounces its Dock icon, adds to the Dock badge, and posts a macOS notification once you allow notifications. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked` or `done`.
+
+## Worktree per pane
+
+Inside a Git repository, choose **Pane** > **Split right in worktree** or **Split down in worktree** and type a branch name. ptyra uses the branch if it exists and creates it from `HEAD` if not. The checkout goes beside your repository, in `<repo>.worktrees/<branch>`, and the new pane opens there.
+
+Use this to let two agents work on the same repository without touching each other's files. Closing the pane leaves the checkout and the branch in place. Remove them with `git worktree remove` when you are done.
+
+## Chat
+
+Chat follows the active pane. Pick a destination at the bottom of the panel:
+
+- **Terminal** types your text into the pane and presses Enter. Pasted images and attached files are saved, and their paths are typed into the pane.
+- **A subscription** (Claude Code, ChatGPT · Codex, or Grok) asks that CLI directly and shows the reply in Chat.
+- **A provider** you added in Settings (any OpenAI-compatible API) shows its reply in Chat.
+
+<kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line, and the stop button cancels a reply.
+
+**Models share the pane's conversation.** When you switch from one model to another, the next message carries the pane's earlier Chat messages, about the newest 32,000 characters. The header shows how many are in context. Messages you sent to the terminal stay out. Shell output is never sent to any model, and replies never reach the terminal.
+
+### Sign in to a subscription
+
+Open **Settings**, then **Providers**, select Claude Code, Codex or Grok, and choose **Sign in and open**. Finish the provider's sign-in in the new tab. The official CLI must be installed and on your shell's PATH. After that, pick it under **Subscriptions** in Chat.
+
+### Add an API provider
+
+Open **Settings**, then **AI providers**, and enter a name, a base URL and comma-separated model ids. ptyra calls `<base URL>/chat/completions`, over HTTPS or a local HTTP address. The key goes in the macOS Keychain (or Secret Service on Linux), never in a settings file. Choose **Forget key** to delete it.
+
+Chat history is kept per pane in `chat.sqlite`, readable only by you.
+
+## Panels
+
+Open **Settings**, then **Panels**, to put Navigator, Chat and History on the left, right or bottom, or hide one. Drag a panel's inner edge to resize it. The left, right and bottom buttons in the toolbar show or hide whatever is there.
+
+## Restarts and resuming agents
+
+Quitting the app leaves the server running, so nothing restarts. When the server itself stops cleanly, for example when you restart your Mac, it saves each open pane's directory, shell and recent screen text. The next start opens a fresh shell in each pane, with the saved text above it. Saved text is never typed into the shell. A crash or force quit can lose output since the last clean stop.
+
+If an agent reported its state in a pane during the week before shutdown, that pane offers **Resume** or **Skip** at its first prompt. Resume asks Claude Code, Codex, Grok or OpenCode to continue its latest session in that directory. Typing anything dismisses the offer.
+
+## Use ptyra from your phone
+
+From a source checkout, you can open the same panes in a browser on another device on your [Tailscale](https://tailscale.com) network:
+
+```sh
+npm --prefix web ci
+npm --prefix web run browser -- --tailnet
+```
+
+Open the whole printed link on your phone. The link carries a private key that grants shell access, so do not share it. Each launch makes a new key. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the launcher to stop access. The shells keep running.
+
+Without `--tailnet`, the launcher listens on this Mac only. On a narrow screen, use the Navigator button to switch panes, tap a question to answer it, and tap the terminal to type.

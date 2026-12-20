@@ -1,0 +1,65 @@
+# FAQ
+
+> Answers about privacy, supported platforms, how ptyra compares to tmux, and fixes for common problems.
+
+## What is ptyra?
+
+ptyra is a local terminal for running coding agents side by side. Claude Code, Codex, Grok, OpenCode and plain shells run in panes, and each pane's border shows whether it is free, busy, done, or needs you. A background server owns the shells, so they keep running when you close the window. ptyra is free and open source under the MIT License.
+
+## Which platforms does ptyra run on?
+
+macOS on Apple silicon, today. The server and the desktop app already contain Linux code paths, such as Secret Service for keys and XDG directories for state, but there is no Linux release yet. Windows is not supported. The server is built on Unix terminals and Unix sockets, so the likely first route for Windows is Linux under WSL2.
+
+## Does ptyra send my terminal output to an AI model?
+
+No. Shell output is never sent to any model. Chat sends only the messages you type in Chat, and, when you switch models, the pane's earlier Chat messages. Text you sent to the terminal from Chat stays out of that context too. A model's reply is shown in Chat and never typed into a pane.
+
+## Does ptyra have telemetry?
+
+No, nothing is sent anywhere by default. If you set an account label, you can opt in with `telemetry.opt`. Even then, ptyra only appends `submit` and `ask` lines, with no command text or output, to a `telemetry.jsonl` file in your state directory. Nothing is uploaded.
+
+## Where are my API keys stored?
+
+Provider keys you add in Settings go in the macOS Keychain, or Secret Service on Linux. They are never written to a settings file, and never passed on a command line.
+
+## How is ptyra different from tmux?
+
+Both keep shells running after you disconnect and both split panes. ptyra adds what tmux cannot see: each command as a searchable block with its exit code, pane states reported by the agents themselves, questions only a person can answer, a worktree per pane, Chat beside each pane, and an API for scripts and agents. ptyra does not try to replace tmux's scripting language or its keybinding system.
+
+## Can an agent approve its own permission prompts through ptyra?
+
+No. A question opened with `ask.open` can only be answered by a person clicking a choice in a view. `ask.answer` on the control socket always fails. Processes running inside ptyra panes cannot attach a view either, even with the view secret, so an agent in a pane cannot reach the answer button.
+
+## macOS says ptyra cannot be opened
+
+The app is signed but not notarized by Apple yet. Open **System Settings**, then **Privacy & Security**, scroll to the message about ptyra, and choose **Open Anyway**. You only need to do this once.
+
+## A pane's agent shows unknown
+
+That agent has not sent a report. Add its hooks: see [Agent setup](agents.html). ptyra never guesses an agent's state from the screen, so `unknown` means exactly that, and it is never treated as idle.
+
+## My script gets Busy
+
+`block.run` refuses when the pane cannot take a command:
+
+- An earlier `block.run` still holds the input lease. Call `input.release` with the pane id.
+- A question is open in that pane. A person has to answer it first.
+- A command is still running, or a full-screen program like vim owns the screen.
+- The pane's shell has not shown its first prompt yet. Wait with `pane.wait_for` and `"until": "prompt"`.
+- The script is targeting its own pane. Run commands in a different pane.
+
+## ptyra attach says it cannot attach
+
+Views refuse to attach from inside a ptyra pane, or from any process the server started, so that agents cannot answer questions. Run `ptyra attach` or `ptyra window` from a terminal outside ptyra.
+
+## Do I have to change my shell config?
+
+No. ptyra adds shell integration for zsh, bash, fish, nushell and elvish when it starts the shell, through the shell's arguments and environment only. It never edits your rc files, local or remote.
+
+## Where does ptyra keep its data?
+
+The desktop app keeps everything in `~/Library/Application Support/ptyra/` on a Mac: the command index, layout, Chat history, border colors and logs. A server you start yourself uses `PTYRA_STATE`, which defaults to a new `/tmp/ptyra-<pid>.state` directory each time. See [Where state goes](terminal.html#where-state-goes).
+
+## Is ptyra free?
+
+Yes. ptyra is open source under the [MIT License](https://github.com/Ptyra/ptyra/blob/main/LICENSE). Subscriptions and API providers you connect in Chat bill you directly.

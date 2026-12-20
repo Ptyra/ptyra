@@ -235,6 +235,16 @@ The control socket and the grid socket are mode 0600. Do not point them at a sha
 
 The grid socket is `/tmp/ptyra-<server pid>.grid.sock`. `PTYRA_GRID_DIR` moves it to another directory. Set it to the same value for the server and every view, as the tests do to keep their sockets apart.
 
+## Website and docs
+
+The website and the user docs live in `site/`. Docs are Markdown in `site/docs/`; the build turns them into pages and writes `sitemap.xml`, `robots.txt`, `llms.txt` and `llms-full.txt`:
+
+```sh
+npm --prefix site ci
+npm --prefix site run dev                                   # build and serve at http://127.0.0.1:4173
+SITE_URL=https://example.com npm --prefix site run build    # build site/dist for that address
+```
+
 ## License
 
 ptyra is under the [MIT License](LICENSE). It links libghostty-vt from Ghostty, also MIT; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

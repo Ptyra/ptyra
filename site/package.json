@@ -2,7 +2,12 @@
   "name": "ptyra-site",
   "private": true,
   "license": "MIT",
+  "type": "module",
   "scripts": {
-    "dev": "python3 -m http.server 4173 --bind 127.0.0.1"
+    "build": "node build.mjs",
+    "dev": "node build.mjs && python3 -m http.server 4173 --bind 127.0.0.1 --directory dist"
+  },
+  "devDependencies": {
+    "marked": "^18.4.2"
   }
 }
