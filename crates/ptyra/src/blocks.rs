@@ -120,6 +120,11 @@ impl Machine {
         self.cwd.as_deref()
     }
 
+    /// The host from the last OSC 7.
+    pub fn host(&self) -> Option<&str> {
+        self.host.as_deref()
+    }
+
     pub fn click_events(&self) -> bool {
         self.click_events
     }

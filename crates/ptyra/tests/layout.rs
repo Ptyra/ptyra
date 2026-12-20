@@ -68,12 +68,19 @@ fn context_tracks_the_launch_and_an_osc_7_location() {
     assert_eq!(record.cwd.as_deref(), Some(sub.to_str().unwrap()));
     assert_eq!(record.repo_root.as_deref(), Some(root.to_str().unwrap()));
 
-    layout.locate(&pane, "file://build/home/proj");
+    layout.locate(&pane, Some("build".into()), Some("/home/proj".into()));
     let record = layout.record(&pane).unwrap();
     assert_eq!(record.host.as_deref(), Some("build"));
     assert_eq!(record.cwd.as_deref(), Some("/home/proj"));
     assert_eq!(record.shell.as_deref(), Some("zsh"));
     assert!(record.integration);
+
+    // An ssh pane's directory is remote: only its host changes.
+    layout.set_ssh(&pane, vec!["box.tail".into()]);
+    layout.locate(&pane, Some("box".into()), Some("/home/remote".into()));
+    let record = layout.record(&pane).unwrap();
+    assert_eq!(record.host.as_deref(), Some("box"));
+    assert_eq!(record.cwd.as_deref(), Some("/home/proj"));
     let _ = fs::remove_dir_all(root);
 }
 

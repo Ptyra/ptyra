@@ -673,3 +673,20 @@ fn zoom_again_unzooms_and_layout_names_the_ssh_destination() {
     let layout = result(&mut bus, "pane.zoom", json!({"pane": p1}))["layout"].clone();
     assert_eq!(zoomed(&layout, &p1)["zoomed"], false, "{layout}");
 }
+
+/// The layout names the host from the pane's last OSC 7, and keeps its saved cwd.
+#[test]
+fn layout_names_the_host_the_shell_reports() {
+    let mut bus = Bus::open();
+    let p1 = bus.primary().to_string();
+    let host = |bus: &mut Bus| {
+        let layout = result(bus, "pane.zoom", json!({"pane": p1.clone()}))["layout"].clone();
+        result(bus, "pane.zoom", json!({"pane": p1.clone()}));
+        layout["panes"][0]["host"].clone()
+    };
+    assert_eq!(host(&mut bus), Value::Null);
+    bus.feed(&p1, b"\x1b]7;file://box.tail/home/me\x07");
+    assert_eq!(host(&mut bus), "box.tail");
+    bus.feed(&p1, b"\x1b]7;file:///tmp\x07");
+    assert_eq!(host(&mut bus), Value::Null);
+}

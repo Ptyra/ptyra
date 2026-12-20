@@ -403,15 +403,23 @@ impl Bus {
                 view.clipboard = Some(text);
             }
         }
+        let mut moved = false;
         let (changed, typed, agent_changed, agent) = {
             let Some(live) = self.lives.get_mut(pane) else {
                 return Vec::new();
             };
-            let before = live.agent_pair();
+            let before = (live.agent_pair(), live.host(), live.cwd());
             let (changed, typed) = live.feed_changes(bytes);
-            let after = live.agent_pair();
-            (changed, typed, before != after, live.agent_json())
+            let after = (live.agent_pair(), live.host(), live.cwd());
+            if (&before.1, &before.2) != (&after.1, &after.2) {
+                self.layout.locate(pane, after.1.clone(), after.2.clone());
+                moved = true;
+            }
+            (changed, typed, before.0 != after.0, live.agent_json())
         };
+        if moved {
+            self.broadcast_layout();
+        }
         if agent_changed {
             self.push("occupants", json!({"pane": pane, "agent": agent}));
         }

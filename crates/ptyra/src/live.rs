@@ -148,6 +148,11 @@ impl Live {
         self.machine.cwd().map(str::to_string)
     }
 
+    /// The pane's last OSC 7 host (M42).
+    pub(crate) fn host(&self) -> Option<String> {
+        self.machine.host().map(str::to_string)
+    }
+
     /// The nonce this pane's shell was started with. A `633;E` that carries it is verified.
     pub(crate) fn set_nonce(&mut self, nonce: &str) {
         self.machine.set_nonce(nonce);

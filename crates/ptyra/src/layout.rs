@@ -326,7 +326,9 @@ impl Layout {
         &self.updates
     }
 
-    pub fn locate(&mut self, pane: &str, url: &str) {
+    /// The pane's last OSC 7. An ssh pane's directory is on the remote host, so it never
+    /// becomes the local directory a restart starts in.
+    pub fn locate(&mut self, pane: &str, host: Option<String>, cwd: Option<String>) {
         let Some(pane) = self
             .panes
             .iter_mut()
@@ -334,8 +336,8 @@ impl Layout {
         else {
             return;
         };
-        pane.host = host_of(url);
-        if let Some(cwd) = cwd_of(url) {
+        pane.host = host;
+        if let Some(cwd) = cwd.filter(|_| pane.ssh.is_none()) {
             pane.repo_root =
                 discover_repo(Path::new(&cwd)).and_then(|path| path.to_str().map(str::to_string));
             pane.cwd = Some(cwd);
@@ -1044,26 +1046,5 @@ fn discover_repo(start: &Path) -> Option<PathBuf> {
         if !dir.pop() {
             return None;
         }
-    }
-}
-
-fn cwd_of(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("file://")?;
-    let index = rest.find('/')?;
-    let path = &rest[index..];
-    if path.is_empty() {
-        None
-    } else {
-        Some(path.to_string())
-    }
-}
-
-fn host_of(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("file://")?;
-    let host = rest.split('/').next().unwrap_or("");
-    if host.is_empty() {
-        None
-    } else {
-        Some(host.to_string())
     }
 }

@@ -3,7 +3,7 @@ mod temp;
 use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
+    os::unix::net::UnixStream,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -74,10 +74,19 @@ fn server_outlives_first_pane() {
         let panes = call("pane.list", json!({}));
         panes[0]["id"] == second && panes[0]["aborted"] == false
     });
+    // Layout events also carry each shell's OSC 7 location, so find the primary change.
     let events = call("events.subscribe", json!({"filter":"layout","since":since}));
+    let primary: Vec<&Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| &event["body"])
+        .filter(|body| body.get("kind").is_some())
+        .collect();
     assert_eq!(
-        events["events"][0]["body"],
-        json!({"kind":"primary","pane":second})
+        primary,
+        vec![&json!({"kind":"primary","pane":second})],
+        "{events}"
     );
     until(5, || {
         let result = call(
@@ -175,7 +184,20 @@ fn serve_refuses_a_live_socket() {
 
 #[test]
 fn serve_replaces_a_stale_socket() {
-    drop(UnixListener::bind(temp::dir().join("control")).unwrap());
+    // A child leaves the stale socket. Bound here, the listener could leak into a server
+    // another test spawns at that moment (macOS sets close-on-exec after `socket()`), and
+    // that live copy would accept this test's connection and then drop it.
+    let stale = Command::new("perl")
+        .args([
+            "-MIO::Socket::UNIX",
+            "-e",
+            "IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => shift, Listen => 1) or die $!",
+        ])
+        .arg(temp::dir().join("control"))
+        .status()
+        .unwrap();
+    assert!(stale.success());
+    assert!(temp::dir().join("control").exists());
     let _server = start();
     assert_answers();
 }
