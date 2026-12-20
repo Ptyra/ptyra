@@ -56,6 +56,8 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M47 Worktree per pane | done | A split can start its pane in a new git worktree, and the pane shows its branch. |
 | M48 Resume agents after a restart | done | After a restart, a pane that held Claude Code, Codex, Grok, or OpenCode offers to resume it. |
 | M49 Attach from another device | done | The browser terminal is reachable over Tailscale and usable on a phone. |
+| M50 Extensions | not started | The command bus is the extension interface, and the browser terminal is an optional extension. |
+| M51 Moved to extensions | not started | The task board, subagent sidebar, telemetry, and native window become extensions instead of being deleted. |
 
 ## How to read this
 
@@ -1064,6 +1066,31 @@ The phone header includes Ctrl+C and Return. The iPhone user verified both butto
 - [x] Over the Tailscale address a socket without the key, with another origin, or with another host header is refused, and the key changes on each launch.
 - [x] Below 700 CSS pixels wide the UI shows one pane, the navigator opens as a drawer, and typed text reaches the shown pane.
 - [x] From a phone on the same tailnet, the user reads a pane, answers an ask from its button, and runs a command, recorded here with screenshots.
+
+## M50 Extensions
+
+Status: not started. Added 2026-12-20 by the user's decision, after M49, while M35 and M40 wait. PRD section 7, "Extensions (M50)", and section 13, `extension.register`. Proof lines name the tests once they are written.
+
+- [ ] `extension.register` with the attach secret claims `{name}.` methods, and a call to one is forwarded to the extension and its reply returned unchanged.
+- [ ] A claim on a core method, on a method another live extension holds, or without the secret is `Rejected`. A process inside a pane cannot register.
+- [ ] A call to an unconnected extension's method, or one that does not answer within 5 s, returns `Unavailable`, writes nothing, and no pane stalls.
+- [ ] Closing the extension's connection ends its claims.
+- [ ] `ptyra extension list`, `install browser`, and `remove browser` work, and nothing under `extensions/` is built by `cargo build -p ptyra` or bundled into the desktop app.
+- [ ] The browser launcher, bridge, and browser connection code live in `extensions/browser`, its security checks (key, origin, host, Tailscale binding) pass there, and the desktop app and web UI tests still pass.
+- [ ] With no extension installed, the running server and desktop app open no listening TCP port.
+- [ ] In the real app, installing the browser extension and opening its link on a phone over Tailscale still reads a pane, answers an ask, and runs a command, recorded here.
+
+## M51 Moved to extensions
+
+Status: not started. Added 2026-12-20 by the user's decision, after M50. PRD section 7, "Moved to extensions (M51)". Proof lines name the tests once they are written.
+
+- [ ] `extensions/tasks` serves `task.create`, `task.list`, and `task.move` with the existing `tasks.json`, and the M25 tests pass against it.
+- [ ] `extensions/subagents` serves the `subagent.*` methods, drops names when their occupant exits, and the M26 tests pass against it.
+- [ ] `extensions/telemetry` serves `telemetry.opt`, writes only the fixed `submit` and `ask` lines after opt-in, still needs a stored account, and the M24 tests pass against it.
+- [ ] `ptyra window` runs from `extensions/window`, the M19 and M35 tests pass there, and `ptyra window` without it prints how to install it.
+- [ ] The server no longer contains the task, subagent, telemetry, or window code, and a call to a moved method without its extension returns `Unavailable`.
+- [ ] Data written before the move (`tasks.json`, `telemetry`, `telemetry.jsonl`) is read unchanged after it.
+- [ ] `cargo test --workspace` runs every extension's tests.
 
 ## Complaint record
 

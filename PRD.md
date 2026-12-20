@@ -159,6 +159,25 @@ The server remembers, for each pane, the last agent that reported its state ther
 
 The browser launcher can be reached from the user's other devices over Tailscale. `npm --prefix web run browser -- --tailnet` binds to this machine's Tailscale IPv4 address (100.64.0.0/10), found with `tailscale ip -4`, instead of 127.0.0.1, and prints a link with that address. Without the flag, or without a Tailscale address, it binds to loopback exactly as before. Every existing check stays: the random key in the link's fragment, the key as the WebSocket subprotocol, and the launcher's own origin and host. The key is new for each launch, and the launcher prints a warning that the link grants shell access. On a screen narrower than 700 CSS pixels the web UI shows one pane at a time with the navigator as a drawer, and the on-screen keyboard's text reaches the shown pane through paste, so a phone can read a pane, answer an ask, and type a command. Below 700 CSS pixels, each pane shows Ctrl+C and Return buttons that send `\x03` and `\r` through the normal input path. The launcher never listens on any other interface and never on 0.0.0.0.
 
+### Extensions (M50)
+
+The command bus is the extension interface. An extension is a separate program that talks to the server only through the control and grid sockets, under the same rules as any client. The server never loads an extension's code. Extensions live under `extensions/{name}` in this repository, each with its own README, build, and tests. They are not built, bundled, or started by `cargo build -p ptyra`, the desktop app, or `ptyra serve`. A user installs one with `ptyra extension install {name}`, which builds it from `extensions/{name}` into `{state}/extensions/{name}` and prints how to run it, and removes it with `ptyra extension remove {name}`. `ptyra extension list` shows the available and installed extensions. The Orca plugin (M41) is an extension in this sense even though it lives in its own repository.
+
+An extension that serves methods registers them. `extension.register { name, methods }` on a control connection that also sends the attach secret (M39) claims each listed method for that connection. Every claimed method must start with `{name}.` or be one of the method names a moved feature already used (M51). A claim on a core method, on a method another live extension holds, or from a connection without the secret is `Rejected` and claims nothing. The server forwards a call to a claimed method, with its params, to the extension's connection as `{"extension_call":{id, method, params}}`, and returns the extension's `{"extension_reply":{id, result}}` or `{"extension_reply":{id, error}}` to the caller unchanged. A call to a method whose extension is not connected returns `Unavailable` and writes nothing. When the connection closes, its claims end. Forwarding runs beside the main loop with a 5 s timeout, after which the caller gets `Unavailable`, so a slow extension stalls no pane.
+
+The browser terminal (M46, M49) is the first extension, `extensions/browser`: the launcher, the `ptyra-browser` bridge, and the browser connection code move there. The shared web UI stays in `web/` because the desktop app uses it, and the phone layout stays with it. The desktop app does not include the browser launcher. Without the extension installed, ptyra opens no listening TCP port.
+
+### Moved to extensions (M51)
+
+Features that most users do not need move to extensions instead of being deleted. Each keeps its behavior, its stored data, and its method names, so an existing caller works unchanged once the extension runs. The server stops carrying its code.
+
+- Task board (M25): `extensions/tasks` serves `task.create`, `task.list`, and `task.move`, and keeps `{state}/tasks.json` in the same format.
+- Subagent sidebar (M26): `extensions/subagents` serves `subagent.register`, `subagent.report`, and `subagent.list`. It learns that an occupant exited from `events.subscribe`, and drops that occupant's names as before.
+- Telemetry (M24): `extensions/telemetry` serves `telemetry.opt` and appends the fixed `submit` and `ask` lines to `{state}/telemetry.jsonl` from `events.subscribe`. The core emits no telemetry of its own.
+- Native window (M19, M35): `ptyra window` moves to `extensions/window` as its own binary. `ptyra window` without the extension prints how to install it.
+
+The account (M23) stays in the core, because it gates who may attach and an extension cannot be the gate for the sockets it uses. The model call (M22, M46) stays, because Chat uses it. A moved feature's tests move with it and run in its extension's test command, and the workspace test target runs every extension's tests so a moved feature cannot rot.
+
 ### Orca plugin (M41)
 
 A plugin for Orca, the agent IDE, that shows the user's ptyra server inside Orca. It is a `trusted-worker` and one `html` panel. The worker finds the server only at the desktop app's per-user control socket (section 13, "Desktop app (M40)"), never starts one, and attaches as a view with the attach secret. The worker is a child of Orca, outside every pane, so M39 allows it. The panel shows the pane tree, each agent's state (`unknown` is shown as unknown), every open ask with one button per declared choice, and the selected pane's block history with search. Only an ask's own button answers it, through `view.answer`, and it writes exactly that choice's keys. The panel has no live terminal screen: it points to the desktop app for that. A missing server is shown as not running, with a button that opens the desktop app. A refused attach is shown with the server's message and is not retried. When the server comes back, the panel shows it again without a reload. The worker posts to the panel inside Orca's limits: each post at most 256 KiB and 10,000 objects, and at most 50 posts in any 10 seconds. It drops the oldest blocks first and says the list was trimmed.
@@ -629,6 +648,7 @@ telemetry.opt         { in: true|false }       # needs a stored account
 model.complete        { prompt } or { chat: { base, model, prompt, key?, id?, files?, history? } } or { chat: { subscription: "claude" | "codex" | "grok", prompt, id?, files?, history? } }
                       history: [{ role: "user" | "assistant", text }], earlier Chat turns sent ahead of the prompt
 model.cancel          { id }
+extension.register    { secret, name, methods: [string] }   # M50
 
 ask.open              { prompt, occupant?, choices?: [{ label, keys }] }
 ask.list
