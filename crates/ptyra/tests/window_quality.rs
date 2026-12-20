@@ -256,33 +256,52 @@ fn secure_input_follows_the_secret_pane() {
         if reply.contains(r#""result""#) {
             break;
         }
+        // The window comes to the front, so a key someone types on this machine lands in
+        // its prompt editor, and block.run is Busy while that line holds text. Delete it
+        // the way a person would.
+        let pending = json(&server.rpc("pane.pending_input", "{}"))["result"]["pending"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .count();
+        keys::delete_to(pid as i32, pending);
         if start.elapsed() > Duration::from_secs(10) {
             // A key typed into the raised window leaves the line dirty.
             let screen = server.frame(&server.attach("{}"))["text"].clone();
-            panic!("block.run at the next prompt: {reply}\nscreen: {screen}");
+            let pending = server.rpc("pane.pending_input", "{}");
+            panic!("block.run at the next prompt: {reply}\nscreen: {screen}\npending: {pending}");
         }
         thread::sleep(Duration::from_millis(100));
     }
     while !next() {}
     // Secure input is on only while the window is key. Without Accessibility the test
     // cannot raise it, and macOS may keep another app in front on a shared desktop.
-    let mut was_front = false;
+    // Only a window that stayed in front for the last 2 s without secure input fails:
+    // someone switching apps meanwhile is the shared desktop, not the window.
+    let mut front_since: Option<Instant> = None;
     let start = Instant::now();
     loop {
         if ax::trusted() {
             ax::raise(pid as i32);
         }
         let front = front_pid() == Some(pid);
-        was_front |= front;
+        front_since = if front {
+            front_since.or(Some(Instant::now()))
+        } else {
+            None
+        };
         if front && secure_input_pid() == Some(pid) {
             break;
         }
         if start.elapsed() > Duration::from_secs(10) {
-            if !was_front {
-                eprintln!("skip: another app kept the front while the secret was open");
+            if front_since.is_none_or(|since| since.elapsed() < Duration::from_secs(2)) {
+                eprintln!("skip: another app took the front while the secret was open");
                 return;
             }
-            panic!("secure input on");
+            panic!(
+                "secure input off with the window in front for {:?}",
+                front_since.map(|since| since.elapsed())
+            );
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -733,6 +752,13 @@ mod keys {
                 CGEventFlags::empty(),
                 Some(&ch.to_string()),
             );
+        }
+    }
+
+    /// kVK_Delete `count` times, to that process.
+    pub fn delete_to(pid: i32, count: usize) {
+        for _ in 0..count {
+            post_to(Some(pid), 51, CGEventFlags::empty(), None);
         }
     }
 
