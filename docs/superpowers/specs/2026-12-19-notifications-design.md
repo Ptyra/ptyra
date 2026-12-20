@@ -6,10 +6,10 @@ The user watches up to four agents in tiles, some local and some on other machin
 
 ## Goals
 
-- One notification per event, however many tiles the app shows.
+- One reaction per event, however many tiles the app shows.
 - Only for a pane the user is not looking at.
-- Clicking it shows that pane.
-- The Dock badge says how many things wait on the user.
+- A Dock bounce and badge that work on the unsigned build, and clicking the Dock icon takes the user to the latest such pane.
+- A clickable macOS notification that shows its pane, once the app is signed and macOS allows it.
 
 ## Non-goals
 
@@ -46,23 +46,31 @@ The user picked approach 1 on 2026-12-19.
 ### Desktop core (Rust)
 
 - One poller per app, not per tile session. It keeps the cursor and sends each new entry to the web UI as a `ptyra://notification` event. On connect it starts from the current cursor, so old entries never notify.
-- `notify(title, body, pane)` posts a macOS notification through `tauri-plugin-notification` (2.6 or later), carrying the pane so a click can return it.
-- A click comes back through `Notification::on_action` and is sent to the web UI as a `notification-click` event with the pane.
-- `set_badge(count)` sets the Dock badge with Tauri's window badge API. Zero clears it.
-- The app asks for permission once at start.
+- `bounce()` asks for the user's attention once (`request_user_attention(Informational)`), which bounces the Dock icon one time. It needs no permission.
+- `set_badge(count)` sets the Dock badge with Tauri's window badge API. Zero clears it. It needs no permission.
+- A Dock click on the running app (`RunEvent::Reopen`) is sent to the web UI as a `dock-click` event.
+- Notifications go through `UNUserNotificationCenter` directly, via `objc2-user-notifications`, with a delegate set at start:
+  - At start the app calls `requestAuthorizationWithOptions` once (alert and badge) and remembers whether it was granted.
+  - `notify(title, body, pane)` posts only when granted, with the pane in `userInfo`. When refused it does nothing.
+  - The delegate's `didReceiveNotificationResponse` reads the pane and sends a `notification-click` event to the web UI. `willPresentNotification` is not implemented, so nothing shows while the app is active.
+- `tauri-plugin-notification` is not used (see the spike below).
 
 ### Web UI
 
 - The web UI decides whether to notify, because it knows the tiles, the shown tab, and window focus.
 - "Looking at the pane" means the window is active (`document.hasFocus()`, updated on focus and blur) and the pane is tiled in the shown tab, or is the shown pane of an untiled tab.
-- Rate limit: one notification per pane in 5 seconds. Later entries in that window are dropped, not queued.
+- A reaction for an unseen pane: bounce the Dock while the window is not active, remember the entry as unseen, and call `notify`. Rate limit: one reaction per pane in 5 seconds. Later entries in that window are dropped, not queued.
+- Unseen entries are cleared for a pane when the user looks at it. A `dock-click` shows the pane of the latest unseen entry, if any.
 - Title: the pane's displayed agent (occupant first, then the reported agent) or the pane id. Body: the ask prompt, `<command> exited <exit>`, `done`, or `blocked`.
 - Clicking a notification focuses the window, switches to the pane's tab, and focuses its tile, or shows it in the focused tile when it is not tiled. That is the same path as clicking the pane in the navigator.
 - Badge: open asks plus panes with no occupant whose reported agent is `blocked`. A blocked occupant already has an open ask and is counted once.
 
-## First task: a spike
+## Spike results (2026-12-19)
 
-The v2.6.0 release notes say desktop clicks reach `on_action`, but do not name macOS. Before the rest, a throwaway build posts one notification from the release app and checks that clicking it reaches `on_action` with the pane. If it does not, the fallback is `UNUserNotificationCenter` with a delegate via `objc2-user-notifications`, behind the same `notify` and click event. The spike's result goes into the plan.
+1. `tauri-plugin-notification` 2.8.1 posts through `notify-rust` and `mac-notification-sys`, the deprecated `NSUserNotification` API. On macOS 26.6.2 the banner showed, but the user's click never reached `on_action`, and the user's VS Code crashed around that click (no crash report was found, so the cause is unconfirmed). Not used.
+2. `UNUserNotificationCenter` from the release bundle: `requestAuthorization` failed at once with `UNErrorDomain` 1, "Notifications are not allowed for this application", with no prompt. That held when launched through `open` and after re-signing ad hoc with the bundle id as identifier. The Mac has no signing identity, and prior art (claude-notifications-go) ships a signed, notarized helper for this. So banners need a signed app.
+
+The user chose on 2026-12-19 to build the unsigned reactions (Dock bounce, badge, Dock click) now, with banners through `UNUserNotificationCenter` that turn on by themselves once macOS allows them.
 
 ## Left to the builder
 

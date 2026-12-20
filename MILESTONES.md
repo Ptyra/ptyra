@@ -914,13 +914,13 @@ Status: in progress. Started 2026-12-19 after M42, by the user's decision, while
   Proof: `notifications_name_their_pane`, `reported_agent_notifies_on_blocked_and_done_only` in tests/notifications.rs.
 - [ ] The desktop core reads the stream once for the whole app, however many tiles are open.
   Proof: `one_stream_for_all_tiles` in crates/desk-core/tests/session.rs.
-- [ ] The app notifies only for a pane the user is not looking at, at most once per pane in 5 seconds.
-  Proof: `notifies_only_unseen_panes`, `notifications_are_rate_limited_per_pane` in web/src/app.
-- [ ] Clicking a notification shows its pane, in its tile when tiled and otherwise in the focused tile, and writes nothing.
-  Proof: `clicking_a_notification_shows_its_pane` in web/src/app.
+- [ ] The app reacts only for a pane the user is not looking at, at most once per pane in 5 seconds: a Dock bounce while the window is not active, and a notification only when macOS allows one.
+  Proof: `reacts_only_to_unseen_panes`, `reactions_are_rate_limited_per_pane`, `refused_notifications_post_nothing` in web/src/app.
+- [ ] Clicking the Dock icon shows the latest unseen pane, clicking a notification shows its pane, each in its tile when tiled and otherwise in the focused tile, and neither writes anything.
+  Proof: `dock_click_shows_the_latest_unseen_pane`, `clicking_a_notification_shows_its_pane` in web/src/app.
 - [ ] The Dock badge counts open asks plus blocked reported agents.
   Proof: `badge_counts_asks_and_blocked_agents` in web/src/app.
-- [ ] Real notifications appear in the real app for an ask, a failed block, and Claude blocking and finishing in a pane that is not shown, and clicking one shows that pane, recorded here.
+- [ ] In the real app, an ask, a failed block, and Claude blocking and finishing in a pane that is not shown bounce the Dock and set the badge, clicking the Dock icon shows that pane, and the unsigned build, which macOS refuses notifications, posts none and keeps working, recorded here.
   Proof: the run recorded here.
 
 ## M44 Agent state from agent hooks
