@@ -40,7 +40,7 @@
   - Plain hyphen, never an em dash, in docs and comments.
   - `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` with zero warnings, and the full `cargo test` passing before any commit.
   - Commit messages carry no co-author line.
-  - Build with `GHOSTTY_VT_DIR=/Users/mike/dev/projects/ptyra/vendor/libghostty-vt/install`.
+  - Build with `GHOSTTY_VT_DIR=$PWD/vendor/libghostty-vt/install`.
 - **Process:**
   - M40 runs while M35 is open, by the user's approval on 2026-12-18.
   - Task 1 (the PRD amendment) lands before any server change.

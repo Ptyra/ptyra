@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ptyra - every agent in one terminal</title>
+<meta name="description" content="ptyra is a local terminal for running Claude Code, Codex, Grok and OpenCode side by side. Each pane shows whether it is free, busy, done or needs you.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0b1020">
+<style>
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-700.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono-700.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{
+  --ink:#0b1020;--tile:#151c33;--line:#262f4d;--text:#e8ecf4;--muted:#99a2b8;
+  --free:#24db86;--busy:#f5c84c;--done:#a77bf3;--ask:#ff5263;
+  --sans:"Schibsted Grotesk",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html{background:var(--ink);color:var(--text);font:400 18px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+body{margin:0}
+a{color:inherit}
+a:focus-visible,button:focus-visible{outline:2px solid var(--free);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1160px;margin:0 auto;padding:0 32px}
+
+header{display:flex;align-items:center;justify-content:space-between;padding:28px 0}
+header img{height:40px;display:block}
+header nav{display:flex;gap:28px;font-size:16px}
+header nav a{text-decoration:none;color:var(--muted)}
+header nav a:hover{color:var(--text)}
+
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:56px;align-items:center;padding:56px 0 96px}
+h1{font-size:clamp(44px,5.2vw,66px);line-height:1.04;letter-spacing:-.025em;font-weight:700;margin:0 0 24px}
+.lede{font-size:20px;color:var(--muted);max-width:30em;margin:0 0 36px}
+.cta{display:flex;gap:14px;flex-wrap:wrap}
+.btn{display:inline-block;padding:13px 22px;border-radius:10px;font-weight:700;text-decoration:none;font-size:17px}
+.btn.primary{background:var(--free);color:var(--ink)}
+.btn.primary:hover{background:#4be59d}
+.btn.quiet{border:1.5px solid var(--line);color:var(--text)}
+.btn.quiet:hover{border-color:var(--muted)}
+
+/* the live pane grid: the logo, running */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:var(--tile);padding:12px;border-radius:22px;font:400 13px/1.6 var(--mono)}
+.pane{--c:var(--free);border:2.5px solid var(--c);border-radius:12px;min-height:156px;padding:10px 14px 14px;background:var(--ink);transition:border-color .5s;overflow:hidden}
+.pane[data-s=busy]{--c:var(--busy)}.pane[data-s=done]{--c:var(--done)}.pane[data-s=ask]{--c:var(--ask)}
+.pane h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:700 12px/1 var(--mono);color:var(--muted)}
+.pane h3::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c);transition:background .5s}
+.pane h3 span{margin-left:auto;color:var(--c);font-weight:400;transition:color .5s}
+.pane p{margin:0;white-space:pre;color:#c4cbdb}
+.pane .dim{color:#68718a}
+.pane .ok{color:var(--free)}
+.ask{margin-top:10px;border:1px solid var(--ask);border-radius:8px;padding:8px 10px;color:var(--text);display:none}
+.pane[data-s=ask] .ask{display:block}
+.ask b{display:inline-block;margin:6px 6px 0 0;padding:2px 10px;border-radius:5px;background:var(--line);font-weight:400}
+.legend{display:flex;gap:22px;flex-wrap:wrap;margin:16px 4px 0;font-size:15px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;border:2.5px solid var(--c);margin-right:8px;vertical-align:-1px}
+
+section{padding:88px 0;border-top:1px solid var(--line)}
+h2{font-size:36px;line-height:1.15;letter-spacing:-.02em;margin:0 0 48px;max-width:20em}
+.features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px 72px;margin:0}
+.features dt{font-weight:700;font-size:20px;margin:0 0 6px}
+.features dd{margin:0;color:var(--muted);max-width:30em}
+code{font:400 .88em var(--mono);background:var(--tile);padding:2px 6px;border-radius:5px;color:var(--text)}
+
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:28px;max-width:860px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px 1fr;gap:0 16px}
+.steps li::before{content:counter(s);grid-row:span 3;width:32px;height:32px;border-radius:9px;border:2px solid var(--line);display:grid;place-items:center;font:700 15px var(--mono);color:var(--muted)}
+.steps .sub{color:var(--muted)}
+.steps pre{margin:10px 0 0;background:var(--tile);border-radius:12px;padding:16px 20px;font:400 15px/1.6 var(--mono);overflow-x:auto}
+.steps pre .p{color:var(--free);user-select:none}
+.note{color:var(--muted);margin:40px 0 0;max-width:40em}
+
+footer{border-top:1px solid var(--line);padding:36px 0 56px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px}
+footer img{height:26px;display:block}
+
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;gap:48px;padding-top:24px}
+  .features{grid-template-columns:1fr;gap:32px}
+}
+@media (max-width:560px){
+  .wrap{padding:0 20px}
+  header nav{gap:18px}
+  .grid{gap:8px;padding:8px;font-size:11px}
+  .pane{min-height:160px;padding:8px 10px}
+  section{padding:64px 0}
+  h2{font-size:30px;margin-bottom:32px}
+}
+@media (prefers-reduced-motion:reduce){.pane,.pane h3::before,.pane h3 span{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <a href="#" aria-label="ptyra home"><img src="lockup.svg" alt="ptyra"></a>
+  <nav><a href="#features">Features</a><a href="#install">Install</a><a href="https://github.com/Ptyra/ptyra">GitHub</a></nav>
+</header>
+
+<main>
+<div class="hero">
+  <div>
+    <h1>Every agent in one terminal.</h1>
+    <p class="lede">Each pane tells you when it needs you. ptyra runs Claude Code, Codex, Grok and OpenCode side by side on your machine. Close the window and they keep working. Come back and see at a glance who is busy, who is done, and who is waiting.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/Ptyra/ptyra/releases/latest">Download for Mac</a>
+      <a class="btn quiet" href="https://github.com/Ptyra/ptyra">View on GitHub</a>
+    </div>
+  </div>
+
+  <div>
+    <div class="grid" aria-label="Four ptyra panes, each with a colored border showing its state">
+      <div class="pane" id="p1" data-s="busy"><h3>claude<span>busy</span></h3>
+        <p><span class="dim">~/api ❯</span> claude
+Reading src/routes/auth.ts
+Editing src/routes/auth.ts
+Running npm test</p></div>
+      <div class="pane" id="p2" data-s="done"><h3>codex<span>done</span></h3>
+        <p><span class="dim">~/web.worktrees/nav ❯</span> codex
+Updated 3 files
+<span class="ok">✓ 41 tests passed</span>
+Ready for review</p></div>
+      <div class="pane" id="p3" data-s="free"><h3>shell<span>free</span></h3>
+        <p><span class="dim">~/api ❯</span> git log --oneline -3
+<span class="dim">7cbb79f</span> Add rate limits
+<span class="dim">32f9613</span> Fix token refresh
+<span class="dim">~/api ❯</span> </p></div>
+      <div class="pane" id="p4" data-s="ask"><h3>grok<span>needs you</span></h3>
+        <p><span class="dim">~/infra ❯</span> grok
+Plan ready: 2 changes</p>
+        <div class="ask">Apply the migration to staging?<br><b>Yes</b><b>No</b></div></div>
+    </div>
+    <div class="legend">
+      <span style="--c:var(--free)">Free</span><span style="--c:var(--busy)">Busy</span><span style="--c:var(--done)">Done</span><span style="--c:var(--ask)">Needs you</span>
+    </div>
+  </div>
+</div>
+
+<section id="features">
+  <h2>The parts of a terminal you use every day with agents, and not much else.</h2>
+  <dl class="features">
+    <div><dt>Panes that show their state</dt><dd>Each border is free, busy, done, or needs you. The Dock badge and notifications fire only for panes you are not looking at.</dd></div>
+    <div><dt>Agents report, ptyra never guesses</dt><dd>A hook in Claude Code, Codex, Grok or OpenCode reports its state with <code>ptyra report</code>. Without a report, a pane stays unknown instead of pretending to be idle.</dd></div>
+    <div><dt>Questions wait for you</dt><dd>When an agent asks before acting, the question sits beside the pane with its choices. Only your click answers it, never a stray key.</dd></div>
+    <div><dt>Sessions outlive the window</dt><dd>Close the app and every shell keeps running. After a restart, panes come back with their scrollback and offer to resume the agent that was working there.</dd></div>
+    <div><dt>A worktree per pane</dt><dd>Split a pane into its own branch checkout, so two agents can work on one repository without touching each other's files.</dd></div>
+    <div><dt>Chat that keeps context</dt><dd>Ask any model beside the active pane. Switch from Claude to Codex mid-conversation and the next one picks up where the last left off.</dd></div>
+    <div><dt>Splits and a quick switcher</dt><dd>Split, move and zoom panes. Press Cmd+P to jump to the pane that needs you first.</dd></div>
+    <div><dt>Check in from your phone</dt><dd>Open the same panes in a browser on another device over your Tailscale network, with a private link that stops working when you stop sharing.</dd></div>
+  </dl>
+</section>
+
+<section id="install">
+  <h2>Install</h2>
+  <ol class="steps">
+    <li><strong>Download the app</strong><span class="sub">Get the latest <code>.dmg</code> from <a href="https://github.com/Ptyra/ptyra/releases/latest">Releases</a> and drag ptyra to Applications. It runs on Macs with Apple silicon.</span></li>
+    <li><strong>Open it the first time</strong><span class="sub">The app is not notarized by Apple yet. If macOS blocks it, open System Settings, then Privacy &amp; Security, and choose Open Anyway.</span></li>
+    <li><strong>Put the command on your PATH</strong><span class="sub">Agent hooks call <code>ptyra report</code>, so the command needs to be on your PATH.</span><pre><span class="p">$ </span>sudo ln -s /Applications/ptyra.app/Contents/MacOS/ptyra /usr/local/bin/ptyra</pre></li>
+  </ol>
+  <p class="note">Prefer to build it yourself? The <a href="https://github.com/Ptyra/ptyra#readme">README</a> has the steps, along with agent hooks, Chat providers and phone access.</p>
+</section>
+</main>
+
+<footer>
+  <img src="lockup.svg" alt="ptyra">
+  <span>Open source under the <a href="https://github.com/Ptyra/ptyra/blob/main/LICENSE">MIT License</a>. <a href="https://github.com/Ptyra/ptyra">GitHub</a></span>
+</footer>
+</div>
+
+<script>
+// One loop: panes move through their states the way they do in the app.
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const label = { free: "free", busy: "busy", done: "done", ask: "needs you" };
+  const set = (id, s) => { const p = document.getElementById(id); p.dataset.s = s; p.querySelector("h3 span").textContent = label[s]; };
+  const steps = [["p1", "done"], ["p4", "busy"], ["p2", "free"], ["p3", "busy"], ["p1", "busy"], ["p4", "ask"], ["p3", "free"], ["p2", "done"]];
+  let i = 0;
+  setInterval(() => set(...steps[i++ % steps.length]), 2200);
+}
+</script>
+</body>
+</html>

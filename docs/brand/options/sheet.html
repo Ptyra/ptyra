@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:"JetBrains Mono","SF Mono",Menlo,monospace;background:#0b1020}
+.row{display:flex;gap:0;width:1600px;height:520px}
+.half{flex:1;display:flex;align-items:center;justify-content:center;gap:56px}
+.dark{background:#0b1020;color:#e8ecf4}.light{background:#f6f4ef;color:#141a2a}
+.word{font-size:84px;font-weight:700;letter-spacing:-2px}
+.label{position:absolute;left:28px;top:20px;font:600 20px system-ui;color:#8a93a8}
+.wrap{position:relative}
+</style></head><body>
+<div class="wrap" id="sheet"><div class="label" id="label"></div><div class="row">
+<div class="half dark" id="d"></div><div class="half light" id="l"></div></div></div>
+<script>
+const G="#24db86",Y="#f5c84c",P="#a77bf3",R="#ff5263",B="#4c8dff";
+const marks={
+caret:(fg,bg)=>`<svg width="200" height="200" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="22" fill="${bg}"/><path d="M26 34 L44 50 L26 66" fill="none" stroke="${G}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><rect x="52" y="60" width="24" height="9" rx="2" fill="${fg}"/></svg>`,
+panes:(fg,bg)=>`<svg width="200" height="200" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="22" fill="${bg}"/>${[[G,18,18],[Y,53,18],[P,18,53],[R,53,53]].map(([c,x,y])=>`<rect x="${x}" y="${y}" width="29" height="29" rx="7" fill="none" stroke="${c}" stroke-width="5"/>`).join("")}<circle cx="32.5" cy="32.5" r="5" fill="${G}"/></svg>`,
+pcursor:(fg,bg)=>`<svg width="200" height="200" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="22" fill="${bg}"/><path d="M32 82 V30" stroke="${fg}" stroke-width="11" stroke-linecap="round"/><rect x="38" y="25" width="30" height="34" rx="6" fill="${G}"/></svg>`,
+bus:(fg,bg)=>`<svg width="200" height="200" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="22" fill="${bg}"/><line x1="18" y1="50" x2="82" y2="50" stroke="${fg}" stroke-width="5" stroke-linecap="round"/>${[[30,G],[50,B],[70,P]].map(([x,c])=>`<circle cx="${x}" cy="50" r="9" fill="${bg}" stroke="${c}" stroke-width="5"/>`).join("")}<path d="M24 30 h14 M24 70 h20 M58 30 h18 M62 70 h14" stroke="${fg}" stroke-opacity=".35" stroke-width="5" stroke-linecap="round"/></svg>`
+};
+const words={caret:"ptyra",panes:"ptyra",pcursor:"ptyra",bus:"ptyra"};
+const k=location.hash.slice(1), names={caret:"A  Prompt caret",panes:"B  Four panes (state colors)",pcursor:"C  Cursor p",bus:"D  Command bus"};
+document.getElementById("label").textContent=names[k];
+const cur=c=>`<span style="display:inline-block;width:.55em;height:.9em;background:${c};vertical-align:-.08em;margin-left:4px"></span>`;
+document.getElementById("d").innerHTML=marks[k]("#e8ecf4","#151c33")+`<span class="word">${words[k]}${k==="caret"?cur(G):""}</span>`;
+document.getElementById("l").innerHTML=marks[k]("#141a2a","#141a2a").replace(/fill="#141a2a"\/><path d="M32/,'fill="#141a2a"/><path d="M32').replace(/stroke="#141a2a" stroke-width="11"/,'stroke="#f6f4ef" stroke-width="11"').replace(/<rect x="52" y="60" width="24" height="9" rx="2" fill="#141a2a"/,'<rect x="52" y="60" width="24" height="9" rx="2" fill="#f6f4ef"').replace(/<line x1="18" y1="50" x2="82" y2="50" stroke="#141a2a"/,'<line x1="18" y1="50" x2="82" y2="50" stroke="#f6f4ef"').replace(/stroke="#141a2a" stroke-opacity/,'stroke="#f6f4ef" stroke-opacity')+`<span class="word">${words[k]}${k==="caret"?cur("#0f9d5c"):""}</span>`;
+</script></body></html>

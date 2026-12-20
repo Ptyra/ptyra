@@ -6,6 +6,16 @@ ptyra is a local terminal. One server owns the shell. You can close the view and
 
 Run the commands below from the repo root.
 
+## Install the desktop app
+
+Download the latest `.dmg` from [Releases](https://github.com/Ptyra/ptyra/releases/latest) and drag ptyra to Applications. It runs on Macs with Apple silicon. The app is signed ad hoc, not notarized, so the first open may be blocked: open System Settings, then Privacy & Security, and choose Open Anyway.
+
+Agent hooks call `ptyra report`, so put the command on your PATH:
+
+```sh
+sudo ln -s /Applications/ptyra.app/Contents/MacOS/ptyra /usr/local/bin/ptyra
+```
+
 ## First build
 
 The server links `libghostty-vt`. Build that once, then build ptyra:
@@ -16,6 +26,18 @@ cargo build -p ptyra
 ```
 
 Running it again after a finished emulator build does nothing.
+
+## Package the desktop app
+
+After the first build, install the app's and the web UI's dependencies, then package:
+
+```sh
+npm --prefix web ci
+npm --prefix apps/desktop ci
+npm --prefix apps/desktop run package
+```
+
+This builds release binaries and writes `target/release/bundle/macos/ptyra.app` and `target/release/bundle/dmg/ptyra_<version>_<arch>.dmg`. The script sets `CI=true`, which skips the Finder step that arranges the disk image window. That step hangs without Automation permission. The bundle is signed ad hoc. Notarizing it needs an Apple Developer ID.
 
 ## Rename workspaces, tabs and panes
 
@@ -212,3 +234,7 @@ A restart starts a new process for each saved pane. Finished commands are kept. 
 The control socket and the grid socket are mode 0600. Do not point them at a shared directory.
 
 The grid socket is `/tmp/ptyra-<server pid>.grid.sock`. `PTYRA_GRID_DIR` moves it to another directory. Set it to the same value for the server and every view, as the tests do to keep their sockets apart.
+
+## License
+
+ptyra is under the [MIT License](LICENSE). It links libghostty-vt from Ghostty, also MIT; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -854,6 +854,8 @@ Status: in progress. Started 2026-12-18 while M35 waits on its bench, by the use
 
 Bench record, 2026-12-19, MacBook Pro (MacBookPro17,1, Apple M1), release build, not a quiet machine: other programs (a browser, the Neural Engine compiler) held the load average between 8 and 46. 25 consecutive runs of `scripts/desk-bench.sh` all finished. Repaint p99: median 5 ms, range 3 to 11 ms, over 8 ms in 3 runs. Keys p99: median 10 ms, range 5 to 60 ms, over 16.7 ms in 4 runs. Keys p50 2 to 3 ms and repaint p50 1 ms in every run. The two bench checks stay open until a quiet-machine run.
 
+Packaging, 2026-12-20, by the user's request: `npm --prefix apps/desktop run package` writes `ptyra.app` and a `.dmg` for the host architecture under `target/release/bundle`, signed ad hoc and not notarized, with the MIT `LICENSE` and `THIRD_PARTY_NOTICES.md` in its resources. `codesign --verify --deep --strict` passes on the app inside the disk image. Packaging is not an acceptance check, and M40 stays in progress on its bench checks.
+
 ## M41 Orca plugin
 
 Status: done. Started and finished 2026-12-19 while M35 and M40 wait on their benches, by the user's decision. PRD section 7, "Orca plugin (M41)". Design: [docs/superpowers/specs/2026-12-18-gui-client-design.md](docs/superpowers/specs/2026-12-18-gui-client-design.md). Plan: [docs/superpowers/plans/2026-12-19-m41-orca-plugin.md](docs/superpowers/plans/2026-12-19-m41-orca-plugin.md).

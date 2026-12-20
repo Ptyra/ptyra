@@ -136,7 +136,7 @@ git commit -m "M43: desk-core reads the notifications stream once per app"
 
 - [ ] **Step 4: Verify the build and lint**
 
-Run: `cd apps/desktop && GHOSTTY_VT_DIR=/Users/mike/dev/projects/ptyra/vendor/libghostty-vt/install PTYRA_PROFILE=release npx tauri build` then `rtk proxy cargo clippy --workspace --all-targets -- -D warnings` and `npm --prefix web run build`
+Run: `GHOSTTY_VT_DIR=$PWD/vendor/libghostty-vt/install PTYRA_PROFILE=release npx --prefix apps/desktop tauri build` then `rtk proxy cargo clippy --workspace --all-targets -- -D warnings` and `npm --prefix web run build`
 Expected: bundle builds, 0 clippy warnings, web type-checks.
 
 - [ ] **Step 5: Commit**

@@ -2,6 +2,7 @@
 name = "emu-spike"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 publish = false
 description = "Measurement of the emulator candidates in M1. Not a server."
 
