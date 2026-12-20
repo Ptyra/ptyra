@@ -1,4 +1,5 @@
 use std::{env, path::PathBuf};
+#[derive(Clone)]
 pub struct Location {
     pub control: PathBuf,
     pub grid_dir: PathBuf,

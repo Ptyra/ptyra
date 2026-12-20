@@ -58,7 +58,7 @@ fn main() -> ExitCode {
         Some("report") => report_cli(args.collect()),
         Some("hooks") => hooks_cli(args.next().as_deref()),
         Some(_) => {
-            eprintln!("usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex]");
+            eprintln!("usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode]");
             ExitCode::from(2)
         }
         None => {
@@ -101,6 +101,10 @@ fn hook_printf(name: &str, state: &str) -> String {
 /// Prints hook configuration the user pastes. Never writes agent settings.
 fn hooks_cli(agent: Option<&str>) -> ExitCode {
     match agent {
+        Some("opencode") => {
+            print!("{}", include_str!("../../../scripts/ptyra-opencode.js"));
+            ExitCode::SUCCESS
+        }
         Some("claude") => {
             let cmd = |state: &str| hook_printf("claude", state);
             let body = serde_json::json!({
@@ -152,7 +156,7 @@ fn hooks_cli(agent: Option<&str>) -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("usage: ptyra hooks claude|codex");
+            eprintln!("usage: ptyra hooks claude|codex|opencode");
             ExitCode::from(2)
         }
     }
@@ -270,6 +274,7 @@ fn serve() -> ExitCode {
     let mut held: Vec<Held> = Vec::new();
     // Panes with output or an exit this pass, and whether a call ran (M36).
     let mut touched: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let (git_tx, git_rx) = mpsc::channel::<(ptyra::WorktreeFinish, Sender<String>)>();
     let mut called = true;
     // Panes whose screen changed since it was last read, and when each was read.
     let mut stale: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -280,6 +285,7 @@ fn serve() -> ExitCode {
     let mut frames_checked = Instant::now();
     loop {
         if STOP.load(Ordering::Relaxed) {
+            bus.expire_reports();
             bus.save_layout(&layout_path);
             if let Err(e) = bus.save_scrollback(&state) {
                 eprintln!("cannot save scrollback: {e}");
@@ -493,6 +499,10 @@ fn serve() -> ExitCode {
         }
         touched.clear();
         called = false;
+        for (finish, reply) in git_rx.try_iter() {
+            let _ = reply.send(finish(&mut bus));
+            called = true;
+        }
         settle(&mut held, &bus, alt, mouse);
         for (line, reply, peer) in lines {
             // A frame the caller already has is held until it changes (M36).
@@ -513,6 +523,15 @@ fn serve() -> ExitCode {
             // A call can change any pane. The next pass runs at once and syncs them all.
             called = true;
             // A model call can take seconds. It runs beside the loop so panes keep painting.
+            if let Some(job) = bus.worktree_job(&line) {
+                let tx = git_tx.clone();
+                let wake = wake.clone();
+                thread::spawn(move || {
+                    let _ = tx.send((job(), reply));
+                    wake.wake();
+                });
+                continue;
+            }
             if let Some(job) = Bus::model_job(&line) {
                 thread::spawn(move || {
                     let _ = reply.send(job());

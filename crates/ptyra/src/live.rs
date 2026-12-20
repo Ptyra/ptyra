@@ -80,6 +80,8 @@ pub struct Live {
     pending: String,
     asks: Vec<Ask>,
     next_ask: u64,
+    pub(crate) resume: Option<String>,
+    resume_id: Option<String>,
     screen: String,
     occupants: Vec<Occupant>,
     gate: Gate,
@@ -112,6 +114,8 @@ impl Live {
             pending: String::new(),
             asks: Vec::new(),
             next_ask: 1,
+            resume: None,
+            resume_id: None,
             screen: String::new(),
             occupants: Vec::new(),
             gate: native_gate(),
@@ -175,7 +179,7 @@ impl Live {
     }
 
     /// Applies one OSC 7701 body. Returns the event body when `agent` changed.
-    pub(crate) fn apply_report(&mut self, body: &[u8]) -> Option<Value> {
+    pub(crate) fn apply_report(&mut self, body: &[u8]) -> Option<String> {
         let (token, name, state) = crate::report::parse(body)?;
         if self.report_token.as_deref() != Some(token) {
             return None;
@@ -188,11 +192,8 @@ impl Live {
         } else {
             Some((name.to_string(), state.to_string()))
         };
-        if self.agent == next {
-            return None;
-        }
         self.agent = next;
-        Some(json!({"agent": self.agent_json()}))
+        Some(name.to_owned())
     }
 
     pub(crate) fn set_account(&mut self, account: &str) {
@@ -342,6 +343,7 @@ impl Live {
     /// Bytes that should be written to the pty. An empty vec means the key
     /// stayed in the editor.
     pub fn handle_key(&mut self, mut text: &str, alt: bool, mouse: bool) -> Vec<u8> {
+        self.cancel_resume(text);
         self.refresh_clock();
         if !self.editor_open(alt, mouse) {
             return self.key(text, alt, mouse);
@@ -376,6 +378,7 @@ impl Live {
     }
 
     pub(crate) fn paste(&mut self, text: &str, alt: bool, mouse: bool) -> Vec<u8> {
+        self.cancel_resume(text);
         if self.ask_is_open() && self.editor_open(alt, mouse) {
             return Vec::new();
         }
@@ -416,7 +419,10 @@ impl Live {
             return line.into_bytes();
         }
         if text == "\u{7f}" || text == "\u{8}" {
-            self.pending.pop();
+            // Paste already sent the text to the shell. Let its editor erase it.
+            if self.pending.pop().is_none() && self.gate.can_write(NATIVE) {
+                return text.as_bytes().to_vec();
+            }
             return Vec::new();
         }
         if editable(text) {
@@ -1365,6 +1371,45 @@ impl Live {
             .retain_mut(|occupant| matches!(occupant.child.try_wait(), Ok(None)));
     }
 
+    pub(crate) fn offer_resume(&mut self, pane: &str) -> Option<Value> {
+        if self.resume.is_none() || !self.editor_open(false, false) {
+            return None;
+        }
+        let name = self.resume.take()?;
+        let command = match name.as_str() {
+            "claude" => "claude --continue",
+            "codex" => "codex resume --last",
+            "grok" => "grok --continue",
+            "opencode" => "opencode --continue",
+            _ => return None,
+        };
+        let id = format!("resume-{pane}");
+        self.resume_id = Some(id.clone());
+        let row = self.add_ask(
+            id,
+            &format!("Resume {name}?"),
+            None,
+            vec![
+                ("Resume".into(), format!("{command}\r")),
+                ("Skip".into(), String::new()),
+            ],
+        );
+        Some(row)
+    }
+
+    fn cancel_resume(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.resume = None;
+        if let Some(id) = self.resume_id.take() {
+            if let Some(ask) = self.asks.iter_mut().find(|a| a.id == id && a.open) {
+                ask.open = false;
+                ask.cancelled = true;
+            }
+        }
+    }
+
     fn open_ask(
         &mut self,
         prompt: &str,
@@ -1373,6 +1418,15 @@ impl Live {
     ) -> Value {
         let id = self.next_ask.to_string();
         self.next_ask += 1;
+        self.add_ask(id, prompt, occupant, choices)
+    }
+    fn add_ask(
+        &mut self,
+        id: String,
+        prompt: &str,
+        occupant: Option<&str>,
+        choices: Vec<(String, String)>,
+    ) -> Value {
         self.asks.push(Ask {
             id: id.clone(),
             prompt: prompt.to_string(),
@@ -1396,7 +1450,9 @@ impl Live {
             Vec::new()
         } else {
             let (_, keys) = ask.choices.iter().find(|(label, _)| label == choice)?;
-            self.machine.route_answer(keys, "client", principal);
+            if !keys.is_empty() {
+                self.machine.route_answer(keys, "client", principal);
+            }
             keys.as_bytes().to_vec()
         };
         ask.open = false;
@@ -1823,6 +1879,14 @@ mod history_tests {
         machine.set_now(2050);
         machine.feed(b"\x1b]133;D;0\x07");
         assert!(history_line(&machine.blocks()[0]).contains("exit 0  50ms"));
+    }
+
+    #[test]
+    fn backspace_after_paste_reaches_the_shell() {
+        let mut live = Live::new();
+        live.feed(b"\x1b]133;A\x07\x1b]133;B\x07");
+        live.paste("ls", false, false);
+        assert_eq!(live.handle_key("\x7f", false, false), b"\x7f");
     }
 
     #[test]

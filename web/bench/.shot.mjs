@@ -1,0 +1,14 @@
+import puppeteer from "puppeteer-core";
+const [url, out, w = "1200", h = "800", scheme = "dark"] = process.argv.slice(2);
+const browser = await puppeteer.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+const page = await browser.newPage();
+await page.setViewport({ width: +w, height: +h, deviceScaleFactor: 2 });
+await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+const logs = [];
+page.on("console", (m) => logs.push(`${m.type()}: ${m.text()}`));
+page.on("pageerror", (e) => logs.push(`pageerror: ${e.message}`));
+await page.goto(url, { waitUntil: "networkidle0" });
+await new Promise((r) => setTimeout(r, 1500));
+await page.screenshot({ path: out });
+console.log(logs.join("\n") || "no console output");
+await browser.close();

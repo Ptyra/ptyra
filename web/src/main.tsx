@@ -52,7 +52,7 @@ async function boot(): Promise<void> {
   }
   if (!inTauri()) {
     browserKey = location.hash.slice(1) || sessionStorage.getItem("ptyraKey") || "";
-    if (!/^[a-f0-9]{64}$/.test(browserKey) || location.hostname !== "127.0.0.1") {
+    if (!/^[a-f0-9]{64}$/.test(browserKey) || (location.hostname !== "127.0.0.1" && !/^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.\d+\.\d+$/.test(location.hostname))) {
       root.style.cssText = "color:white;font:16px system-ui;display:grid;place-items:center";
       root.textContent = "Run npm --prefix web run browser from the project root and open the private link it prints.";
       return;

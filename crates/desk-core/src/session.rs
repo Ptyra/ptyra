@@ -76,6 +76,7 @@ impl Rpc {
 }
 
 pub struct Session {
+    location: Location,
     rpc: Mutex<Rpc>,
     client: String,
     token: String,
@@ -130,6 +131,7 @@ impl Session {
         let frames = Rpc::connect(loc)?;
         let (tx, rx) = mpsc::channel();
         let session = Self {
+            location: loc.clone(),
             rpc: Mutex::new(rpc),
             client: client.clone(),
             token,
@@ -245,12 +247,27 @@ impl Session {
     pub fn search_pane(&self, pane: &str, query: &str) -> Result<Vec<Block>> {
         self.rpc.lock().unwrap().blocks(pane, query)
     }
-    pub fn split(&self, pane: &str, direction: &str, ssh: Option<&str>) -> Result<String> {
+    pub fn split(
+        &self,
+        pane: &str,
+        direction: &str,
+        ssh: Option<&str>,
+        branch: Option<&str>,
+    ) -> Result<String> {
         let mut params = json!({"pane": pane, "direction": direction});
         if let Some(dest) = ssh {
             params["ssh"] = json!([dest]);
         }
-        let reply = self.rpc.lock().unwrap().call("pane.split", params)?;
+        let reply = if let Some(branch) = branch {
+            params["worktree"] = json!({"branch":branch});
+            let mut rpc = Rpc::connect(&self.location)?;
+            rpc.0
+                .get_mut()
+                .set_read_timeout(Some(Duration::from_secs(65)))?;
+            rpc.call("pane.split", params)?
+        } else {
+            self.rpc.lock().unwrap().call("pane.split", params)?
+        };
         let id = text(&reply["id"]);
         if id.is_empty() {
             return Err(Error::other("pane.split returned no pane"));
@@ -438,6 +455,8 @@ fn read_frames(
                     agent: reported,
                     zoomed: p["zoomed"].as_bool(),
                     host: p["host"].as_str().map(str::to_owned),
+                    branch: p["branch"].as_str().map(str::to_owned),
+                    worktree: p["worktree"].as_str().map(str::to_owned),
                     ssh: p["ssh"].as_str().map(str::to_owned),
                 });
             }

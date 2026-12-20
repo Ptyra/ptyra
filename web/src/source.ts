@@ -28,6 +28,8 @@ export interface TreePane {
   zoomed?: boolean;
   host?: string;
   ssh?: string;
+  branch?: string;
+  worktree?: string;
 }
 export interface TreeNode { workspace: string; name?: string; tabs: { id: string; title: string; tiles?: Tiles | null; panes: TreePane[] }[] }
 export interface Status { lease: string | null; server: "running" | "starting" | "down" | "refused" | "mismatch"; message?: string }
@@ -73,7 +75,7 @@ export interface PtyraSource {
   answer(pane: string, askId: string, choice: string): Promise<void>;
   focus(pane: string): Promise<void>;
   resize(pane: string, rows: number, cols: number): Promise<void>;
-  split(pane: string, direction: string, ssh?: string): Promise<string>;
+  split(pane: string, direction: string, ssh?: string, branch?: string): Promise<string>;
   closePane(pane: string): Promise<void>;
   zoom(pane: string): Promise<void>;
   recentDestinations(): Promise<string[]>;

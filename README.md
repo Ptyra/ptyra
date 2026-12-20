@@ -43,6 +43,14 @@ Scroll vertically or use Shift+Page Up and Shift+Page Down. Escape returns to li
 
 On a clean server shutdown, ptyra saves recent primary-screen text and colors for open panes in a private `scrollback.json` in the state directory. A restart places those rows above the new shell. They are never sent as input. The saved output can contain sensitive text printed by programs. Older rows are trimmed to bound storage. A force quit or crash can lose output since the last clean shutdown.
 
+## Worktrees and session recovery
+
+Inside a Git repository, choose **Pane > Split right in worktree** or **Split down in worktree** and enter a branch. Ptyra uses an existing branch or creates one from HEAD. The checkout lives beside the repository under `<repo>.worktrees/<branch>`. Closing a pane leaves its checkout and branch intact.
+
+A pane that received an authenticated agent report in the week before shutdown offers **Resume** or **Skip** at its first restored prompt. Typing dismisses the offer. Resume asks Claude Code, Codex, Grok or OpenCode for its latest session in that directory. The CLI chooses the session, so two panes in one directory can resume the same conversation.
+
+Run `ptyra hooks claude` or `ptyra hooks codex` for hook settings. For OpenCode, save the output of `ptyra hooks opencode` as `.opencode/plugins/ptyra.js` with ptyra on PATH. A Grok hook can call `ptyra report grok working` or `ptyra report grok done`. Starting a CLI alone does not register a report.
+
 ## Browser terminal
 
 From a terminal outside ptyra, run these commands after the first build.
@@ -52,7 +60,9 @@ npm --prefix web ci
 npm --prefix web run browser
 ```
 
-Open the private link printed by the launcher. Keep the link private because it grants shell access. The launcher listens only on this machine. It connects to the desktop server or starts it if needed. With both views on the same pane, the first view controls its size.
+Open the private link printed by the launcher. Keep the link private because it grants shell access. The launcher defaults to loopback. It connects to the desktop server or starts it if needed. With both views on the same pane, the first view controls its size.
+
+For another device on your tailnet, run `npm --prefix web run browser -- --tailnet` and open the entire printed link on that device. The launcher binds only to the local Tailscale IPv4 address and falls back to loopback if unavailable. A new launch generates a new key. Below 700 CSS pixels, use the Navigator button to switch panes, tap an ask to answer it, and tap the terminal to type.
 
 Press Ctrl+C in the launcher to stop browser access. The shells keep running. The Vite development server on port 5173 does not grant shell access.
 

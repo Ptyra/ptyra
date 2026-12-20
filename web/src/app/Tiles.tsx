@@ -100,6 +100,7 @@ export function Tiles({
             onMouseDown={() => onFocus(slot, shown)}
           >
             <TileHeader
+              onTerminalKey={key => { if (!blocked) void source.sendKeys(shown, key); }}
               onRename={onRename}
               pane={pane}
               shown={shown}

@@ -43,6 +43,7 @@ enum Command {
     Split {
         direction: String,
         ssh: Option<String>,
+        branch: Option<String>,
     },
     ClosePane,
     Zoom,
@@ -140,9 +141,13 @@ fn run(tiles: &mut Tiles, Request { pane, command }: Request) -> Result<Value> {
         Paste { text } => session.paste(&text)?,
         Answer { id, choice } => session.answer(&id, &choice)?,
         Resize { rows, cols } => session.resize(rows, cols)?,
-        Split { direction, ssh } => {
+        Split {
+            direction,
+            ssh,
+            branch,
+        } => {
             return session
-                .split(&pane, &direction, ssh.as_deref())
+                .split(&pane, &direction, ssh.as_deref(), branch.as_deref())
                 .map(Value::String)
         }
         ClosePane => session.close_pane(&pane)?,

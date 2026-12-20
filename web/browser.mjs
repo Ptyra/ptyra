@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { isIPv4 } from "node:net";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -46,7 +47,25 @@ server.on("upgrade", (req, socket, head) => {
     });
   });
 });
-server.listen(0, "127.0.0.1", () => {
-  host = "127.0.0.1:" + server.address().port;
+let address = "127.0.0.1";
+if (process.argv.includes("--tailnet")) {
+  const result = spawnSync("tailscale", ["ip", "-4"], { encoding: "utf8", timeout: 3000 });
+  const ip = result.stdout?.trim();
+  const second = Number(ip?.split(".")[1]);
+  if (result.status === 0 && isIPv4(ip) && ip.startsWith("100.") && second >= 64 && second <= 127) {
+    address = ip;
+  } else {
+    console.warn("No Tailscale IPv4 address available. Using loopback.");
+  }
+}
+server.once("error", error => {
+  if (address !== "127.0.0.1" && error.code === "EADDRNOTAVAIL") {
+    console.warn("Tailscale address unavailable. Using loopback.");
+    server.listen(0, "127.0.0.1");
+  } else throw error;
+});
+server.listen(0, address, () => {
+  host = server.address().address + ":" + server.address().port;
+  console.warn("Warning! Anyone with this link can access your shell.");
   console.log("Private terminal link (keep it secret): http://" + host + "/#" + key);
 });

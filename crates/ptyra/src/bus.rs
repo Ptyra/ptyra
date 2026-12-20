@@ -12,6 +12,9 @@ use crate::layout::{Layout, Record, SplitError};
 use crate::live::{rpc_error, rpc_ok, Live, PendingWait, Wait};
 use crate::Index;
 
+pub type WorktreeFinish = Box<dyn FnOnce(&mut Bus) -> String + Send>;
+type WorktreeJob = Box<dyn FnOnce() -> WorktreeFinish + Send>;
+
 struct Event {
     id: u64,
     kind: String,
@@ -177,13 +180,15 @@ impl Bus {
         Self::new(shell, socket, cwd)
     }
 
-    fn from_layout(layout: Layout) -> Self {
+    fn from_layout(mut layout: Layout) -> Self {
         let primary = first_open(&layout).unwrap_or_default();
         let block_ids = BlockIds::default();
         let mut lives = HashMap::new();
         for pane in layout.pane_infos() {
             if !pane.ended {
-                lives.insert(pane.id, Live::with_ids(block_ids.clone()));
+                let mut live = Live::with_ids(block_ids.clone());
+                live.resume = layout.take_agent(&pane.id);
+                lives.insert(pane.id, live);
             }
         }
         Self {
@@ -238,7 +243,8 @@ impl Bus {
             return;
         };
         let before = live.agent_pair();
-        if live.apply_report(body).is_some() {
+        if let Some(name) = live.apply_report(body) {
+            self.layout.remember(pane, &name, now_seconds());
             let after = live.agent_pair();
             self.note_agent(pane, before, after);
         }
@@ -426,6 +432,10 @@ impl Bus {
         result
     }
 
+    pub fn expire_reports(&mut self) {
+        self.layout.expire_reports(now_seconds());
+    }
+
     /// Writes `layout.json` when the tree changed since the last write (M36).
     pub fn save_layout(&mut self, path: &Path) {
         let body = self.layout.to_json();
@@ -527,6 +537,13 @@ impl Bus {
             }
             (changed, typed, before.0, after.0)
         };
+        if let Some(row) = self
+            .lives
+            .get_mut(pane)
+            .and_then(|live| live.offer_resume(pane))
+        {
+            self.note_call(pane, "ask.open", &rpc_ok(&Value::Null, row));
+        }
         if moved {
             self.broadcast_layout();
         }
@@ -1441,6 +1458,13 @@ impl Bus {
         if let Some(job) = Self::model_job(request) {
             return (job(), Vec::new());
         }
+        if params.get("worktree").is_some() && matches!(method, "pane.create" | "pane.split") {
+            let response = match self.worktree_job(request) {
+                Some(job) => job()(self),
+                None => rpc_error(&id, "Rejected"),
+            };
+            return (response, Vec::new());
+        }
         if let Some(response) = self.layout_call(&id, method, &params) {
             return (response, Vec::new());
         }
@@ -1578,6 +1602,75 @@ impl Bus {
             "occupant.list" | "ask.list" => Ok(self.primary.clone()),
             _ => self.resolve(params),
         }
+    }
+
+    pub fn worktree_job(&self, line: &str) -> Option<WorktreeJob> {
+        if !line.contains("worktree") {
+            return None;
+        }
+        let request: Value = serde_json::from_str(line).ok()?;
+        let split = match request["method"].as_str()? {
+            "pane.split" => true,
+            "pane.create" => false,
+            _ => return None,
+        };
+        let params = &request["params"];
+        let branch = params.get("worktree")?["branch"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let id = request["id"].clone();
+        let source = if split || params.get("pane").is_some() {
+            self.resolve(params).ok()
+        } else {
+            self.layout.keyboard().map(str::to_owned)
+        };
+        let direction = params["direction"].as_str().unwrap_or_default().to_owned();
+        let focus = params["focus"] == true;
+        let cwd = source
+            .as_deref()
+            .filter(|pane| {
+                !branch.is_empty()
+                    && !branch.starts_with('/')
+                    && params.get("ssh").is_none()
+                    && params.get("cwd").is_none()
+                    && self.layout.record(pane).is_some_and(|p| p.ssh.is_none())
+                    && (!split || self.layout.accepts_split(pane, &direction))
+            })
+            .and_then(|pane| self.last_cwd(pane));
+        Some(Box::new(move || {
+            let path = cwd.and_then(|cwd| crate::worktree::add(&cwd, &branch));
+            Box::new(move |bus| {
+                let Some(path) = path else {
+                    return rpc_error(&id, "Rejected");
+                };
+                let created = if split {
+                    bus.layout
+                        .split_at(
+                            source.as_deref().unwrap_or_default(),
+                            &direction,
+                            focus,
+                            Some(path),
+                        )
+                        .ok()
+                } else {
+                    bus.layout.create_pane(Some(path))
+                };
+                let Some(created) = created else {
+                    return rpc_error(&id, "Rejected");
+                };
+                bus.layout.mark_worktree(&created, branch);
+                if focus && !split {
+                    bus.layout.focus_pane(&created);
+                }
+                bus.insert_live(created.clone());
+                let mut result = json!({"id":created,"layout":bus.broadcast_layout()});
+                if split {
+                    result["direction"] = json!(direction);
+                }
+                rpc_ok(&id, result)
+            })
+        }))
     }
 
     fn layout_call(&mut self, id: &Value, method: &str, params: &Value) -> Option<String> {
@@ -2015,4 +2108,76 @@ fn matches_secret(input: &str, expected: &str) -> bool {
             .zip(expected.bytes())
             .fold(0u8, |diff, (a, b)| diff | std::hint::black_box(a ^ b))
             == 0
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+#[test]
+fn resume_after_prompt_only() {
+    for (agent, command) in [
+        ("claude", "claude --continue\r"),
+        ("codex", "codex resume --last\r"),
+        ("grok", "grok --continue\r"),
+        ("opencode", "opencode --continue\r"),
+        ("other", ""),
+        ("", ""),
+    ] {
+        let mut old = Bus::open();
+        let pane = old.primary().to_owned();
+        old.lives.get_mut(&pane).unwrap().set_report_token("token");
+        old.note_report(&pane, format!("token;{agent};working").as_bytes());
+        old.note_report(&pane, b"wrong;codex;done");
+        let path =
+            std::env::temp_dir().join(format!("ptyra-resume-{}-{agent}", std::process::id()));
+        old.save_layout(&path);
+        for action in ["Resume", "Skip", "type", "paste", "expired"] {
+            let mut saved = Layout::load(&path).unwrap();
+            saved.expire_reports(now_seconds() + if action == "expired" { 604801 } else { 0 });
+            let mut bus = Bus::from_layout(saved);
+            assert_eq!(bus.open_asks(), json!([]));
+            bus.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
+            let asks = bus.open_asks();
+            if command.is_empty() || action == "expired" {
+                assert_eq!(asks, json!([]));
+                continue;
+            }
+            assert_eq!(asks[0]["prompt"], format!("Resume {agent}?"));
+            let id = &asks[0]["id"];
+            assert_eq!(id, &format!("resume-{pane}"));
+            let (response, _) = bus.call_from(
+                &json!({"id":1,"method":"view.attach","params":{"secret":bus.view_secret()}})
+                    .to_string(),
+                false,
+                false,
+                || true,
+            );
+            let view = serde_json::from_str::<Value>(&response).unwrap()["result"].clone();
+            let mut params =
+                json!({"client":view["id"],"token":view["token"],"id":id,"choice":action});
+            let method = if matches!(action, "paste" | "type") {
+                params[if action == "paste" { "paste" } else { "keys" }] = json!("x");
+                "view.input"
+            } else {
+                "view.answer"
+            };
+            let req = json!({"id":2,"method":method,"params":params}).to_string();
+            let (reply, bytes) = bus.call(&req, false, false);
+            assert_eq!(bus.open_asks(), json!([]), "{reply} {view}");
+            if method == "view.answer" {
+                assert_eq!(
+                    bytes,
+                    if action == "Skip" { "" } else { command }.as_bytes()
+                );
+                assert!(bus.call(&req, false, false).1.is_empty());
+            } else {
+                assert!(bytes == b"x" || bus.pending_on(&pane) == "x");
+            }
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 }

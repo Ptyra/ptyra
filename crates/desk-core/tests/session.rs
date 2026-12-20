@@ -628,3 +628,89 @@ fn tree_carries_tiles() {
                 .any(|id| id == &p2)
     });
 }
+
+#[test]
+fn worktree_split_create_reject_close_and_restart() {
+    let s = Server::new();
+    let repo = s.0.state.join("repo");
+    fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git")
+            .current_dir(&repo)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "core.hooksPath=/dev/null"
+            ])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success())
+    };
+    git(&["init"]);
+    git(&["commit", "--allow-empty", "-m", "initial"]);
+    git(&["branch", "existing"]);
+    let v = s.session();
+    let root = first_pane(&s);
+    wait_prompt(&s, &root);
+    let make = |method: &str, branch: &str| {
+        s.call(
+            method,
+            json!({"pane":root,"direction":"right","worktree":{"branch":branch}}),
+        )
+    };
+    v.send_keys(&format!("cd {}\r", s.0.state.display()))
+        .unwrap();
+    wait_until(6, || live_text(&s, &root).contains("dc-"));
+    assert!(make("pane.split", "outside").is_null());
+    v.send_keys(&format!("cd {}\r", repo.display())).unwrap();
+    wait_until(6, || {
+        s.call("pane.list", json!({}))[0]["cwd"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("/repo"))
+    });
+    assert!(make("pane.split", "../bad").is_null());
+    fs::create_dir_all(s.0.state.join("repo.worktrees/taken")).unwrap();
+    assert!(make("pane.split", "taken").is_null());
+    assert_eq!(s.call("pane.list", json!({})).as_array().unwrap().len(), 1);
+    let split = make("pane.split", "feature/demo");
+    let id = split["id"].as_str().unwrap();
+    wait_prompt(&s, id);
+    let path =
+        s.0.state
+            .join("repo.worktrees/feature/demo")
+            .canonicalize()
+            .unwrap();
+    let check = |view: &Session| {
+        let rx = view.updates();
+        wait(&rx, 8, |u| {
+            u["tree"][0]["tabs"][0]["panes"]
+                .as_array()
+                .is_some_and(|panes| {
+                    panes.iter().any(|p| {
+                        p["id"] == id
+                            && p["branch"] == "feature/demo"
+                            && p["worktree"] == path.to_str().unwrap()
+                    })
+                })
+        });
+    };
+    let existing = make("pane.create", "existing");
+    let other = existing["id"].as_str().unwrap();
+    wait_prompt(&s, other);
+    v.close_pane(other).unwrap();
+    assert!(s.0.state.join("repo.worktrees/existing/.git").exists());
+    git(&["show-ref", "--verify", "refs/heads/existing"]);
+    s.stop();
+    wait_until(5, || !s.0.state.join("c.pid").exists());
+    let restarted = s.session();
+    wait_prompt(&s, id);
+    check(&restarted);
+    restarted.show(id).unwrap();
+    restarted.send_keys("git branch --show-current\r").unwrap();
+    wait_until(6, || live_text(&s, id).contains("feature/demo"));
+}

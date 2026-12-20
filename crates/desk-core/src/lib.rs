@@ -106,6 +106,10 @@ pub struct Pane {
     /// The ssh destination the pane was started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Agent {

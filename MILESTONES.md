@@ -53,9 +53,9 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M44 Agent state from agent hooks | done | Claude Code and Codex panes show working or blocked. |
 | M45 Quick switcher | done | Jump to any pane by name or by what needs the user. |
 | M46 Chat, panels and border colors | done | A Chat panel sends to the focused pane or to any model, and every model in a pane shares that pane's conversation. Panels and state colors are the user's choice. |
-| M47 Worktree per pane | not started | A split can start its pane in a new git worktree, and the pane shows its branch. |
-| M48 Resume agents after a restart | not started | After a restart, a pane that held Claude Code, Codex, Grok, or OpenCode offers to resume it. |
-| M49 Attach from another device | not started | The browser terminal is reachable over Tailscale and usable on a phone. |
+| M47 Worktree per pane | done | A split can start its pane in a new git worktree, and the pane shows its branch. |
+| M48 Resume agents after a restart | done | After a restart, a pane that held Claude Code, Codex, Grok, or OpenCode offers to resume it. |
+| M49 Attach from another device | done | The browser terminal is reachable over Tailscale and usable on a phone. |
 
 ## How to read this
 
@@ -1033,32 +1033,34 @@ Writing the key test found that saving a key through the Security framework from
 
 ## M47 Worktree per pane
 
-Status: not started. Added 2026-12-20 by the user's decision, to be built after M46 while M35 and M40 wait. PRD section 7, "Worktree per pane (M47)", and section 13, `pane.split`. Proof lines name the tests once they are written.
+Status: done. Added 2026-12-20 by the user's decision, to be built after M46 while M35 and M40 wait. PRD section 7, "Worktree per pane (M47)", and section 13, `pane.split`. Proof: desk-core worktree_split_create_reject_close_and_restart. In the isolated desktop app Split right in worktree showed review47 in the header and navigator and git branch --show-current printed review47.
 
-- [ ] `pane.split` with `worktree: { branch }` from a pane inside a git repository creates the worktree and branch under `{repo-name}.worktrees/` and starts the shell there.
-- [ ] An existing branch is checked out into the new worktree, and a branch git rejects, a pane outside a repository, or an existing path returns `Rejected` and starts no shell.
-- [ ] The tree carries `branch` and `worktree`, and the tile header and navigator show the branch.
-- [ ] Closing the pane leaves the worktree and the branch, and a restart brings the pane back in the worktree.
-- [ ] In the real desktop app, "Split right in worktree" with a typed branch opens a pane whose `git branch --show-current` prints that branch, recorded here.
+- [x] `pane.split` with `worktree: { branch }` from a pane inside a git repository creates the worktree and branch under `{repo-name}.worktrees/` and starts the shell there.
+- [x] An existing branch is checked out into the new worktree, and a branch git rejects, a pane outside a repository, or an existing path returns `Rejected` and starts no shell.
+- [x] The tree carries `branch` and `worktree`, and the tile header and navigator show the branch.
+- [x] Closing the pane leaves the worktree and the branch, and a restart brings the pane back in the worktree.
+- [x] In the real desktop app, "Split right in worktree" with a typed branch opens a pane whose `git branch --show-current` prints that branch, recorded here.
 
 ## M48 Resume agents after a restart
 
-Status: not started. Added 2026-12-20 by the user's decision, after M47. PRD section 7, "Resume agents after a restart (M48)". Proof lines name the tests once they are written.
+Status: done. Added 2026-12-20 by the user's decision, after M47. PRD section 7, "Resume agents after a restart (M48)". Proof: bus::resume_after_prompt_only. After an isolated server restart, one click on Resume in the desktop app restored the interactive Claude Code 2.1.353 conversation and its PTYRA_RESUME_OK reply. Print mode sessions were skipped by Claude --continue.
 
-- [ ] The last reported agent per pane is saved with the layout and survives a restart.
-- [ ] After a restart, a pane whose last agent was `claude`, `codex`, `grok`, or `opencode` gets a "Resume {agent}?" ask only after its first prompt, and nothing is written to its PTY before an answer.
-- [ ] Resume writes exactly `claude --continue`, `codex resume --last`, `grok --continue`, or `opencode --continue` and Enter, once, through the input path, and Skip writes nothing.
-- [ ] Typing into the pane cancels the open resume ask, and any other agent, a report older than seven days, or no report opens no ask.
-- [ ] In the real desktop app, a Claude Code session in a pane comes back with its conversation after a restart and one click on Resume, recorded here.
+- [x] The last reported agent per pane is saved with the layout and survives a restart.
+- [x] After a restart, a pane whose last agent was `claude`, `codex`, `grok`, or `opencode` gets a "Resume {agent}?" ask only after its first prompt, and nothing is written to its PTY before an answer.
+- [x] Resume writes exactly `claude --continue`, `codex resume --last`, `grok --continue`, or `opencode --continue` and Enter, once, through the input path, and Skip writes nothing.
+- [x] Typing into the pane cancels the open resume ask, and any other agent, a report older than seven days, or no report opens no ask.
+- [x] In the real desktop app, a Claude Code session in a pane comes back with its conversation after a restart and one click on Resume, recorded here.
 
 ## M49 Attach from another device
 
-Status: not started. Added 2026-12-20 by the user's decision, after M48. PRD section 7, "Attach from another device (M49)". Proof lines name the tests once they are written.
+Status: done. Added 2026-12-20 by the user's decision, after M48. PRD section 7, "Attach from another device (M49)". Proof: web/browser-check.mjs, app.test.tsx and a 390 x 844 touch Chrome run over this Mac’s Tailscale address. Selected p4 in the drawer, answered Yes, and ran a command that printed MOBILE_42. Chrome emulation screenshots: [drawer](docs/e2e/2026-12-20/mobile-drawer.png), [ask](docs/e2e/2026-12-20/mobile-ask.png), [output](docs/e2e/2026-12-20/mobile-end.png).
 
-- [ ] With `--tailnet` the launcher binds only to the `tailscale ip -4` address, without it or without that address only to 127.0.0.1, and never to 0.0.0.0.
-- [ ] Over the Tailscale address a socket without the key, with another origin, or with another host header is refused, and the key changes on each launch.
-- [ ] Below 700 CSS pixels wide the UI shows one pane, the navigator opens as a drawer, and typed text reaches the shown pane.
-- [ ] From a phone on the same tailnet, the user reads a pane, answers an ask from its button, and runs a command, recorded here with screenshots.
+On 2026-12-20 the user confirmed that the iPhone 11 Pro displayed p12 in t11 over Tailscale and ran `ls`. The user tapped Confirm on the test ask and saw the Needs You notification clear. The server recorded the answer as `Confirm` and p12 displayed `M49_OK`. The phone screenshot in the conversation shows the command output before the final height fix. The linked screenshots above show Chrome emulation.
+
+- [x] With `--tailnet` the launcher binds only to the `tailscale ip -4` address, without it or without that address only to 127.0.0.1, and never to 0.0.0.0.
+- [x] Over the Tailscale address a socket without the key, with another origin, or with another host header is refused, and the key changes on each launch.
+- [x] Below 700 CSS pixels wide the UI shows one pane, the navigator opens as a drawer, and typed text reaches the shown pane.
+- [x] From a phone on the same tailnet, the user reads a pane, answers an ask from its button, and runs a command, recorded here with screenshots.
 
 ## Complaint record
 

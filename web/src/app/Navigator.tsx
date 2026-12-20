@@ -62,6 +62,7 @@ export function Navigator({
                       <span className={`dot ${stateClass(agent?.state)}`} style={{ backgroundColor: paneColors?.get(pane.id) }} />
                       <span className="pane-label">
                         <span className="pane-name">{pane.title ?? agent?.name ?? pane.id}</span>
+                        {pane.branch && <span className="git-branch" title={pane.worktree}>{pane.branch}</span>}
                         {agent ? (
                           <span
                             className="agent-state"

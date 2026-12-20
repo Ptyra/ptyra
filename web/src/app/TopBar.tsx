@@ -36,6 +36,7 @@ function PanelIcon({ position }: { position: "left" | "right" | "bottom" }) {
 }
 
 export function TopBar({
+  narrow,
   onRename,
   tree,
   shown,
@@ -51,6 +52,7 @@ export function TopBar({
   onToggleBottom,
   onSettings,
 }: {
+  narrow?: boolean;
   onRename: (target: RenameTarget) => void;
   tree: TreeNode[];
   shown?: string;
@@ -105,10 +107,11 @@ export function TopBar({
       </button>
       <span className="spacer" />
       {panels.map(({ position, title }) => {
+        if (narrow && position !== "left") return null;
         const on = position === "left" ? left : position === "right" ? right : bottom;
         const toggle = position === "left" ? onToggleLeft : position === "right" ? onToggleRight : onToggleBottom;
         return (
-          <button key={position} type="button" className={on ? "tog on" : "tog"} title={title} onClick={toggle}>
+          <button key={position} type="button" className={on ? "tog on" : "tog"} title={narrow ? "Navigator" : title} aria-expanded={on} onClick={toggle}>
             <PanelIcon position={position} />
           </button>
         );

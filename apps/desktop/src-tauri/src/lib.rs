@@ -467,6 +467,20 @@ fn app_menu(
         true,
         Some("CmdOrCtrl+Shift+D"),
     )?;
+    let work_right = MenuItem::with_id(
+        app,
+        "work-right",
+        "Split right in worktree",
+        true,
+        None::<&str>,
+    )?;
+    let work_down = MenuItem::with_id(
+        app,
+        "work-down",
+        "Split down in worktree",
+        true,
+        None::<&str>,
+    )?;
     let zoom = MenuItem::with_id(app, "zoom", "Zoom", true, Some("CmdOrCtrl+Shift+Enter"))?;
     let close = MenuItem::with_id(
         app,
@@ -513,6 +527,8 @@ fn app_menu(
             &PredefinedMenuItem::separator(app)?,
             &split_right,
             &split_down,
+            &work_right,
+            &work_down,
             &zoom,
             &close,
             &left,
@@ -649,12 +665,13 @@ fn split(
     pane: String,
     direction: String,
     ssh: Option<String>,
+    branch: Option<String>,
     state: State<AppState>,
 ) -> Result<String, String> {
     let dest = ssh.as_deref().filter(|dest| !dest.is_empty());
     state.with_any(|session| {
         session
-            .split(&pane, &direction, dest)
+            .split(&pane, &direction, dest, branch.as_deref())
             .map_err(|e| split_error(&e.to_string()))
     })
 }
@@ -925,6 +942,8 @@ pub fn run() {
                 "go-to-pane"
                     | "split-right"
                     | "split-down"
+                    | "work-right"
+                    | "work-down"
                     | "zoom"
                     | "close-pane"
                     | "focus-left"

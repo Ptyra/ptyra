@@ -163,6 +163,9 @@ struct TabRec {
 }
 
 struct Pane {
+    branch: Option<String>,
+    worktree: Option<String>,
+    report: Option<(String, u64)>,
     title: Option<String>,
     id: String,
     workspace: String,
@@ -282,6 +285,7 @@ impl Layout {
                 "title": pane.title,
                 "zoomed": pane.zoomed,
                 "host": pane.host,
+                "branch": pane.branch, "worktree":pane.worktree,
                 "ssh": pane.ssh.as_ref().and_then(|args| args.last()),
             })).collect::<Vec<_>>(),
         })
@@ -354,6 +358,46 @@ impl Layout {
 
     pub fn split_with(&mut self, pane: &str, direction: &str, focus: bool) -> Option<String> {
         self.split_at(pane, direction, focus, None).ok()
+    }
+
+    pub(crate) fn accepts_split(&self, id: &str, direction: &str) -> bool {
+        self.panes
+            .iter()
+            .find(|p| p.id == id && !p.ended)
+            .is_some_and(|p| Dir::parse(direction).is_some_and(|d| self.can_split(&p.tab, id, d)))
+    }
+
+    pub(crate) fn remember(&mut self, pane: &str, name: &str, now: u64) {
+        if let Some(p) = self.panes.iter_mut().find(|p| p.id == pane) {
+            p.report = Some((name.to_owned(), now));
+        }
+    }
+
+    pub(crate) fn expire_reports(&mut self, now: u64) {
+        for p in &mut self.panes {
+            if p.report
+                .as_ref()
+                .is_some_and(|(_, time)| now.saturating_sub(*time) > 7 * 86400)
+            {
+                p.report = None;
+            }
+        }
+    }
+
+    pub(crate) fn take_agent(&mut self, id: &str) -> Option<String> {
+        self.panes
+            .iter_mut()
+            .find(|p| p.id == id)?
+            .report
+            .take()
+            .map(|r| r.0)
+    }
+
+    pub(crate) fn mark_worktree(&mut self, id: &str, branch: String) {
+        if let Some(p) = self.panes.iter_mut().find(|p| p.id == id) {
+            p.worktree = p.cwd.clone();
+            p.branch = Some(branch);
+        }
     }
 
     pub fn split_at(
@@ -696,6 +740,9 @@ impl Layout {
                 Some(shell.to_string())
             },
             integration,
+            branch: None,
+            worktree: None,
+            report: None,
             cwd: cwd_text,
             host: None,
             repo_root,
@@ -762,7 +809,8 @@ impl Layout {
                 "shell": pane.shell,
                 "integration": pane.integration,
                 "cwd": pane.cwd,
-                "ssh": pane.ssh,
+                "branch": pane.branch, "worktree":pane.worktree,
+                "ssh": pane.ssh, "report":pane.report,
             })).collect::<Vec<_>>(),
         })
         .to_string()
@@ -812,6 +860,9 @@ impl Layout {
                 pane["integration"].as_bool().unwrap_or(false),
                 cwd,
             );
+            made.branch = pane["branch"].as_str().map(str::to_owned);
+            made.report = serde_json::from_value(pane["report"].clone()).ok();
+            made.worktree = pane["worktree"].as_str().map(str::to_owned);
             made.title = pane["title"].as_str().map(str::to_owned);
             made.ended = pane["ended"].as_bool().unwrap_or(false);
             made.ssh = pane["ssh"].as_array().map(|args| {

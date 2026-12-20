@@ -3,6 +3,8 @@
 mod agents;
 pub mod blocks;
 mod bus;
+mod worktree;
+pub use bus::WorktreeFinish;
 mod chrome;
 mod client;
 pub mod frame;

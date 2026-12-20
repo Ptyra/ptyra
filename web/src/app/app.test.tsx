@@ -395,3 +395,33 @@ it("renames workspaces, tabs and panes without typing into the shell", async () 
   expect(renamed).toEqual([["workspace", "main", "Projects"], ["tab", "tab-1", "Backend"], ["pane", "pane-1", "Logs"]]);
   expect(source.calls.sendKeys).toEqual([]);
 });
+
+it("opens the phone navigator as a drawer and pastes keyboard text", async () => {
+  const width = window.innerWidth;
+  try {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    const source = spySource();
+    render(<App source={source} />);
+    await screen.findByTestId("pane-input");
+    expect(screen.queryByTestId("navigator")).toBeNull();
+    fireEvent.click(screen.getByTitle("Navigator"));
+    const drawer = screen.getByTestId("navigator");
+    fireEvent.click(drawer.querySelector(".pane")!);
+    expect(screen.queryByTestId("navigator")).toBeNull();
+    fireEvent.input(screen.getByTestId("pane-input"), { target: { value: "echo hello" } });
+    expect(source.calls.paste).toEqual(["echo hello"]);
+    const input = screen.getByTestId("pane-input") as HTMLTextAreaElement;
+    expect(input.value).toBe("\u200b");
+    for (const inputType of ["deleteContentBackward", "insertLineBreak"]) {
+      const event = new InputEvent("beforeinput", { inputType, cancelable: true });
+      fireEvent(input, event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    fireEvent.click(screen.getByLabelText("Interrupt (Ctrl+C)"));
+    fireEvent.input(input, { inputType: "insertParagraph" });
+    fireEvent.click(screen.getByLabelText("Return"));
+    expect(source.calls.sendKeys).toEqual(["\x7f", "\r", "\x03", "\r", "\r"]);
+  } finally {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  }
+});

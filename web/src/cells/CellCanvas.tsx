@@ -148,7 +148,11 @@ export function CellCanvas({
     lastRef.current = null;
     rawRef.current = null;
     editorRef.current = null;
-    const selection = terminalSelection(canvas, input, () => lastRef.current, () => metricsRef.current);
+    let scale = 1;
+    const selection = terminalSelection(canvas, input, () => lastRef.current, () => {
+      const m = metricsRef.current;
+      return m && { ...m, cellW: m.cellW * scale, cellH: m.cellH * scale };
+    });
     const painter: GlPainter | null = createGlPainter(canvas);
     const ctx = painter ? null : canvas.getContext("2d");
 
@@ -163,13 +167,41 @@ export function CellCanvas({
     let pixels = 0;
     let available = 0;
     let offset = 0;
-    const visibleRows = (screen: Screen) =>
-      Math.min(screen.rows.length, Math.floor(box.height / (metricsRef.current?.cellH ?? 18)) || screen.rows.length);
+    const rowHeight = () => (metricsRef.current?.cellH ?? 18) * scale;
+    const visibleRows = (screen: Screen) => {
+      const count = Math.floor(box.height / rowHeight()) || screen.rows.length;
+      return window.innerWidth < 700 && screen.buffer === "primary" ? count : Math.min(screen.rows.length, count);
+    };
+    let above: Screen["rows"] = [];
+    const pageKey = (s: Screen, rows: number) => [s.pane, available, rows, s.rows.length, colsOf(s)].join("/");
+    let loaded = "";
+    let timer: number | undefined;
+    let disposed = false;
+    // Read the bottom page and release its frozen snapshot before any manual scroll.
+    const fillAbove = async () => {
+      timer = undefined;
+      const live = rawRef.current;
+      if (disposed || navigation || !live || !source.scroll || live.buffer !== "primary") return;
+      const rows = visibleRows(live);
+      if (rows <= live.rows.length || !available) return;
+      const key = pageKey(live, rows);
+      loaded = key;
+      try {
+        const [page] = await Promise.all([source.scroll(live.pane, rows, 0), source.scroll(live.pane, 0, 0)]);
+        if (disposed || navigation || !page || loaded !== key || !rawRef.current) return;
+        const count = Math.max(0, Math.min(rows - live.rows.length, available - page.top));
+        above = historyScreen(live, page.lines.slice(0, count), page.styles).rows;
+        paint(rawRef.current);
+        syncScroll(0);
+      } catch (error) {
+        console.warn("Unable to fill terminal history", error);
+      }
+    };
     const syncScroll = (distance: number) => {
       const live = rawRef.current;
       const extra = live ? live.rows.length - visibleRows(live) : 0;
-      const height = metricsRef.current?.cellH ?? 18;
-      const total = navigation?.bottom ?? available + extra;
+      const height = rowHeight();
+      const total = navigation?.bottom ?? Math.max(0, available + extra);
       spacer.style.height = total * height + "px";
       offset = distance;
       viewport.scrollTop = (total - distance) * height;
@@ -184,17 +216,27 @@ export function CellCanvas({
         metrics = measure(dpr);
         metricsRef.current = metrics;
       }
+      // Fit the desktop-owned grid without resizing its shell.
+      const gridWidth = colsOf(screen) * metrics.cellW;
+      scale = window.innerWidth < 700 && box.width && gridWidth ? Math.min(1.25, box.width / gridWidth) : 1;
       const visible = visibleRows(screen);
+      if (!disposed && !navigation && available && visible > screen.rows.length && source.scroll) {
+        const key = pageKey(screen, visible);
+        if (loaded !== key && timer === undefined) timer = window.setTimeout(fillAbove, 80);
+        const prefix = above.slice(-(visible - screen.rows.length));
+        screen = { ...screen, rows: prefix.concat(screen.rows),
+          cursor: screen.cursor && { ...screen.cursor, row: screen.cursor.row + prefix.length } };
+      }
       if (!history && screen.rows.length > visible) {
         const first = Math.max(0, (screen.cursor?.row ?? screen.rows.length - 1) + 1 - visible);
         screen = { ...screen, rows: screen.rows.slice(first, first + visible),
           cursor: screen.cursor && { ...screen.cursor, row: screen.cursor.row - first } };
       }
       const cols = colsOf(screen);
-      const width = Math.max(cols * metrics.cellW, box.width || 0);
-      const height = Math.max(screen.rows.length * metrics.cellH, box.height || 0);
-      const cssW = `${width}px`;
-      const cssH = `${height}px`;
+      const width = Math.max(cols * metrics.cellW, box.width / scale || 0);
+      const height = Math.max(screen.rows.length * metrics.cellH, box.height / scale || 0);
+      const cssW = `${width * scale}px`;
+      const cssH = `${height * scale}px`;
       if (cssW !== lastCssW) {
         canvas.style.width = cssW;
         lastCssW = cssW;
@@ -284,8 +326,11 @@ export function CellCanvas({
         skipInput = false;
       });
     };
+    let prefix = "";
     const clearInput = () => {
-      input.value = "";
+      // iOS may suppress Backspace entirely on an empty textarea.
+      prefix = window.innerWidth < 700 ? "\u200b" : "";
+      input.value = prefix;
     };
     const targetPane = () => pane ?? rawRef.current?.pane ?? "";
     const resume = () => {
@@ -302,6 +347,7 @@ export function CellCanvas({
     const scroll = async (delta: number) => {
       const live = rawRef.current;
       if (!source.scroll || !live?.rows.length || (!navigation && delta >= 0)) return;
+      loaded = "";
       const nav = navigation ??= { delta: 0, busy: false };
       nav.delta += delta;
       if (nav.busy) return;
@@ -338,7 +384,7 @@ export function CellCanvas({
     };
 
     const onScroll = () => {
-      const height = metricsRef.current?.cellH ?? 18;
+      const height = rowHeight();
       const distance = Math.round((viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop) / height);
       const delta = offset - Math.max(0, distance);
       offset -= delta;
@@ -348,7 +394,7 @@ export function CellCanvas({
       if (!source.scroll || event.ctrlKey || !event.deltaY) return;
       if (available && viewport.scrollHeight > viewport.clientHeight) return;
       event.preventDefault();
-      const height = metricsRef.current?.cellH ?? 18;
+      const height = rowHeight();
       pixels += event.deltaY * (event.deltaMode === 1 ? height : event.deltaMode === 2 ? box.height : 1);
       const delta = Math.trunc(pixels / height);
       pixels -= delta * height;
@@ -366,7 +412,8 @@ export function CellCanvas({
       if (text && keysAllowed()) {
         const target = targetPane();
         if (target) {
-          void source.sendKeys(target, text);
+          if (window.innerWidth < 700) void source.paste(target, text);
+          else void source.sendKeys(target, text);
         }
       }
       clearInput();
@@ -403,14 +450,40 @@ export function CellCanvas({
         void source.sendKeys(target, keys);
       }
     };
+    const mobileText = () => input.value.startsWith(prefix) ? input.value.slice(prefix.length) : input.value;
+    const mobileKey = (event: InputEvent) => {
+      if (window.innerWidth >= 700) return null;
+      if (event.inputType === "deleteContentBackward") return "\x7f";
+      if (["insertLineBreak", "insertParagraph"].includes(event.inputType) || event.data === "\n" || event.data === "\r") return "\r";
+      return null;
+    };
+    const onBeforeInput = (event: InputEvent) => {
+      if (window.innerWidth >= 700 || composing || event.isComposing || !event.cancelable) return;
+      const key = mobileKey(event);
+      if (!key) return;
+      event.preventDefault();
+      resume();
+      const target = targetPane();
+      if (!skipInput && target && keysAllowed()) void source.sendKeys(target, key);
+      clearInput();
+    };
     const onInput = (event: Event) => {
       const ie = event as InputEvent;
-      if (composing || ie.isComposing || skipInput) {
+      if (composing || ie.isComposing) return;
+      if (skipInput) {
         skipInput = false;
         clearInput();
         return;
       }
-      const text = input.value.replace(/\r\n/g, "\n");
+      const text = mobileText().replace(/\r\n/g, "\n");
+      const key = mobileKey(ie) ?? (window.innerWidth < 700 && text === "\n" ? "\r" : null);
+      if (key) {
+        resume();
+        const target = targetPane();
+        if (target && keysAllowed()) void source.sendKeys(target, key);
+        clearInput();
+        return;
+      }
       if (text === "\n" || text === "\r") {
         clearInput();
         return;
@@ -437,7 +510,7 @@ export function CellCanvas({
     const onCompositionEnd = (event: CompositionEvent) => {
       composing = false;
       holdInput();
-      sendText(event.data || input.value);
+      sendText(event.data || mobileText());
     };
     const focusInput = () => {
       input.focus();
@@ -471,6 +544,8 @@ export function CellCanvas({
     viewport.addEventListener("scroll", onScroll);
     wrap.addEventListener("wheel", onWheel, { passive: false });
     wrap.addEventListener("mousedown", focusInput);
+    clearInput();
+    input.addEventListener("beforeinput", onBeforeInput);
     input.addEventListener("keydown", onKey);
     input.addEventListener("input", onInput);
     input.addEventListener("paste", onPaste);
@@ -497,6 +572,7 @@ export function CellCanvas({
       if (pane && owner && owner !== pane) return;
       if (update.scrollback_rows !== undefined && available !== update.scrollback_rows) {
         available = update.scrollback_rows;
+        if (!navigation && rawRef.current && !update.screen && window.innerWidth < 700) paint(rawRef.current);
         if (!navigation) syncScroll(0);
       }
       if (update.editor !== undefined) {
@@ -508,6 +584,8 @@ export function CellCanvas({
       const paneChanged = screenPane !== undefined && lastPane !== null && screenPane !== lastPane;
       const shownChanged = update.shown !== undefined && lastShown !== null && update.shown !== lastShown;
       if (paneChanged || shownChanged) {
+        above = [];
+        loaded = "";
         reportSize();
       }
       if (screenPane !== undefined) {
@@ -530,6 +608,8 @@ export function CellCanvas({
       input.focus();
     }
     return () => {
+      disposed = true;
+      window.clearTimeout(timer);
       viewport.removeEventListener("scroll", onScroll);
       wrap.removeEventListener("wheel", onWheel);
       resume();
@@ -539,6 +619,7 @@ export function CellCanvas({
       dprQuery?.removeEventListener("change", onDpr);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       wrap.removeEventListener("mousedown", focusInput);
+      input.removeEventListener("beforeinput", onBeforeInput);
       input.removeEventListener("keydown", onKey);
       input.removeEventListener("input", onInput);
       input.removeEventListener("paste", onPaste);
@@ -573,6 +654,7 @@ export function CellCanvas({
           className="pane-input"
           data-testid={focused ? "pane-input" : pane ? `pane-input-${pane}` : "pane-input"}
           aria-label="Terminal input"
+          enterKeyHint="enter"
           autoCapitalize="off"
           autoComplete="off"
           autoCorrect="off"

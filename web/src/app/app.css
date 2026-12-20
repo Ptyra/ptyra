@@ -1128,3 +1128,35 @@ html.light .chat { background: #fff; }
 .dock:not(.bottom) .drawer .search { width: 100%; box-sizing: border-box; }
 .dock:not(.bottom) .drawer :is(.cmd,.meta,.id) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dock:not(.bottom) .drawer .meta { font-size: 10px; }
+.git-branch { color: var(--accent, var(--cyan)); max-width: 18ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; flex: none; }
+
+@media (width < 700px) {
+  .app { height: var(--phone-height, 100dvh); }
+  .app .top { overflow-x: auto; }
+  .app .top > * { flex-shrink: 0; }
+  .app .top .tog { width: 36px; height: 36px; }
+  .app .tile:not(.on), .app .tile-btn { display: none; }
+  .app .tile.on { grid-area: 1 / 1 / -1 / -1 !important; }
+  .app .pane-input { font-size: 16px; }
+  .app .banner { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .app .banner .btn, .phone-drawer .pane { min-height: 40px; }
+  .app .body { position: relative; }
+  .phone-drawer { position: absolute; inset: 0; z-index: 3; display: flex; }
+  .phone-drawer > button { position: absolute; inset: 0; border: none; background: #0009; }
+  .phone-drawer .side { position: relative; width: min(80%, 300px); }
+}
+
+.interrupt { display: none; }
+@media (width < 700px) {
+  .app .tile-header { min-height: 40px; }
+  .interrupt {
+    display: block;
+    flex: none;
+    padding: 7px 10px;
+    color: inherit;
+    font: inherit;
+    border: 1px solid var(--accent);
+    background: transparent;
+    border-radius: 5px;
+  }
+}

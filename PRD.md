@@ -588,7 +588,7 @@ workspace.create
 workspace.rename      { workspace, title }
 
 pane.list
-pane.create           { cwd?, focus?, ssh?: [ssh options..., destination] }
+pane.create           { worktree?: { branch }, cwd?, focus?, ssh?: [ssh options..., destination] }
 pane.close
 pane.split            { pane?, direction, cwd?, focus: false, ssh?, worktree?: { branch } }
 pane.read             { pane, target: live|block|scrollback, block_id?, raw_off?, max_bytes, mode? }

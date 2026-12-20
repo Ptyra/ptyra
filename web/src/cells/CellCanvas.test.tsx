@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
 import type { Cell, Color, PtyraSource, Screen } from "../source.ts";
 import { stubSource } from "../stub-source.ts";
-import { CellCanvas } from "./CellCanvas.tsx";
+import { CellCanvas, setPaintNotice } from "./CellCanvas.tsx";
 
 const originalGetContext = HTMLCanvasElement.prototype.getContext;
 const originalDpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
@@ -404,4 +404,34 @@ it("maps the native scrollbar to retained rows and follows live output at the bo
   viewport.scrollTop = 360;
   viewport.dispatchEvent(new Event("scroll"));
   await waitFor(() => expect(wrap.dataset.scrollback).toBeUndefined());
+});
+
+it("fills spare phone rows with history above the live prompt and releases the snapshot", async () => {
+  stubCanvas();
+  const width = window.innerWidth;
+  const source = inputSource();
+  const live = promptScreen();
+  const calls: number[] = [];
+  source.subscribe = listener => {
+    listener({ screen: live, scrollback_rows: 2 });
+    return () => {};
+  };
+  source.scroll = async (_, rows) => {
+    calls.push(rows);
+    return rows ? { top: 0, lines: ["one", "two", "live"] } : null;
+  };
+  const frames: Screen[] = [];
+  try {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 480 });
+    setPaintNotice(({ screen }) => frames.push(screen));
+    render(<CellCanvas source={source} />);
+    await waitFor(() => expect(frames.at(-1)?.rows.length).toBe(live.rows.length + 2));
+    expect(frames.at(-1)?.rows[0][0].text).toBe("o");
+    expect(frames.at(-1)?.cursor?.row).toBe(live.cursor!.row + 2);
+    expect(calls).toEqual([expect.any(Number), 0]);
+  } finally {
+    setPaintNotice(null);
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  }
 });

@@ -90,7 +90,7 @@ export function createBrowserSource(key: string): PtyraSource {
     paste: (pane, text) => call("paste", pane, { text }),
     answer: (pane, id, choice) => call("answer", pane, { id, choice }),
     resize: (pane, rows, cols) => call("resize", pane, { rows, cols }),
-    split: (pane, direction, ssh) => call("split", pane, { direction, ssh }),
+    split: (pane, direction, ssh, branch) => call("split", pane, { direction, ssh, branch }),
     closePane: (pane) => call("closePane", pane),
     zoom: (pane) => call("zoom", pane),
     recentDestinations: async () => [...recent],

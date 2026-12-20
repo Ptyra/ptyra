@@ -13,6 +13,7 @@ export function TileHeader({
   onSplit,
   onZoom,
   onClose,
+  onTerminalKey,
 }: {
   onRename: (target: RenameTarget) => void;
   pane: TreePane | undefined;
@@ -22,6 +23,7 @@ export function TileHeader({
   zoomed: boolean;
   onSplit: (direction: "right" | "below") => void;
   onZoom: () => void;
+  onTerminalKey: (key: string) => void;
   onClose: () => void;
 }) {
   const agent = displayAgent(pane);
@@ -34,6 +36,7 @@ export function TileHeader({
         onClick={() => onRename({ kind: "pane", id: shown, title: pane?.title ?? shown })}>
         {pane?.title ?? shown}
       </button>
+      {pane?.branch && <span className="git-branch" title={pane.worktree}>{pane.branch}</span>}
       {host ? <span className="tile-host" title={host}>{host}</span> : null}
       {agent ? (
         <span
@@ -45,6 +48,10 @@ export function TileHeader({
         </span>
       ) : null}
       <span className="spacer" />
+      <button type="button" className="interrupt" aria-label="Interrupt (Ctrl+C)"
+        onMouseDown={event => event.preventDefault()} onClick={() => onTerminalKey("\x03")}>Ctrl+C</button>
+      <button type="button" className="interrupt" aria-label="Return"
+        onMouseDown={event => event.preventDefault()} onClick={() => onTerminalKey("\r")}>Return</button>
       <button
         type="button"
         className="tile-btn"

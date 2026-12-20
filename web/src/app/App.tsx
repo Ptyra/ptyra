@@ -51,6 +51,21 @@ export function App({
   const [colors, setColors] = useState<Borders>(() => loadBorders());
   const palette = colors.profiles[colors.active].colors;
   const [done, setDone] = useState<Record<string, boolean>>({});
+  const [narrow, setNarrow] = useState(window.innerWidth < 700);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    const resize = () => {
+      setNarrow(window.innerWidth < 700);
+      document.documentElement.style.setProperty("--phone-height", (window.visualViewport?.height ?? window.innerHeight) + "px");
+    };
+    resize();
+    window.visualViewport?.addEventListener("resize", resize);
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      window.visualViewport?.removeEventListener("resize", resize);
+    };
+  }, []);
   const [panels, setPanels] = useState<Panels>(initial);
   const [screens, setScreens] = useState<Record<string, Screen>>({});
   const [tree, setTree] = useState<TreeNode[]>([]);
@@ -60,7 +75,7 @@ export function App({
   const [focused, setFocused] = useState<string | undefined>();
   const [shownBySlot, setShownBySlot] = useState<Record<string, string>>({});
   const [refused, setRefused] = useState<string | null>(null);
-  const [split, setSplit] = useState<{ slot: string; direction: "right" | "below" } | null>(null);
+  const [split, setSplit] = useState<{ slot: string; direction: "right" | "below"; worktree: boolean } | null>(null);
   const [destinations, setDestinations] = useState<string[]>([]);
   const [splitError, setSplitError] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
@@ -250,6 +265,7 @@ export function App({
   };
 
   const showPane = (pane: string) => {
+    setDrawer(false);
     if (blocked) {
       return;
     }
@@ -286,22 +302,22 @@ export function App({
   };
   showPaneRef.current = showPane;
 
-  const openSplit = (slot: string, direction: "right" | "below") => {
+  const openSplit = (slot: string, direction: "right" | "below", worktree = false) => {
     if (!canSplit(tabOf(treeRef.current, slot)?.tiles, slot, direction)) {
       return;
     }
     setSplitError(null);
     setNotice(null);
-    setSplit({ slot, direction });
+    setSplit({ slot, direction, worktree });
     void source.recentDestinations().then(setDestinations);
   };
 
-  const finishSplit = async (ssh?: string) => {
+  const finishSplit = async (ssh?: string, branch?: string) => {
     if (!split) {
       return;
     }
     try {
-      const pane = await source.split(split.slot, split.direction, ssh);
+      const pane = await source.split(split.slot, split.direction, ssh, branch);
       if (ssh) {
         const seen = treeRef.current.some((node) =>
           node.tabs.some((tab) => tab.panes.some((item) => item.id === pane)),
@@ -314,7 +330,7 @@ export function App({
       await source.openTile(pane);
       focusShown(pane);
     } catch (error) {
-      setSplitError(error instanceof Error ? error.message : String(error));
+      setSplitError(branch ? "Cannot create worktree. Check the repository, branch and destination." : error instanceof Error ? error.message : String(error));
     }
   };
 
@@ -398,7 +414,9 @@ export function App({
     return source.onMenu?.((payload) => {
       if (settings || rename) return;
       const slot = slotOf(focusedRef.current);
-      if (payload === "split-right" && slot) {
+      if ((payload === "work-right" || payload === "work-down") && slot) {
+        openSplit(slot, payload === "work-right" ? "right" : "below", true);
+      } else if (payload === "split-right" && slot) {
         openSplit(slot, "right");
       } else if (payload === "split-down" && slot) {
         openSplit(slot, "below");
@@ -517,10 +535,10 @@ export function App({
     }
   }
   const openLayout = () => { setSection(1); setSettings(true); };
-  const layout = colors.layout ?? defaultLayout;
+  const layout = narrow ? defaultLayout : colors.layout ?? defaultLayout;
   const panelOn = (name: (typeof layout)[number]) =>
     name === "Navigator" ? panels.navigator : name === "History" ? panels.history : name === "Chat" && chat;
-  const visible = layout.map(panelOn);
+  const visible = layout.map(name => !narrow && panelOn(name));
   const toggleSlot = (index: number) => {
     const name = layout[index];
     if (name === "Hidden") {
@@ -550,7 +568,8 @@ export function App({
       <TopBar
         onRename={setRename}
         onSettings={() => { setSection(0); setSettings(true); }}
-        left={visible[0]}
+        narrow={narrow}
+        left={narrow ? drawer : visible[0]}
         right={visible[1]}
         bottom={visible[2]}
         tree={tree}
@@ -563,7 +582,7 @@ export function App({
             void source.createTab();
           }
         }}
-        onToggleLeft={() => toggleSlot(0)}
+        onToggleLeft={() => narrow ? setDrawer(!drawer) : toggleSlot(0)}
         onToggleRight={() => toggleSlot(1)}
         onToggleBottom={() => toggleSlot(2)}
       />
@@ -615,6 +634,10 @@ export function App({
         {["Navigator", "Chat", "History"].map(name => {
           const i = layout.indexOf(name as typeof layout[number]);
           const position = ["left","right","bottom"][i];
+          if (narrow && name === "Navigator" && drawer) return <div key={name} className="phone-drawer">
+            <button type="button" aria-label="Close navigator" onClick={() => setDrawer(false)} />
+            <Navigator paneColors={paneColors} onRename={setRename} tree={tree} shown={shown} asks={asks} failures={failures} onShow={showPane} />
+          </div>;
           if (!visible[i] && name !== "Chat") return null;
           return <div key={name} className={"dock " + position} style={{ gridArea: position }} hidden={!visible[i]}>
             {name === "Navigator" ? <Navigator paneColors={paneColors} onRename={setRename} tree={tree} shown={shown} asks={asks} failures={failures} onShow={showPane} />
@@ -638,6 +661,8 @@ export function App({
       {split ? (
         <SplitDialog
           direction={split.direction}
+          worktree={split.worktree}
+          onWorktree={branch => void finishSplit(undefined, branch)}
           destinations={destinations}
           error={splitError}
           onCancel={() => {

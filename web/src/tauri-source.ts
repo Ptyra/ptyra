@@ -108,8 +108,8 @@ export function createTauriSource(): PtyraSource {
     resize(pane, rows, cols) {
       return invoke("resize", { pane, rows, cols });
     },
-    split(pane, direction, ssh) {
-      return invoke<string>("split", { pane, direction, ssh: ssh ?? null });
+    split(pane, direction, ssh, branch) {
+      return invoke<string>("split", { pane, direction, ssh: ssh ?? null, branch: branch ?? null });
     },
     closePane(pane) {
       return invoke("close_pane", { pane });
