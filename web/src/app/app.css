@@ -331,10 +331,20 @@ button.needs {
   align-items: center;
 }
 
+.dialog p {
+  margin: 0;
+}
+
+.dialog .search {
+  width: auto;
+  padding: 4px 6px;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+  margin-top: 6px;
 }
 
 .dialog-error {
@@ -614,8 +624,8 @@ button.needs {
 }
 
 /* Light theme: Orca sets the light or dark class on <html>; the panel sets it
-   from the OS preference only when Orca has not. */
-html.light:has(.orca-panel) {
+   from the OS preference only when Orca has not. The desktop app sets it from the OS. */
+html.light {
   color-scheme: light;
 }
 
@@ -686,7 +696,7 @@ html.light .orca-panel .needs {
   color: #1c1f26;
 }
 
-html.light .orca-panel .btn.g {
+html.light .btn.g {
   background: #e6e9ef;
   color: #1c1f26;
 }
@@ -755,6 +765,18 @@ html.light .tog.on {
 html.light .tile-btn {
   background: #e6e9ef;
   color: #1c1f26;
+}
+
+html.light .needs {
+  color: #1c1f26;
+}
+
+html.light .needs.empty {
+  color: #5c6472;
+}
+
+html.light .row {
+  border-bottom-color: #e6e9ef;
 }
 
 html.light .dialog {
