@@ -4,6 +4,7 @@ import type {
   Block,
   Cell,
   Color,
+  Notification,
   PtyraSource,
   ReportedAgent,
   Screen,
@@ -62,9 +63,17 @@ type Listener = Parameters<PtyraSource["subscribe"]>[0];
 
 export type MockPane = TreePane & { lines?: string[] };
 
+export type MockTab = {
+  id: string;
+  title: string;
+  tiles?: Tiles | null;
+  panes: string[];
+};
+
 export type MockInit = {
   panes?: MockPane[];
   tiles?: Tiles | null;
+  tabs?: MockTab[];
   asks?: Ask[];
   blocks?: Block[];
   shown?: string;
@@ -72,11 +81,22 @@ export type MockInit = {
   splitError?: string;
 };
 
+export type MockNotifyCalls = {
+  bounce: number;
+  badge: number[];
+  notify: { title: string; body: string; pane: string }[];
+};
+
 export function createMockSource(init: MockInit = {}): PtyraSource & {
   tiles: () => Tiles | null | undefined;
   /** A pane's shell reports its host (OSC 7), as a remote shell does once ssh connects. */
   locate: (pane: string, host: string) => void;
   destinations: () => string[];
+  calls: MockNotifyCalls;
+  emitNotification: (n: Notification) => void;
+  emitDockClick: () => void;
+  emitNotificationClick: (pane: string) => void;
+  setAgent: (pane: string, agent: ReportedAgent | null) => void;
 } {
   const paneList: MockPane[] = init.panes ?? [
     { id: "pane-1", cwd: "/tmp", occupant: "builder", state: "unknown", lines: ["$ echo hello", "hello", "$ "] },
@@ -125,28 +145,48 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
     .map((pane) => ({ name: pane.occupant!, pane: pane.id, state: pane.state ?? "unknown" }));
   const destinations = [...(init.destinations ?? [])];
   const listeners = new Set<Listener>();
+  const notificationListeners = new Set<(n: Notification) => void>();
+  const dockListeners = new Set<() => void>();
+  const clickListeners = new Set<(pane: string) => void>();
+  const calls: MockNotifyCalls = { bounce: 0, badge: [], notify: [] };
   let nextPane = paneList.length + 1;
-
-  const treeNow = (): TreeNode[] => [
-    {
-      workspace: "main",
-      tabs: [
+  const tabList: MockTab[] = init.tabs
+    ? init.tabs.map((tab) => ({ ...tab, panes: [...tab.panes] }))
+    : [
         {
           id: "tab-1",
           title: "shell",
           tiles: tiles ?? undefined,
-          panes: paneList.map((pane) => ({
-            id: pane.id,
-            cwd: pane.cwd,
-            occupant: pane.occupant,
-            state: pane.state,
-            agent: pane.agent,
-            zoomed: pane.zoomed,
-            host: pane.host,
-            ssh: pane.ssh,
-          })),
+          panes: paneList.map((pane) => pane.id),
         },
-      ],
+      ];
+
+  const paneView = (id: string): TreePane | undefined => {
+    const pane = paneList.find((item) => item.id === id);
+    if (!pane) {
+      return undefined;
+    }
+    return {
+      id: pane.id,
+      cwd: pane.cwd,
+      occupant: pane.occupant,
+      state: pane.state,
+      agent: pane.agent,
+      zoomed: pane.zoomed,
+      host: pane.host,
+      ssh: pane.ssh,
+    };
+  };
+
+  const treeNow = (): TreeNode[] => [
+    {
+      workspace: "main",
+      tabs: tabList.map((tab) => ({
+        id: tab.id,
+        title: tab.title,
+        tiles: (init.tabs ? tab.tiles : tiles) ?? undefined,
+        panes: tab.panes.map(paneView).filter((pane): pane is TreePane => pane !== undefined),
+      })),
     },
   ];
 
@@ -177,6 +217,29 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
   return {
     tiles: () => tiles,
     destinations: () => [...destinations],
+    calls,
+    emitNotification(n) {
+      for (const listener of notificationListeners) {
+        listener(n);
+      }
+    },
+    emitDockClick() {
+      for (const listener of dockListeners) {
+        listener();
+      }
+    },
+    emitNotificationClick(pane) {
+      for (const listener of clickListeners) {
+        listener(pane);
+      }
+    },
+    setAgent(pane, agent) {
+      const item = paneList.find((entry) => entry.id === pane);
+      if (item) {
+        item.agent = agent;
+        emitAll();
+      }
+    },
     subscribe(listener) {
       listeners.add(listener);
       listener({
@@ -271,6 +334,10 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       const id = `pane-${nextPane++}`;
       paneList.push({ id, cwd: "/tmp", ssh, lines: ssh ? [`ssh ${ssh}`, "$ "] : [`$ ${id}`, "$ "] });
       screens[id] = makeScreen(id, paneList.at(-1)!.lines!, seq);
+      const tab = tabList.find((item) => item.panes.includes(pane)) ?? tabList[0];
+      if (tab && !tab.panes.includes(id)) {
+        tab.panes.push(id);
+      }
       if (!tiles || tiles.groups.length === 0) {
         tiles = { dir: direction, groups: [[pane], [id]] };
       } else if (direction === tiles.dir && tiles.groups.length === 1) {
@@ -281,6 +348,9 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
           groups: tiles.groups.map((group) => (group.includes(pane) ? [...group, id] : group)),
         };
       }
+      if (tab && init.tabs) {
+        tab.tiles = tiles;
+      }
       emitAll();
       return id;
     },
@@ -290,13 +360,20 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
         paneList.splice(index, 1);
       }
       delete screens[pane];
-      if (tiles) {
-        tiles = {
-          dir: tiles.dir,
-          groups: tiles.groups.map((group) => group.filter((id) => id !== pane)).filter((group) => group.length),
-        };
-        if (tiles.groups.length === 0) {
-          tiles = null;
+      for (const tab of tabList) {
+        tab.panes = tab.panes.filter((id) => id !== pane);
+        const layout = init.tabs ? tab.tiles : tiles;
+        if (layout) {
+          const next = {
+            dir: layout.dir,
+            groups: layout.groups.map((group) => group.filter((id) => id !== pane)).filter((group) => group.length),
+          };
+          const cleaned = next.groups.length === 0 ? null : next;
+          if (init.tabs) {
+            tab.tiles = cleaned;
+          } else {
+            tiles = cleaned;
+          }
         }
       }
       if (shown === pane) {
@@ -340,6 +417,33 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       );
     },
     async restart() {},
+    onNotification(listener) {
+      notificationListeners.add(listener);
+      return () => {
+        notificationListeners.delete(listener);
+      };
+    },
+    onDockClick(listener) {
+      dockListeners.add(listener);
+      return () => {
+        dockListeners.delete(listener);
+      };
+    },
+    onNotificationClick(listener) {
+      clickListeners.add(listener);
+      return () => {
+        clickListeners.delete(listener);
+      };
+    },
+    async bounce() {
+      calls.bounce += 1;
+    },
+    async setBadge(count) {
+      calls.badge.push(count);
+    },
+    async notify(title, body, pane) {
+      calls.notify.push({ title, body, pane });
+    },
   };
 }
 

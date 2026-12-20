@@ -1,15 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Ask, Block, PtyraSource, Screen, Status, TreeNode } from "../source.ts";
+import type { Ask, Block, Notification, PtyraSource, Screen, Status, TreeNode } from "../source.ts";
 import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { Navigator } from "./Navigator.tsx";
 import { SplitDialog } from "./SplitDialog.tsx";
 import { StatusLine } from "./StatusLine.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
 import { canSplit, neighbor, paneOf, tabOf, tiledIds } from "./tiles.ts";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import "./app.css";
+
+function paneTitle(tree: TreeNode[], pane: string): string {
+  const found = paneOf(tree, pane);
+  return found?.occupant || found?.agent?.name || pane;
+}
+
+function lookingAt(
+  pane: string,
+  tree: TreeNode[],
+  focused: string | undefined,
+  shownBySlot: Record<string, string>,
+): boolean {
+  if (!document.hasFocus()) {
+    return false;
+  }
+  const tab = tabOf(tree, focused);
+  if (tiledIds(tab).includes(pane)) {
+    return true;
+  }
+  const { slots } = slotsFor(tree, focused, shownBySlot);
+  if (slots.some((slot) => slot.shown === pane)) {
+    return true;
+  }
+  return focused === pane;
+}
 
 export function App({
   source,
@@ -40,6 +66,11 @@ export function App({
   const openedRef = useRef(new Set<string>());
   const treeRef = useRef(tree);
   treeRef.current = tree;
+  const shownBySlotRef = useRef(shownBySlot);
+  shownBySlotRef.current = shownBySlot;
+  const reactionsRef = useRef(new Reactions(() => Date.now()));
+  const showPaneRef = useRef<(pane: string) => void>(() => {});
+  const [windowActive, setWindowActive] = useState(() => document.hasFocus());
 
   const focusShown = (pane: string) => {
     focusedRef.current = pane;
@@ -92,13 +123,21 @@ export function App({
 
   useEffect(() => {
     const onFocus = () => {
+      setWindowActive(document.hasFocus());
       const pane = focusedRef.current;
       if (pane) {
         void source.focus(pane);
       }
     };
+    const onBlur = () => {
+      setWindowActive(false);
+    };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [source]);
 
   const blocked = status.server === "refused" || refused !== null;
@@ -186,6 +225,7 @@ export function App({
     void source.openTile(pane);
     focusShown(pane);
   };
+  showPaneRef.current = showPane;
 
   const openSplit = (slot: string, direction: "right" | "below") => {
     if (!canSplit(tabOf(treeRef.current, slot)?.tiles, slot, direction)) {
@@ -337,6 +377,63 @@ export function App({
       slot ? canSplit(tiles, slot, "below") : false,
     );
   }, [source, focused, tiles]);
+
+  useEffect(() => {
+    void source.setBadge?.(badgeCount(asks, tree));
+  }, [source, asks, tree]);
+
+  useEffect(() => {
+    if (!document.hasFocus()) {
+      return;
+    }
+    const seen = new Set<string>(tiledIds(tabOf(tree, focused)));
+    for (const slot of slotsFor(tree, focused, shownBySlot).slots) {
+      seen.add(slot.shown);
+    }
+    if (focused) {
+      seen.add(focused);
+    }
+    for (const pane of seen) {
+      reactionsRef.current.look(pane);
+    }
+  }, [tree, focused, shownBySlot, windowActive]);
+
+  useEffect(() => {
+    const react = (n: Notification) => {
+      const active = document.hasFocus();
+      const looking = lookingAt(n.pane, treeRef.current, focusedRef.current, shownBySlotRef.current);
+      const action = reactionsRef.current.react(n, looking, active);
+      if (action === "drop") {
+        return;
+      }
+      const { title, body } = message(n, paneTitle(treeRef.current, n.pane));
+      try {
+        void source.notify?.(title, body, n.pane)?.catch(() => {});
+      } catch {
+        // A refused banner still leaves the bounce and the unseen pane.
+      }
+      if (action === "bounce") {
+        void source.bounce?.();
+      }
+    };
+    const showIfPresent = (pane: string | undefined) => {
+      if (pane && paneOf(treeRef.current, pane)) {
+        showPaneRef.current(pane);
+      }
+    };
+    const stopNote = source.onNotification?.(react);
+    const stopDock = source.onDockClick?.(() => {
+      showIfPresent(reactionsRef.current.latest());
+    });
+    const stopClick = source.onNotificationClick?.((pane) => {
+      showIfPresent(pane);
+    });
+    return () => {
+      stopNote?.();
+      stopDock?.();
+      stopClick?.();
+    };
+  }, [source]);
 
   const focusedBlocks = useMemo(
     () => blocks.filter((block) => !shown || block.pane === shown),

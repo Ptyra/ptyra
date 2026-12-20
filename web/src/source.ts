@@ -20,6 +20,11 @@ export interface TreePane {
 }
 export interface TreeNode { workspace: string; tabs: { id: string; title: string; tiles?: Tiles | null; panes: TreePane[] }[] }
 export interface Status { lease: string | null; server: "running" | "starting" | "down" | "refused" | "mismatch"; message?: string }
+export type Notification =
+  | { kind: "ask"; pane: string; ask: string; prompt: string }
+  | { kind: "failed"; pane: string; block: string; command: string; exit: number }
+  | { kind: "done"; pane: string; name: string }
+  | { kind: "agent"; pane: string; name: string; state: "blocked" | "done" };
 export type SourceUpdate = {
   pane?: string;
   screen?: Screen;
@@ -54,4 +59,10 @@ export interface PtyraSource {
   setSplitMenu?(right: boolean, down: boolean): Promise<void>;
   /** App menu commands such as `split-right` (desktop only). Returns an unsubscribe. */
   onMenu?(listener: (id: string) => void): () => void;
+  onNotification?(listener: (n: Notification) => void): () => void;
+  onDockClick?(listener: () => void): () => void;
+  onNotificationClick?(listener: (pane: string) => void): () => void;
+  bounce?(): Promise<void>;
+  setBadge?(count: number): Promise<void>;
+  notify?(title: string, body: string, pane: string): Promise<void>;
 }
