@@ -5,6 +5,7 @@ import { Navigator } from "./Navigator.tsx";
 import { SplitDialog } from "./SplitDialog.tsx";
 import { StatusLine } from "./StatusLine.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { Switcher } from "./Switcher.tsx";
 import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
 import { canSplit, neighbor, paneOf, tabOf, tiledIds } from "./tiles.ts";
@@ -52,6 +53,8 @@ export function App({
   const [splitError, setSplitError] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [unseen, setUnseen] = useState<Notification[]>([]);
   // ssh splits not yet remembered: pane -> destination, and whether the tree has shown it.
   const pendingSsh = useRef(new Map<string, { dest: string; seen: boolean }>());
   const focusedRef = useRef<string | undefined>(undefined);
@@ -62,6 +65,9 @@ export function App({
   shownBySlotRef.current = shownBySlot;
   const reactionsRef = useRef(new Reactions(() => Date.now()));
   const showPaneRef = useRef<(pane: string) => void>(() => {});
+  const syncUnseen = () => {
+    setUnseen(reactionsRef.current.unseen());
+  };
   const [windowActive, setWindowActive] = useState(() => document.hasFocus());
   const activeRef = useRef(windowActive);
   const setActive = (active: boolean) => {
@@ -277,6 +283,11 @@ export function App({
       if (!event.metaKey) {
         return;
       }
+      if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        setSwitcherOpen((open) => !open);
+        return;
+      }
       const slot = slotOf(focusedRef.current);
       if (event.key === "d" && event.shiftKey) {
         event.preventDefault();
@@ -347,6 +358,8 @@ export function App({
         if (next) {
           showPane(shownBySlot[next] ?? next);
         }
+      } else if (payload === "go-to-pane") {
+        setSwitcherOpen((open) => !open);
       }
     });
   }, [source, tiles, shownBySlot, blocks]);
@@ -389,6 +402,7 @@ export function App({
     for (const pane of onScreen(tree, focused, shownBySlot)) {
       reactionsRef.current.look(pane);
     }
+    syncUnseen();
   }, [tree, focused, shownBySlot, windowActive]);
 
   useEffect(() => {
@@ -397,6 +411,7 @@ export function App({
       const looking =
         active && onScreen(treeRef.current, focusedRef.current, shownBySlotRef.current).has(n.pane);
       const action = reactionsRef.current.react(n, looking, active);
+      syncUnseen();
       if (action === "drop") {
         return;
       }
@@ -509,6 +524,15 @@ export function App({
           }}
           onLocal={() => void finishSplit()}
           onRemote={(dest) => void finishSplit(dest)}
+        />
+      ) : null}
+      {switcherOpen ? (
+        <Switcher
+          tree={tree}
+          asks={asks}
+          unseen={unseen}
+          onShow={showPane}
+          onClose={() => setSwitcherOpen(false)}
         />
       ) : null}
       {confirmClose ? (

@@ -24,7 +24,7 @@ export function message(n: Notification, title: string): { title: string; body: 
 
 export class Reactions {
   private last = new Map<string, number>();
-  private unseen: string[] = [];
+  private unseenEntries: Notification[] = [];
 
   constructor(private now: () => number) {}
 
@@ -38,16 +38,21 @@ export class Reactions {
       return "drop";
     }
     this.last.set(n.pane, t);
-    this.unseen = this.unseen.filter((pane) => pane !== n.pane);
-    this.unseen.push(n.pane);
+    this.unseenEntries = this.unseenEntries.filter((entry) => entry.pane !== n.pane);
+    this.unseenEntries.push(n);
     return active ? "notify" : "bounce";
   }
 
   look(pane: string): void {
-    this.unseen = this.unseen.filter((id) => id !== pane);
+    this.unseenEntries = this.unseenEntries.filter((entry) => entry.pane !== pane);
+  }
+
+  /** Latest entry per unseen pane, newest first. */
+  unseen(): Notification[] {
+    return [...this.unseenEntries].reverse();
   }
 
   latest(): string | undefined {
-    return this.unseen.at(-1);
+    return this.unseen()[0]?.pane;
   }
 }

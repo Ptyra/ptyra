@@ -358,6 +358,67 @@ button.needs {
   margin: 0;
 }
 
+.dialog-back[data-testid="switcher"] {
+  align-items: flex-start;
+  padding-top: 12vh;
+}
+
+.dialog-back[data-testid="switcher"] .dialog {
+  min-width: 420px;
+  max-width: min(560px, calc(100vw - 32px));
+  max-height: 70vh;
+}
+
+.dialog-back[data-testid="switcher"] .search {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.switcher-list {
+  overflow: auto;
+  min-height: 0;
+}
+
+.switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.switcher-row.on {
+  background: #2a2e37;
+  color: #e6e9ef;
+}
+
+.switcher-name {
+  font-weight: 600;
+}
+
+.switcher-id,
+.switcher-where,
+.switcher-tab,
+.switcher-reason,
+.switcher-empty {
+  color: #7d8596;
+}
+
+.switcher-reason {
+  margin-left: auto;
+}
+
+.switcher-empty {
+  padding: 8px 2px;
+}
+
 .recent-dests {
   display: flex;
   flex-wrap: wrap;
@@ -798,6 +859,19 @@ html.light .dialog {
   background: #ffffff;
   color: #1c1f26;
   border-color: #d5d8e0;
+}
+
+html.light .switcher-row.on {
+  background: #e6e9ef;
+  color: #1c1f26;
+}
+
+html.light .switcher-id,
+html.light .switcher-where,
+html.light .switcher-tab,
+html.light .switcher-reason,
+html.light .switcher-empty {
+  color: #5c6472;
 }
 
 html.light .search {
