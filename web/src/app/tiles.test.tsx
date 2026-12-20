@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource, type MockInit } from "../mock-source.ts";
 import type { PtyraSource } from "../source.ts";
 import { App } from "./App.tsx";
-import { SPLIT_FULL } from "./tiles.ts";
+import { neighbor, SPLIT_FULL } from "./tiles.ts";
 
 afterEach(() => {
   cleanup();
@@ -498,5 +498,19 @@ describe("tiled desktop UI", () => {
     expect(screen.queryByTestId("needs-p2")).toBeNull();
     expect(screen.queryByTestId("needs-p3")).toBeNull();
     expect(screen.queryByText("Nothing needs you")).toBeNull();
+  });
+
+  it("focus_moves_into_a_tile_that_spans_two_cells", () => {
+    // p1 fills the left column; p2 over p3 on the right.
+    const tiles = { dir: "right", groups: [["p1"], ["p2", "p3"]] };
+    expect(neighbor(tiles, "p3", "left")).toBe("p1");
+    expect(neighbor(tiles, "p2", "left")).toBe("p1");
+    expect(neighbor(tiles, "p1", "right")).toBe("p2");
+    expect(neighbor(tiles, "p3", "up")).toBe("p2");
+    expect(neighbor(tiles, "p1", "up")).toBeUndefined();
+    // Rows: p1 over p2 on top, p3 fills the bottom row.
+    const rows = { dir: "below", groups: [["p1", "p2"], ["p3"]] };
+    expect(neighbor(rows, "p2", "down")).toBe("p3");
+    expect(neighbor(rows, "p3", "up")).toBe("p1");
   });
 });

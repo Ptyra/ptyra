@@ -76,9 +76,16 @@ export function neighbor(
   const delta = dir === "left" ? [-1, 0] : dir === "right" ? [1, 0] : dir === "up" ? [0, -1] : [0, 1];
   const col = pos.col + delta[0]!;
   const row = pos.row + delta[1]!;
+  // A tile may span two cells, so find the one that covers the target cell.
   return tiles.groups.flat().find((id) => {
     const next = positionOf(tiles, id);
-    return next && next.col === col && next.row === row;
+    return (
+      next &&
+      col >= next.col &&
+      col < next.col + next.colSpan &&
+      row >= next.row &&
+      row < next.row + next.rowSpan
+    );
   });
 }
 
