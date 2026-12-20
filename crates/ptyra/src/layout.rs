@@ -22,6 +22,7 @@ pub struct PaneInfo {
     pub id: String,
     pub workspace: String,
     pub tab: String,
+    pub title: Option<String>,
     pub tab_title: Option<String>,
     pub cwd: Option<String>,
     pub ended: bool,
@@ -162,6 +163,7 @@ struct TabRec {
 }
 
 struct Pane {
+    title: Option<String>,
     id: String,
     workspace: String,
     tab: String,
@@ -270,12 +272,14 @@ impl Layout {
             "tabs": self.tabs.iter().map(|tab| json!({
                 "id": tab.id,
                 "workspace": tab.workspace,
+                "workspace_name": self.workspace_name(&tab.workspace),
                 "title": tab.title,
                 "tiles": tiles_value(tab.tiles.as_ref()),
             })).collect::<Vec<_>>(),
             "panes": self.panes.iter().filter(|pane| !pane.ended).map(|pane| json!({
                 "id": pane.id,
                 "tab": pane.tab,
+                "title": pane.title,
                 "zoomed": pane.zoomed,
                 "host": pane.host,
                 "ssh": pane.ssh.as_ref().and_then(|args| args.last()),
@@ -432,6 +436,7 @@ impl Layout {
         self.panes
             .iter()
             .map(|pane| PaneInfo {
+                title: pane.title.clone(),
                 id: pane.id.clone(),
                 workspace: pane.workspace.clone(),
                 tab: pane.tab.clone(),
@@ -529,6 +534,24 @@ impl Layout {
         });
         self.push();
         Some(id)
+    }
+
+    pub fn rename_workspace(&mut self, id: &str, name: &str) -> bool {
+        let Some(workspace) = self.workspaces.iter_mut().find(|w| w.id == id) else {
+            return false;
+        };
+        workspace.name = name.to_owned();
+        self.push();
+        true
+    }
+
+    pub fn rename_pane(&mut self, pane: &str, title: &str) -> bool {
+        let Some(item) = self.panes.iter_mut().find(|p| !p.ended && p.id == pane) else {
+            return false;
+        };
+        item.title = Some(title.to_owned());
+        self.push();
+        true
     }
 
     /// `tab.rename` (M35). `false` for an unknown tab.
@@ -661,6 +684,7 @@ impl Layout {
             .and_then(|path| discover_repo(path))
             .and_then(|path| path.to_str().map(str::to_string));
         Pane {
+            title: None,
             id,
             workspace: workspace.to_string(),
             tab: tab.to_string(),
@@ -732,6 +756,7 @@ impl Layout {
                 "id": pane.id,
                 "workspace": pane.workspace,
                 "tab": pane.tab,
+                "title": pane.title,
                 "ended": pane.ended,
                 "aborted": pane.aborted,
                 "shell": pane.shell,
@@ -787,6 +812,7 @@ impl Layout {
                 pane["integration"].as_bool().unwrap_or(false),
                 cwd,
             );
+            made.title = pane["title"].as_str().map(str::to_owned);
             made.ended = pane["ended"].as_bool().unwrap_or(false);
             made.ssh = pane["ssh"].as_array().map(|args| {
                 args.iter()

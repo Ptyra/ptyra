@@ -12,42 +12,54 @@ type Update = SourceUpdate & {
   };
 };
 
+export function screenListener(listener: Listener) {
+  const screens = new Map<string, Screen>();
+  return function deliver({ screen_rows: delta, ...update }: Update) {
+    const pane = update.pane ?? update.screen?.pane ?? delta?.pane;
+    let screen = pane ? screens.get(pane) : undefined;
+    if (update.screen) {
+      screen = update.screen;
+    }
+    if (delta && screen && screen.pane === delta.pane && screen.seq === delta.base_seq) {
+      const rows = delta.rows.length ? screen.rows.slice() : screen.rows;
+      for (const row of delta.rows) rows[row.y] = row.cells;
+      screen = {
+        ...screen,
+        rows,
+        seq: delta.seq,
+        buffer: delta.buffer,
+        cursor: delta.cursor ?? undefined,
+      };
+      update.screen = screen;
+    } else if (delta && !update.screen) {
+      return;
+    }
+    if (screen) {
+      screens.set(screen.pane, screen);
+      if (!update.screen) {
+        update.screen = screen;
+      }
+      update.pane = update.pane ?? screen.pane;
+    }
+    listener(update);
+  };
+}
+
 export function createTauriSource(): PtyraSource {
   return {
+    rename: (kind, id, title) => invoke("rename", { kind, id, title }),
+    history: (pane, append) => invoke("chat_action", { action: { kind: "history", pane, append } }),
+    storeKey: (name, base, key) => invoke("chat_action", { action: { kind: "key", name, base, key } }),
+    subscription: (provider, login) => invoke("chat_action", { action: { kind: "subscription", provider, login } }),
+    attach: file => invoke("chat_action", { action: { kind: "attach", ...file } }),
+    cancel: id => invoke("cancel", { id }),
+    complete: chat => invoke("complete", { chat }),
+    borders: (save) => invoke("borders", { save: save ?? null }),
     subscribe(listener: Listener) {
       let stop: (() => void) | undefined;
       let cancelled = false;
-      const screens = new Map<string, Screen>();
+      const deliver = screenListener(listener);
       let pending: Update[] | undefined = [];
-      function deliver({ screen_rows: delta, ...update }: Update) {
-        const pane = update.pane ?? update.screen?.pane ?? delta?.pane;
-        let screen = pane ? screens.get(pane) : undefined;
-        if (update.screen) {
-          screen = update.screen;
-        }
-        if (delta && screen && screen.pane === delta.pane && screen.seq === delta.base_seq) {
-          const rows = delta.rows.length ? screen.rows.slice() : screen.rows;
-          for (const row of delta.rows) rows[row.y] = row.cells;
-          screen = {
-            ...screen,
-            rows,
-            seq: delta.seq,
-            buffer: delta.buffer,
-            cursor: delta.cursor ?? undefined,
-          };
-          update.screen = screen;
-        } else if (delta && !update.screen) {
-          return;
-        }
-        if (screen) {
-          screens.set(screen.pane, screen);
-          if (!update.screen) {
-            update.screen = screen;
-          }
-          update.pane = update.pane ?? screen.pane;
-        }
-        listener(update);
-      }
       void listen<Update>("ptyra://update", ({ payload }) => {
         if (pending) pending.push(payload);
         else if (!cancelled) deliver(payload);
@@ -77,6 +89,9 @@ export function createTauriSource(): PtyraSource {
     },
     closeTile(pane) {
       return invoke("close_tile", { pane });
+    },
+    scroll(pane, rows, delta) {
+      return invoke("scroll", { pane, rows, delta });
     },
     sendKeys(pane, keys) {
       return invoke("send_keys", { pane, keys });

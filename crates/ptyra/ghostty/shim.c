@@ -101,6 +101,12 @@ size_t ts_take_replies(Ts *ts, uint8_t *out, size_t cap) {
   return len;
 }
 
+size_t ts_scrollback_rows(Ts *ts) {
+  size_t rows = 0;
+  ghostty_terminal_get(ts->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &rows);
+  return rows;
+}
+
 bool ts_alternate(Ts *ts) {
   GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
   ghostty_terminal_get(ts->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
@@ -169,15 +175,37 @@ static int color_of(GhosttyStyleColor color, uint8_t *rgb) {
   return color.tag;
 }
 
+// Style IDs are local to a page. Compare them only within one row.
+bool ts_style_ids(Ts *ts, uint32_t y, uint16_t cols, uint16_t *ids) {
+  GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_SCREEN, .value = {.coordinate = {.y = y}}};
+  GhosttyGridRef ref = {0};
+  GhosttyRow row;
+  bool styled = false;
+  if (ghostty_terminal_grid_ref(ts->term, point, &ref) != GHOSTTY_SUCCESS ||
+      ghostty_grid_ref_row(&ref, &row) != GHOSTTY_SUCCESS ||
+      ghostty_row_get(row, GHOSTTY_ROW_DATA_STYLED, &styled) != GHOSTTY_SUCCESS || !styled)
+    return false;
+  for (uint16_t x = 0; x < cols; x++) {
+    point.value.coordinate.x = x;
+    GhosttyCell cell;
+    if (ghostty_terminal_grid_ref(ts->term, point, &ref) != GHOSTTY_SUCCESS ||
+        ghostty_grid_ref_cell(&ref, &cell) != GHOSTTY_SUCCESS ||
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_STYLE_ID, &ids[x]) != GHOSTTY_SUCCESS)
+      return false;
+  }
+  return true;
+}
+
 // One cell. Returns the number of code points written to `cps`, or -1.
 // flags: GHOSTTY_STYLE_FLAG_* bits (bold, italic, faint, blink, inverse, invisible,
 // strike, overline). underline: 0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed.
 // fg_tag and ul_tag: 0 default, 1 palette (index in rgb[0]), 2 rgb.
-int ts_cell(Ts *ts, uint16_t row, uint16_t col, uint32_t *cps, size_t cap, int *width, int *flags,
+int ts_cell(Ts *ts, bool history, uint32_t row, uint16_t col, uint32_t *cps, size_t cap, int *width, int *flags,
             int *underline, int *fg_tag, uint8_t *fg, int *bg_tag, uint8_t *bg, int *ul_tag,
             uint8_t *ul, uint8_t *link,
             size_t link_cap, size_t *link_len) {
-  GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = col, .y = row}}};
+  GhosttyPoint point = {.tag = history ? GHOSTTY_POINT_TAG_SCREEN : GHOSTTY_POINT_TAG_ACTIVE,
+                        .value = {.coordinate = {.x = col, .y = row}}};
   GhosttyGridRef ref = {0};
   if (ghostty_terminal_grid_ref(ts->term, point, &ref) != GHOSTTY_SUCCESS) return -1;
   GhosttyCell cell;

@@ -8,7 +8,7 @@ export function AskBanner({
   onAnswer: (askId: string, choice: string) => void;
 }) {
   return (
-    <div className="banner" data-testid="ask-banner">
+    <div className="banner" data-testid="ask-banner" onMouseDown={event => event.stopPropagation()}>
       <span>
         {ask.occupant ? `${ask.occupant} asks: ` : ""}
         {ask.prompt}

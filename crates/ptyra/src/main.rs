@@ -281,6 +281,9 @@ fn serve() -> ExitCode {
     loop {
         if STOP.load(Ordering::Relaxed) {
             bus.save_layout(&layout_path);
+            if let Err(e) = bus.save_scrollback(&state) {
+                eprintln!("cannot save scrollback: {e}");
+            }
             for pane in panes.values() {
                 pane.hangup();
             }
@@ -303,6 +306,9 @@ fn serve() -> ExitCode {
         bring_up(&mut bus, &mut panes, &hooks, &shell, grid_rows, cols, &wake);
         if bus.primary().is_empty() {
             bus.save_layout(&layout_path);
+            if let Err(e) = bus.save_scrollback(&state) {
+                eprintln!("cannot clear scrollback: {e}");
+            }
             break;
         }
         if primary != bus.primary() {

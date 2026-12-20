@@ -2,6 +2,16 @@ export type Color = { kind: "default" } | { kind: "indexed"; index: number } | {
 export interface Cell { text: string; width: 0 | 1 | 2; fg: Color; bg: Color;
   attrs: { bold?: boolean; dim?: boolean; italic?: boolean; strike?: boolean; blink?: boolean; inverse?: boolean; hidden?: boolean };
   underline: { style: "none" | "single" | "double" | "curly" | "dotted" | "dashed"; color?: Color }; link?: string }
+type HistoryColor = [number, number, number] | null;
+export interface HistoryStyle {
+  start: number;
+  end: number;
+  fg: HistoryColor;
+  bg: HistoryColor;
+  attrs: Cell["attrs"];
+  underline: Cell["underline"]["style"];
+  underline_color: HistoryColor;
+}
 export interface Screen { pane: string; seq: number; buffer: "primary" | "alt"; rows: Cell[][]; palette: [number, number, number, number][]; cursor?: { row: number; col: number; visible: boolean } }
 export interface Ask { id: string; pane: string; occupant?: string; prompt: string; choices: string[] }
 export interface Block { id: string; pane: string; command: string; exit: number | null; durationMs: number | null; via: string; principal: string; state: string }
@@ -9,6 +19,7 @@ export interface Agent { name: string; pane: string; state: string }   // "unkno
 export interface ReportedAgent { name: string; state: string }
 export interface Tiles { dir: string; groups: string[][] }
 export interface TreePane {
+  title?: string;
   id: string;
   cwd?: string;
   occupant?: string;
@@ -18,7 +29,7 @@ export interface TreePane {
   host?: string;
   ssh?: string;
 }
-export interface TreeNode { workspace: string; tabs: { id: string; title: string; tiles?: Tiles | null; panes: TreePane[] }[] }
+export interface TreeNode { workspace: string; name?: string; tabs: { id: string; title: string; tiles?: Tiles | null; panes: TreePane[] }[] }
 export interface Status { lease: string | null; server: "running" | "starting" | "down" | "refused" | "mismatch"; message?: string }
 export type Notification =
   | { kind: "ask"; pane: string; ask: string; prompt: string }
@@ -36,12 +47,27 @@ export type SourceUpdate = {
   shown?: string;
   secret?: boolean;
   editor?: string | null;
+  scrollback_rows?: number;
 };
+export type ChatFile = { name: string; mime: string; path?: string; preview?: string };
+export type ChatMessage = { from: string; text: string; files?: ChatFile[] };
+export type Provider = { saved?: boolean; name: string; base: string; models: string };
+export type PanelName = "Navigator" | "Chat" | "History" | "Hidden";
+export type Borders = { layout?: PanelName[]; providers?: Provider[]; active: number; profiles: { name: string; colors: string[] }[] };
 export interface PtyraSource {
+  history?(pane: string, append?: ChatMessage[]): Promise<ChatMessage[]>;
+  storeKey?(name: string, base: string, key: string): Promise<void>;
+  subscription?(provider: string, login: boolean): Promise<string>;
+  attach?(file: { name: string; mime: string; data: string }): Promise<{ path: string; name: string; mime: string }>;
+  cancel?(id: string): Promise<void>;
+  complete?(chat: { id?: string; files?: { name: string; mime: string; data: string }[]; subscription: "claude" | "codex" | "grok"; prompt: string } | { id?: string; files?: { name: string; mime: string; data: string }[]; base: string; model: string; prompt: string; saved?: string }): Promise<string>;
+  rename?(kind: "workspace" | "tab" | "pane", id: string, title: string): Promise<void>;
+  borders?(save?: Borders): Promise<Borders | (string | null)[]>;
   subscribe(listener: (u: SourceUpdate) => void): () => void;
   show?(pane: string): Promise<void>;
   openTile(pane: string): Promise<void>;
   closeTile(pane: string): Promise<void>;
+  scroll?(pane: string, rows: number, delta: number): Promise<{ top: number; lines: string[]; styles?: HistoryStyle[][] } | null>;
   sendKeys(pane: string, keys: string): Promise<void>;
   paste(pane: string, text: string): Promise<void>;
   answer(pane: string, askId: string, choice: string): Promise<void>;

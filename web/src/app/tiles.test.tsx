@@ -351,6 +351,25 @@ describe("tiled desktop UI", () => {
     await waitFor(() => expect(screen.getByTestId("tile-p2")).toBeVisible());
   });
 
+  it("selecting_a_pane_while_zoomed_zooms_that_pane", async () => {
+    const user = userEvent.setup();
+    const source = spy(tiled());
+    render(<App source={source} panels={{ navigator: true, history: true }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Zoom" }));
+    await waitFor(() => expect(screen.queryByTestId("tile-p2")).toBeNull());
+    await user.click(screen.getByRole("button", { name: /p2/ }));
+    await waitFor(() => expect(screen.getByTestId("tile-p2")).toBeVisible());
+    expect(screen.queryByTestId("tile-p1")).toBeNull();
+    expect(screen.queryByTestId("tile-p3")).toBeNull();
+    expect(within(screen.getByTestId("tile-header-p2")).getByRole("button", { name: "Unzoom" })).toBeVisible();
+    expect(screen.getByTestId("history")).toHaveTextContent("History · p2");
+    expect(source.calls.zoom).toEqual(["p1", "p2"]);
+    await user.click(within(screen.getByTestId("tile-header-p2")).getByRole("button", { name: "Unzoom" }));
+    await waitFor(() => expect(screen.getByTestId("tile-p1")).toBeVisible());
+    expect(screen.getByTestId("tile-p2")).toBeVisible();
+    expect(screen.getByTestId("tile-p3")).toBeVisible();
+  });
+
   it("history_follows_the_focused_tile", async () => {
     const user = userEvent.setup();
     render(

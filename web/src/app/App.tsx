@@ -1,21 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Ask, Block, Notification, PtyraSource, Screen, Status, TreeNode } from "../source.ts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Ask, Block, Borders, Notification, PtyraSource, Screen, Status, TreeNode } from "../source.ts";
 import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { Navigator } from "./Navigator.tsx";
 import { SplitDialog } from "./SplitDialog.tsx";
 import { StatusLine } from "./StatusLine.tsx";
+import { Chat } from "./Chat.tsx";
+import { BorderSettings, defaultLayout, loadBorders } from "./BorderSettings.tsx";
+import { RenameDialog, type RenameTarget } from "./RenameDialog.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { Switcher } from "./Switcher.tsx";
 import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
-import { canSplit, neighbor, paneOf, tabOf, tiledIds } from "./tiles.ts";
+import { canSplit, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import "./app.css";
 
 function paneTitle(tree: TreeNode[], pane: string): string {
   const found = paneOf(tree, pane);
-  return found?.occupant || found?.agent?.name || pane;
+  return found?.title || found?.occupant || found?.agent?.name || pane;
 }
 
 /** Panes on screen in the shown tab: tiled, shown in a slot, or focused. */
@@ -39,6 +42,15 @@ export function App({
   panels?: Panels;
   onPanelsChange?: (panels: Panels) => void;
 }) {
+  const [rename, setRename] = useState<RenameTarget | null>(null);
+  const [section, setSection] = useState(0);
+  const [chat, setChat] = useState(() => localStorage.getItem("ptyra.chat.hidden") !== "yes");
+  const [sizes, setSizes] = useState(() => [216, 288, 156].map((fallback,i) =>
+    Number(localStorage.getItem("ptyra.size." + i)) || fallback));
+  const [settings, setSettings] = useState(false);
+  const [colors, setColors] = useState<Borders>(() => loadBorders());
+  const palette = colors.profiles[colors.active].colors;
+  const [done, setDone] = useState<Record<string, boolean>>({});
   const [panels, setPanels] = useState<Panels>(initial);
   const [screens, setScreens] = useState<Record<string, Screen>>({});
   const [tree, setTree] = useState<TreeNode[]>([]);
@@ -82,11 +94,22 @@ export function App({
   };
 
   useEffect(() => {
+    if (status.server !== "running" || !source.borders) return;
+    let live = true;
+    source.borders().then((saved) => {
+      if (live) setColors(loadBorders(saved));
+    }).catch(() => { if (live) setNotice("Could not load border colors"); });
+    return () => { live = false; };
+  }, [source, status.server]);
+
+  useEffect(() => {
     setPanels(initial);
   }, [initial.navigator, initial.history]);
 
   useEffect(() => {
-    return source.subscribe((update) => {
+    const last = new Map<string, string | undefined>();
+    const timers = new Map<string, number>();
+    const unsubscribe = source.subscribe((update) => {
       if (update.screen) {
         const pane = update.pane ?? update.screen.pane;
         setScreens((current) => ({ ...current, [pane]: update.screen! }));
@@ -101,6 +124,26 @@ export function App({
         // A tile's update carries only its own pane's blocks: keep the other tiles' blocks.
         const owner = update.pane;
         const next = update.blocks;
+        // The first snapshot includes saved history. Only flash for a new completion.
+        const latest = new Map<string, Block | undefined>();
+        if (owner) latest.set(owner, undefined);
+        for (const block of next) {
+          if (block.state === "finished" || block.state === "aborted" || block.state === "running")
+            latest.set(block.pane, block);
+          else if (!latest.has(block.pane)) latest.set(block.pane, undefined);
+        }
+        for (const [pane, block] of latest) {
+          const key = block && block.id + ":" + block.state;
+          if (last.has(pane) && last.get(pane) !== key) {
+            window.clearTimeout(timers.get(pane));
+            const success = block?.state === "finished" && block.exit === 0;
+            setDone(old => ({ ...old, [pane]: success }));
+            if (success) timers.set(pane, window.setTimeout(() => {
+              setDone(old => ({ ...old, [pane]: false }));
+            }, 4000));
+          }
+          last.set(pane, key);
+        }
         const ids = new Set(next.map((block) => block.id));
         setBlocks((current) =>
           owner
@@ -122,6 +165,10 @@ export function App({
         setFocused(update.shown);
       }
     });
+    return () => {
+      unsubscribe();
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
   }, [source]);
 
   useEffect(() => {
@@ -149,7 +196,8 @@ export function App({
   const blocked = status.server === "refused" || refused !== null;
   const down = status.server === "down" || status.server === "mismatch";
 
-  useEffect(() => {
+  // Open sessions before the terminal canvases send their initial size.
+  useLayoutEffect(() => {
     if (blocked || down) {
       return;
     }
@@ -204,6 +252,11 @@ export function App({
   const showPane = (pane: string) => {
     if (blocked) {
       return;
+    }
+    const currentZoom = zoomedPane(tabOf(tree, focusedRef.current));
+    const destZoom = zoomedPane(tabOf(tree, pane));
+    if ((currentZoom || destZoom) && destZoom !== pane) {
+      void source.zoom(pane);
     }
     const tiled = tiledIds(tabOf(tree, pane));
     if (tiled.includes(pane)) {
@@ -280,7 +333,7 @@ export function App({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!event.metaKey) {
+      if (settings || rename || !event.metaKey) {
         return;
       }
       if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
@@ -343,6 +396,7 @@ export function App({
 
   useEffect(() => {
     return source.onMenu?.((payload) => {
+      if (settings || rename) return;
       const slot = slotOf(focusedRef.current);
       if (payload === "split-right" && slot) {
         openSplit(slot, "right");
@@ -362,7 +416,7 @@ export function App({
         setSwitcherOpen((open) => !open);
       }
     });
-  }, [source, tiles, shownBySlot, blocks]);
+  }, [source, tiles, shownBySlot, blocks, settings, rename]);
 
   // A destination is remembered once a shell there reports its host (OSC 7), so a typo or
   // an offline machine is not kept. A pane that ends first gets a notice: its tile closes
@@ -444,33 +498,81 @@ export function App({
     };
   }, [source]);
 
+  const failures = unseen
+    .filter(n => n.kind === "failed" && paneOf(tree, n.pane))
+    .map(n => n.pane);
+  const paneColors = new Map<string, string>();
+  const running = new Set(blocks.filter(b => b.state === "running").map(b => b.pane));
+  const attention = new Set([...failures, ...asks.map(ask => ask.pane)]);
+  for (const tab of tree.flatMap(node => node.tabs)) {
+    const slots = tiledIds(tab);
+    for (const pane of tab.panes) {
+      const report = pane.occupant ? pane.state : pane.agent?.state;
+      const needs = attention.has(pane.id) || report === "blocked" || report === "waiting";
+      const busy = report === "working" || running.has(pane.id);
+      const state = needs ? 3 : report === "done" ? 2 : busy ? 1 : done[pane.id] ? 2 : 0;
+      const shownIndex = slots.findIndex(slot => shownBySlot[slot] === pane.id);
+      const index = shownIndex >= 0 ? shownIndex : Math.max(0, slots.indexOf(pane.id));
+      paneColors.set(pane.id, palette[index * 4 + state]);
+    }
+  }
+  const openLayout = () => { setSection(1); setSettings(true); };
+  const layout = colors.layout ?? defaultLayout;
+  const panelOn = (name: (typeof layout)[number]) =>
+    name === "Navigator" ? panels.navigator : name === "History" ? panels.history : name === "Chat" && chat;
+  const visible = layout.map(panelOn);
+  const toggleSlot = (index: number) => {
+    const name = layout[index];
+    if (name === "Hidden") {
+      openLayout();
+      return;
+    }
+    if (name === "Navigator") {
+      changePanels({ ...panels, navigator: !panels.navigator });
+      return;
+    }
+    if (name === "History") {
+      changePanels({ ...panels, history: !panels.history });
+      return;
+    }
+    localStorage.setItem("ptyra.chat.hidden", chat ? "yes" : "no");
+    setChat(!chat);
+  };
+  const title = paneOf(tree, shown)?.title;
   const focusedBlocks = useMemo(
     () => blocks.filter((block) => !shown || block.pane === shown),
     [blocks, shown],
   );
 
   return (
-    <div className="app">
+    <>
+    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={settings || !!rename}>
       <TopBar
+        onRename={setRename}
+        onSettings={() => { setSection(0); setSettings(true); }}
+        left={visible[0]}
+        right={visible[1]}
+        bottom={visible[2]}
         tree={tree}
         shown={shown}
         asks={asks}
-        blocks={blocks}
-        navigator={panels.navigator}
-        history={panels.history}
+        failures={failures}
         onShow={showPane}
         onCreateTab={() => {
           if (!blocked) {
             void source.createTab();
           }
         }}
-        onToggleNavigator={() => changePanels({ ...panels, navigator: !panels.navigator })}
-        onToggleHistory={() => changePanels({ ...panels, history: !panels.history })}
+        onToggleLeft={() => toggleSlot(0)}
+        onToggleRight={() => toggleSlot(1)}
+        onToggleBottom={() => toggleSlot(2)}
       />
-      <div className="body">
-        {panels.navigator ? (
-          <Navigator tree={tree} shown={shown} asks={asks} blocks={blocks} onShow={showPane} />
-        ) : null}
+      <div className="body" style={{
+        gridTemplateColumns: (visible[0] ? "min(" + sizes[0] + "px, 26%) " : "") + "minmax(0,1fr)" + (visible[1] ? " min(" + sizes[1] + "px, 32%)" : ""),
+        gridTemplateRows: "minmax(0,1fr)" + (visible[2] ? " min(" + sizes[2] + "px, 45%)" : ""),
+        gridTemplateAreas: [0, ...(visible[2] ? [1] : [])].map(row =>
+          '"' + [visible[0] && "left", row ? "bottom" : "terminal", visible[1] && "right"].filter(Boolean).join(" ") + '"').join(" "),
+      }}>
         <div className="center">
           {blocked ? (
             <div className="overlay" data-testid="attach-refused">
@@ -488,6 +590,8 @@ export function App({
             </div>
           ) : (
             <Tiles
+              paneColors={paneColors}
+              onRename={setRename}
               source={source}
               tree={tree}
               asks={asks}
@@ -507,10 +611,28 @@ export function App({
               onAnswer={(pane, id, choice) => void source.answer(pane, id, choice)}
             />
           )}
-          {panels.history ? (
-            <HistoryDrawer source={source} pane={shown} blocks={focusedBlocks} />
-          ) : null}
         </div>
+        {["Navigator", "Chat", "History"].map(name => {
+          const i = layout.indexOf(name as typeof layout[number]);
+          const position = ["left","right","bottom"][i];
+          if (!visible[i] && name !== "Chat") return null;
+          return <div key={name} className={"dock " + position} style={{ gridArea: position }} hidden={!visible[i]}>
+            {name === "Navigator" ? <Navigator paneColors={paneColors} onRename={setRename} tree={tree} shown={shown} asks={asks} failures={failures} onShow={showPane} />
+              : name === "History" ? <HistoryDrawer source={source} title={title} pane={shown} blocks={focusedBlocks} />
+              : <Chat source={source} pane={shown} title={title} accent={shown && paneColors.get(shown)} providers={colors.providers ?? []}
+                  unavailable={blocked || down || !!status.lease || asks.some(a => a.pane === shown)}
+                  configure={() => { setSection(2); setSettings(true); }} />}
+            <div className="grip" role="separator" aria-label={"Resize " + name}
+              onPointerUp={() => localStorage.setItem("ptyra.size." + i, String(sizes[i]))}
+              onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={e => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+                const size = i === 0 ? e.clientX - rect.left : i === 1 ? rect.right - e.clientX : rect.bottom - e.clientY;
+                setSizes(old => old.map((v,k) => k === i ? Math.max(i === 2 ? 110 : 165, size) : v));
+              }} />
+          </div>;
+        })}
       </div>
       <StatusLine status={status} notice={notice} />
       {split ? (
@@ -559,5 +681,10 @@ export function App({
       ) : null}
       <span hidden>{paneOf(tree, shown)?.id ?? ""}</span>
     </div>
+    {rename && <RenameDialog target={rename} source={source} close={() => setRename(null)} />}
+    {settings && (
+      <BorderSettings start={section} source={source} onLaunch={async pane => { await source.openTile(pane); focusShown(pane); }} colors={colors} preview={setColors} save={source.borders} close={() => setSettings(false)} />
+    )}
+    </>
   );
 }

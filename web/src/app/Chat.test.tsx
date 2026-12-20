@@ -1,0 +1,96 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { createMockSource } from "../mock-source.ts";
+import { Chat } from "./Chat.tsx";
+
+afterEach(cleanup);
+
+it("keeps drafts and delayed model replies with the pane that sent them", async () => {
+  const user = userEvent.setup();
+  const source = createMockSource();
+  source.paste = vi.fn(async () => {});
+  source.sendKeys = vi.fn(async () => {});
+  let finish!: (reply: string) => void;
+  source.complete = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+  const provider = { name: "Test", base: "http://localhost:1234/v1", models: "first, second" };
+  const chat = (pane: string) => <Chat source={source} pane={pane} providers={[provider]}
+    unavailable={false} configure={() => {}} />;
+  const view = render(chat("p1"));
+  const input = screen.getByLabelText("Message");
+  await user.type(input, "first line{Shift>}{Enter}{/Shift}second line");
+  view.rerender(chat("p2"));
+  expect(input).toHaveValue("");
+  const select = screen.getByLabelText("Chat destination");
+  await user.selectOptions(select, "Test · second");
+  await user.type(input, "explain{Enter}");
+  expect(source.complete).toHaveBeenCalledWith(expect.objectContaining({ base: provider.base, model: "second", prompt: "explain", saved: undefined }));
+  view.rerender(chat("p1"));
+  finish("response");
+  expect(input).toHaveValue("first line\nsecond line");
+  expect(select).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(source.sendKeys).toHaveBeenCalledWith("p1", "\r"));
+  expect(source.paste).toHaveBeenCalledWith("p1", "first line\nsecond line");
+  expect(screen.queryByText("response")).toBeNull();
+  view.rerender(chat("p2"));
+  expect(select).toHaveDisplayValue("Test · second");
+  expect(await screen.findByText("response")).toBeVisible();
+  expect(source.sendKeys).toHaveBeenCalledTimes(1);
+});
+
+it.each([["claude", "Claude Code"], ["codex", "ChatGPT · Codex"], ["grok", "Grok"]])("routes %s to Chat without writing to the pane", async (subscription, label) => {
+  const source = createMockSource();
+  source.complete = vi.fn(async () => "A direct reply");
+  source.paste = vi.fn();
+  source.sendKeys = vi.fn();
+  source.history = vi.fn(async () => []);
+  const user = userEvent.setup();
+  render(<Chat source={source} pane="p1" providers={[]} unavailable configure={() => {}} />);
+  await user.selectOptions(screen.getByLabelText("Chat destination"), label);
+  await user.type(screen.getByLabelText("Message"), "hello{Enter}");
+  expect(await screen.findByText("A direct reply")).toBeVisible();
+  expect(source.complete).toHaveBeenCalledWith(expect.objectContaining({subscription, prompt: "hello"}));
+  expect(source.history).toHaveBeenLastCalledWith("p1", [{from:"You",text:"hello"},{from:label,text:"A direct reply"}]);
+  expect(source.paste).not.toHaveBeenCalled();
+  expect(source.sendKeys).not.toHaveBeenCalled();
+});
+
+it("attaches a pasted image and a chosen file, then sends their paths to the pane", async () => {
+  const source = createMockSource();
+  source.paste = vi.fn(async () => {});
+  source.sendKeys = vi.fn(async () => {});
+  source.attach = vi.fn(async (file) => ({ path: "/tmp/" + file.name, name: file.name, mime: file.mime }));
+  const user = userEvent.setup();
+  render(<Chat source={source} pane="p1" providers={[]} unavailable={false} configure={() => {}} />);
+  const image = new File([Uint8Array.from([137, 80, 78, 71])], "shot.png", { type: "image/png" });
+  const paste = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: { files: [image] } });
+  screen.getByLabelText("Message").dispatchEvent(paste);
+  expect(await screen.findByText("shot.png")).toBeVisible();
+  const note = new File(["hello"], "note.txt", { type: "text/plain" });
+  await user.upload(screen.getByLabelText("Attach files"), note);
+  expect(await screen.findByText("note.txt")).toBeVisible();
+  await user.type(screen.getByLabelText("Message"), "see these");
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(source.sendKeys).toHaveBeenCalledWith("p1", "\r"));
+  expect(source.attach).toHaveBeenCalledTimes(2);
+  expect(source.paste).toHaveBeenCalledWith("p1", "see these '/tmp/shot.png' '/tmp/note.txt'");
+});
+
+it("stops a pending model reply and ignores the late result", async () => {
+  const source = createMockSource();
+  let finish!: (reply: string) => void;
+  source.complete = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+  source.cancel = vi.fn(async () => {});
+  const user = userEvent.setup();
+  render(<Chat source={source} pane="p1" providers={[{ name: "Test", base: "http://localhost:1234/v1", models: "one" }]}
+    unavailable={false} configure={() => {}} />);
+  await user.selectOptions(screen.getByLabelText("Chat destination"), "Test · one");
+  await user.type(screen.getByLabelText("Message"), "wait{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(source.cancel).toHaveBeenCalled();
+  finish("late");
+  expect(screen.queryByText("late")).toBeNull();
+  expect(screen.getByRole("button", { name: "Send" })).toBeVisible();
+});

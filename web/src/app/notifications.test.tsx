@@ -47,6 +47,20 @@ function stubFocus(active: boolean) {
 }
 
 describe("web notification reactions", () => {
+  it("keeps history out of alerts and clears a new failure when viewed", async () => {
+    stubFocus(true);
+    const source = twoTabs({ blocks: [{ id: "old", pane: "p1", command: "false", exit: 1,
+      durationMs: 1, via: "human", principal: "local", state: "finished" }] });
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await screen.findByTestId("tile-p1");
+    expect(screen.getByText("Nothing needs you")).toBeVisible();
+    source.emitNotification({ kind: "failed", pane: "p2", block: "b2", command: "false", exit: 1 });
+    await userEvent.click(await screen.findByText("Failed block · p2"));
+    await screen.findByTestId("tile-p2");
+    await screen.findByText("Nothing needs you");
+    expect(screen.getByTestId("tab-tab-2")).toHaveAttribute("data-needs-you", "false");
+  });
+
   it("hidden_app_window_bounces_even_when_the_page_keeps_focus", async () => {
     // A web view can keep document focus after its app is hidden (Cmd+H).
     stubFocus(true);

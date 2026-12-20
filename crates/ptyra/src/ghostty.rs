@@ -15,6 +15,7 @@ extern "C" {
     fn ts_resize(ts: *mut Ts, cols: u16, rows: u16) -> bool;
     fn ts_palette(ts: *mut Ts, out: *mut u8) -> bool;
     fn ts_take_replies(ts: *mut Ts, out: *mut u8, cap: usize) -> usize;
+    fn ts_scrollback_rows(ts: *mut Ts) -> usize;
     fn ts_alternate(ts: *mut Ts) -> bool;
     fn ts_mouse_tracking(ts: *mut Ts) -> bool;
     fn ts_cursor(ts: *mut Ts, row: *mut u16, col: *mut u16);
@@ -23,10 +24,12 @@ extern "C" {
     fn ts_kitty_flags(ts: *mut Ts) -> i32;
     fn ts_progress(ts: *mut Ts, state: *mut i32, value: *mut i32);
     fn ts_set_appearance(ts: *mut Ts, appearance: i32);
+    fn ts_style_ids(ts: *mut Ts, row: u32, cols: u16, ids: *mut u16) -> bool;
     #[allow(clippy::too_many_arguments)]
     fn ts_cell(
         ts: *mut Ts,
-        row: u16,
+        history: bool,
+        row: u32,
         col: u16,
         cps: *mut u32,
         cap: usize,
@@ -140,6 +143,10 @@ impl Terminal {
         }
     }
 
+    pub fn scrollback_rows(&self) -> usize {
+        unsafe { ts_scrollback_rows(self.0) }
+    }
+
     pub fn alternate(&self) -> bool {
         unsafe { ts_alternate(self.0) }
     }
@@ -190,7 +197,11 @@ impl Terminal {
         unsafe { ts_set_appearance(self.0, value) }
     }
 
-    pub fn cell(&self, row: u16, col: u16) -> Option<RawCell> {
+    pub fn style_ids(&self, row: u32, ids: &mut [u16]) -> bool {
+        unsafe { ts_style_ids(self.0, row, ids.len().try_into().unwrap(), ids.as_mut_ptr()) }
+    }
+
+    pub fn cell(&self, history: bool, row: u32, col: u16) -> Option<RawCell> {
         let mut cps = [0u32; 16];
         let (mut width, mut flags, mut underline, mut fg_tag, mut bg_tag, mut ul_tag) =
             (1, 0, 0, 0, 0, 0);
@@ -200,6 +211,7 @@ impl Terminal {
         let n = unsafe {
             ts_cell(
                 self.0,
+                history,
                 row,
                 col,
                 cps.as_mut_ptr(),

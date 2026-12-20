@@ -9,3 +9,7 @@ ptyra = { path = "../ptyra" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"
+rusqlite = "0.32"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"

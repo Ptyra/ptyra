@@ -117,6 +117,24 @@ pub struct GridScreen {
     pub rows: Vec<SharedRow>,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct StyleRun {
+    start: u16,
+    end: u16,
+    fg: Option<[u8; 3]>,
+    bg: Option<[u8; 3]>,
+    attrs: frame::Attrs,
+    underline: String,
+    underline_color: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Default)]
+struct PrimaryHistory {
+    text: String,
+    prompts: Vec<usize>,
+    styles: Vec<Vec<StyleRun>>,
+}
+
 /// One emulator grid plus the bytes that produced it.
 pub struct Screen {
     cached: std::cell::RefCell<Vec<SharedRow>>,
@@ -124,7 +142,7 @@ pub struct Screen {
     term: ghostty::Terminal,
     /// Primary-screen scrolls so far, so an image anchor follows its row.
     scrolls: u64,
-    saved_primary: Option<(String, Vec<usize>)>,
+    saved_primary: Option<PrimaryHistory>,
     rows: u16,
     cols: u16,
     raw: Vec<u8>,
@@ -356,7 +374,7 @@ impl Screen {
                 *row = std::sync::Arc::new(
                     (0..self.cols)
                         .map(|x| {
-                            let c = self.cell_in(palette.as_ref(), y as u16, x);
+                            let c = self.cell_in(palette.as_ref(), false, y as u32, x);
                             frame::WireCell {
                                 text: c.text,
                                 width: c.width,
@@ -471,7 +489,7 @@ impl Screen {
                 self.feed_grid(&clean[start..i]);
                 start = i;
                 if !self.term.alternate() {
-                    self.saved_primary = Some(self.primary_history());
+                    self.saved_primary = Some(self.primary_history(true));
                 }
             }
             self.sequences.step(byte);
@@ -482,7 +500,7 @@ impl Screen {
         }
     }
 
-    fn primary_history(&self) -> (String, Vec<usize>) {
+    fn primary_history(&self, styled: bool) -> PrimaryHistory {
         if self.term.alternate() {
             return self.saved_primary.clone().unwrap_or_default();
         }
@@ -490,7 +508,43 @@ impl Screen {
         let prompts = (0..text.lines().count())
             .filter(|&i| self.term.prompt_row(i as u32))
             .collect();
-        (text, prompts)
+        let mut styles = Vec::new();
+        if styled {
+            let palette = self.term.palette();
+            let mut ids = vec![0; usize::from(self.cols)];
+            for (y, _) in text.lines().enumerate() {
+                let mut runs = Vec::new();
+                if self.term.style_ids(y as u32, &mut ids) {
+                    let mut start = 0;
+                    for group in ids.chunk_by(|a, b| a == b) {
+                        let end = start + group.len() as u16;
+                        if group[0] != 0 {
+                            let cell = self.cell_in(palette.as_ref(), true, y as u32, start);
+                            let rgb = |color| match color {
+                                frame::Color::Rgb(r, g, b) => Some([r, g, b]),
+                                _ => None,
+                            };
+                            runs.push(StyleRun {
+                                start,
+                                end,
+                                fg: rgb(cell.fg),
+                                bg: rgb(cell.bg),
+                                attrs: cell.attrs,
+                                underline: cell.underline,
+                                underline_color: rgb(cell.underline_color),
+                            });
+                        }
+                        start = end;
+                    }
+                }
+                styles.push(runs);
+            }
+        }
+        PrimaryHistory {
+            text,
+            prompts,
+            styles,
+        }
     }
 
     fn feed_grid(&mut self, bytes: &[u8]) {
@@ -659,10 +713,10 @@ impl Screen {
     }
 
     pub fn cell(&self, row: u16, col: u16) -> Cell {
-        self.cell_in(self.term.palette().as_ref(), row, col)
+        self.cell_in(self.term.palette().as_ref(), false, row.into(), col)
     }
 
-    fn cell_in(&self, palette: Option<&[[u8; 3]; 256]>, row: u16, col: u16) -> Cell {
+    fn cell_in(&self, palette: Option<&[[u8; 3]; 256]>, history: bool, row: u32, col: u16) -> Cell {
         let resolve = |color: ghostty::Color| match color {
             ghostty::Color::Default => frame::Color::Default,
             ghostty::Color::Rgb([red, green, blue]) => frame::Color::Rgb(red, green, blue),
@@ -673,7 +727,7 @@ impl Screen {
                 })
             }
         };
-        let Some(cell) = self.term.cell(row, col) else {
+        let Some(cell) = self.term.cell(history, row, col) else {
             return Cell {
                 text: String::new(),
                 width: 1,

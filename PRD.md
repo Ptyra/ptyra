@@ -119,11 +119,11 @@ The terminal view uses `view.frame.paint` for colored rows when present and fall
 
 ### Desktop app (M40)
 
-A separate Tauri app for people who would rather click than type, on macOS and Linux. It finds the server at its per-user location or starts one there (section 13, "Desktop app (M40)"), and closing it leaves the server and every shell running. A top bar holds tabs with state dots, a new-tab button, and two toggles that show or hide the navigator and the history drawer, remembered between launches. The left navigator is the tree of workspaces, tabs, and panes with each occupant's state, plus counts of open asks and failed blocks. Clicking a pane shows it: the center draws that pane's cells and takes its keys and paste through `view.show` and `view.input`. Since M42 the center tiles up to four panes ("Split panes (M42)" below). An open ask for a shown pane is a banner above that pane, with one button per declared choice, and only those buttons answer it. With the navigator hidden, the banner and a dot on the tab still show an open ask. The bottom drawer is that pane's block history with search. `unknown` is drawn as unknown. The window's activation calls `view.focus`, and while it is active and the shown pane has `secret` set, macOS secure event input is on. The app's Rust core holds the sockets, the attach secret, and the view token. Its web UI reaches the core only through Tauri's in-process messages, and the app opens no listening port. A full 200x60 repaint is under 8 ms and a keystroke reaches the screen within 16.7 ms, both at p99 on the reference machine.
+A separate Tauri app for people who would rather click than type, on macOS and Linux. It finds the server at its per-user location or starts one there (section 13, "Desktop app (M40)"), and closing it leaves the server and every shell running. A top bar holds tabs with state dots, a new-tab button, and three toggles that show or hide the left, right, and bottom panels, remembered between launches. Each toggle follows the panel assigned to that position in Settings. The left navigator is the tree of workspaces, tabs, and panes with each occupant's state, plus counts of open asks and failed blocks. Clicking a pane shows it: the center draws that pane's cells and takes its keys and paste through `view.show` and `view.input`. Since M42 the center tiles up to four panes ("Split panes (M42)" below). An open ask for a shown pane is a banner above that pane, with one button per declared choice, and only those buttons answer it. With the navigator hidden, the banner and a dot on the tab still show an open ask. The bottom drawer is that pane's block history with search. `unknown` is drawn as unknown. The window's activation calls `view.focus`, and while it is active and the shown pane has `secret` set, macOS secure event input is on. The app's Rust core holds the sockets, the attach secret, and the view token. Its web UI reaches the core only through Tauri's in-process messages, and the app opens no listening port. A full 200x60 repaint is under 8 ms and a keystroke reaches the screen within 16.7 ms, both at p99 on the reference machine.
 
 ### Split panes (M42)
 
-A tab in the desktop app shows one to four panes at once, in at most two columns and two rows. The server owns each tab's arrangement (section 13, `tiles`), and the app draws it with even halves. Each tile is its own view with its own grid connection, so every per-view rule holds per tile: keys and paste go to the shown pane, the earliest grid client showing a pane sizes it, and secret input follows the view. Exactly one tile is focused. Keys and paste go only to it, and clicking a tile focuses it without writing to any PTY. The focused tile's view is the one the window's activation focuses. Each tile has a header with the pane id, its ssh destination or directory, and its agent state (`unknown` stays unknown), plus buttons to split right, split down, zoom, and close. Closing a pane whose block is running asks first. An open ask is a banner over its own pane's tile only. The history drawer and status line follow the focused tile. Clicking a tiled pane in the navigator focuses its tile, and clicking an untiled pane shows it in the focused tile, which changes only that tile's view. A split runs a local shell or, with an ssh destination such as a Tailscale host name, `pane.split` with `ssh` (M29). The app remembers a destination once a shell there reports its host. When an ssh pane ends before that, its tile closes and the status line says the ssh ended before a shell started, and the destination is not remembered. Menu accelerators split right (Cmd-D), split down (Cmd-Shift-D), move focus between tiles (Cmd-Option-Arrow), zoom (Cmd-Shift-Enter), and close (Cmd-Shift-W), and never reach a PTY. A split the arrangement cannot take is disabled and says why. The terminal view and the native window still show one pane.
+A tab in the desktop app shows one to four panes at once, in at most two columns and two rows. The server owns each tab's arrangement (section 13, `tiles`), and the app draws it with even halves. Each tile is its own view with its own grid connection, so every per-view rule holds per tile: keys and paste go to the shown pane, the earliest grid client showing a pane sizes it, and secret input follows the view. Exactly one tile is focused. Keys and paste go only to it, and clicking a tile focuses it without writing to any PTY. The focused tile's view is the one the window's activation focuses. Each tile has a header with the pane id, its ssh destination or directory, and its agent state (`unknown` stays unknown), plus buttons to split right, split down, zoom, and close. Closing a pane whose block is running asks first. An open ask is a banner over its own pane's tile only. The history drawer and status line follow the focused tile. Clicking a tiled pane in the navigator focuses its tile, and clicking an untiled pane shows it in the focused tile, which changes only that tile's view. While a tab is zoomed, showing another pane zooms that pane and keeps the zoomed layout. Unzoom restores every pane in the tab. A split runs a local shell or, with an ssh destination such as a Tailscale host name, `pane.split` with `ssh` (M29). The app remembers a destination once a shell there reports its host. When an ssh pane ends before that, its tile closes and the status line says the ssh ended before a shell started, and the destination is not remembered. Menu accelerators split right (Cmd-D), split down (Cmd-Shift-D), move focus between tiles (Cmd-Option-Arrow), zoom (Cmd-Shift-Enter), and close (Cmd-Shift-W), and never reach a PTY. A split the arrangement cannot take is disabled and says why. The terminal view and the native window still show one pane.
 
 ### Notifications (M43)
 
@@ -270,7 +270,7 @@ Every other action is a control call on the control socket. A view uses these (s
 | Answer an ask | `view.answer { client, token, id, choice }` |
 | Report light or dark | `view.appearance { client, token, appearance }` |
 | Clear its failed badge and done notices | `view.look { client }` |
-| Layout | `pane.create`, `pane.split`, `pane.close`, `pane.move`, `pane.zoom`, `tab.create`, `tab.rename`, `workspace.create` |
+| Layout | `pane.create`, `pane.split`, `pane.close`, `pane.move`, `pane.zoom`, `tab.create`, `tab.rename`, `pane.rename`, `workspace.create`, `workspace.rename` |
 
 Layout calls apply on the server, which broadcasts the layout. Clients do not predict layout. Last writer wins. Closing a pane aborts its running blocks and wakes its waiters. `focus` defaults to false.
 
@@ -561,6 +561,7 @@ JSON-RPC 2.0 on the control socket. Methods map one-to-one onto the command bus.
 ```
 workspace.list
 workspace.create
+workspace.rename      { workspace, title }
 
 pane.list
 pane.create           { cwd?, focus?, ssh?: [ssh options..., destination] }
@@ -575,6 +576,7 @@ pane.zoom             { pane, focus? }
 
 tab.create            { workspace? }
 tab.rename            { tab, title }
+pane.rename           { pane, title }
 
 input.acquire         { pane }
 input.release         { pane }
@@ -600,7 +602,8 @@ task.list
 task.move             { id, column: open|done }
 
 telemetry.opt         { in: true|false }       # needs a stored account
-model.complete        { prompt }
+model.complete        { prompt } or { chat: { base, model, prompt, key?, id?, files? } } or { chat: { subscription: "claude" | "codex" | "grok", prompt, id?, files? } }
+model.cancel          { id }
 
 ask.open              { prompt, occupant?, choices?: [{ label, keys }] }
 ask.list

@@ -1,21 +1,25 @@
-import type { Ask, Block, TreeNode } from "../source.ts";
+import type { RenameTarget } from "./RenameDialog.tsx";
+import type { Ask, TreeNode } from "../source.ts";
 import { stateClass, visibleState } from "./state.ts";
 import { displayAgent } from "./tiles.ts";
 
 export function Navigator({
+  paneColors,
+  onRename,
   tree,
   shown,
   asks,
-  blocks,
+  failures,
   onShow,
 }: {
+  paneColors?: ReadonlyMap<string, string>;
+  onRename?: (target: RenameTarget) => void;
   tree: TreeNode[];
   shown?: string;
   asks: Ask[];
-  blocks: Block[];
+  failures: string[];
   onShow: (pane: string) => void;
 }) {
-  const failed = blocks.filter((block) => block.exit !== null && block.exit !== 0);
   // A blocked occupant already has an open ask, counted under asks.
   const blocked = tree
     .flatMap((node) => node.tabs.flatMap((tab) => tab.panes))
@@ -27,12 +31,21 @@ export function Navigator({
       </div>
       {tree.map((node) => (
         <div key={node.workspace} className="workspace">
-          <div className="workspace-name">{node.workspace}</div>
+          {onRename ? (
+            <button type="button" className="workspace-name" title={`Rename workspace ${node.workspace}`}
+              onClick={() => onRename({ kind: "workspace", id: node.workspace, title: node.name || node.workspace })}>
+              <span>{node.name || node.workspace}</span>
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <path d="M2 14l3.5-.8L14 4.7 11.3 2 2.8 10.5zM9.5 3.8l2.7 2.7" />
+              </svg>
+            </button>
+          ) : <div className="workspace-name">{node.name || node.workspace}</div>}
           {node.tabs
             .filter((tab) => tab.panes.length > 0)
             .map((tab) => (
               <div key={tab.id} className="tab-block">
-                <div className="tab-name">{tab.title}</div>
+                <div className="tab-name" title={onRename && "Double-click to rename tab"}
+                  onDoubleClick={() => onRename?.({ kind: "tab", id: tab.id, title: tab.title })}>{tab.title}</div>
                 {tab.panes.map((pane) => {
                   const agent = displayAgent(pane);
                   const state = visibleState(agent?.state);
@@ -42,11 +55,13 @@ export function Navigator({
                       key={pane.id}
                       type="button"
                       className={pane.id === shown ? "pane on" : "pane"}
+                      title={onRename && (pane.id + " · Double-click to rename pane")}
+                      onDoubleClick={() => onRename?.({ kind: "pane", id: pane.id, title: pane.title ?? pane.id })}
                       onClick={() => onShow(pane.id)}
                     >
-                      <span className={`dot ${stateClass(agent?.state)}`} />
+                      <span className={`dot ${stateClass(agent?.state)}`} style={{ backgroundColor: paneColors?.get(pane.id) }} />
                       <span className="pane-label">
-                        {agent?.name ?? pane.id}
+                        <span className="pane-name">{pane.title ?? agent?.name ?? pane.id}</span>
                         {agent ? (
                           <span
                             className="agent-state"
@@ -68,7 +83,7 @@ export function Navigator({
       <div className="h">
         <span>Needs you</span>
       </div>
-      {asks.length === 0 && failed.length === 0 && blocked.length === 0 ? (
+      {asks.length === 0 && failures.length === 0 && blocked.length === 0 ? (
         <div className="needs empty">Nothing needs you</div>
       ) : (
         <>
@@ -80,22 +95,22 @@ export function Navigator({
               data-testid={`needs-${pane.id}`}
               onClick={() => onShow(pane.id)}
             >
-              <span className="dot wait" />
+              <span className="dot wait" style={{ backgroundColor: paneColors?.get(pane.id) }} />
               {pane.agent?.name} blocked · {pane.id}
             </button>
           ))}
-          {asks.length > 0 ? (
-            <div className="needs">
-              <span className="dot wait" />
-              {asks.length} {asks.length === 1 ? "ask" : "asks"}
-            </div>
-          ) : null}
-          {failed.length > 0 ? (
-            <div className="needs">
-              <span className="dot fail" />
-              {failed.length} failed {failed.length === 1 ? "block" : "blocks"}
-            </div>
-          ) : null}
+          {asks.map(ask => (
+            <button key={ask.id} type="button" className="needs" onClick={() => onShow(ask.pane)}>
+              <span className="dot wait" style={{ backgroundColor: paneColors?.get(ask.pane) }} />
+              Ask · {ask.pane}
+            </button>
+          ))}
+          {failures.map(pane => (
+            <button key={pane} type="button" className="needs" onClick={() => onShow(pane)}>
+              <span className="dot fail" style={{ backgroundColor: paneColors?.get(pane) }} />
+              Failed block · {pane}
+            </button>
+          ))}
         </>
       )}
     </aside>

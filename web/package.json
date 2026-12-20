@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:orca": "tsc --noEmit && vite build -c vite.orca.config.ts",
-    "test": "vitest run",
-    "bench": "node bench/run.mjs"
+    "test": "node --test browser-check.mjs && vitest run",
+    "bench": "node bench/run.mjs",
+    "browser": "cargo build --bin ptyra --bin ptyra-browser && npm run build && node browser.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -28,6 +29,7 @@
     "puppeteer-core": "^26.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   }
 }

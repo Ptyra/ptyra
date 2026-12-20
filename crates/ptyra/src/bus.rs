@@ -19,15 +19,48 @@ struct Event {
 }
 
 // Freeze primary rows while browsing so output cannot move a search result.
-#[derive(Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct Navigation {
     lines: Vec<String>,
+    styles: Vec<Vec<crate::StyleRun>>,
     prompts: Vec<usize>,
+    #[serde(skip)]
     top: usize,
+    #[serde(skip)]
     rows: usize,
 }
 
 impl Navigation {
+    fn append(&mut self, history: crate::PrimaryHistory) {
+        let offset = self.lines.len();
+        self.prompts
+            .extend(history.prompts.into_iter().map(|y| offset + y));
+        self.lines.extend(history.text.lines().map(str::to_owned));
+        self.styles.extend(history.styles);
+    }
+
+    fn trim(&mut self) {
+        // Bound retained text and formatting together, keeping complete rows.
+        let mut budget = 4 * 1024 * 1024usize;
+        let mut start = self.lines.len();
+        while start > 0 {
+            let i = start - 1;
+            let size = self.lines[i].len() + 32 + self.styles[i].len() * 256;
+            let Some(left) = budget.checked_sub(size) else {
+                break;
+            };
+            budget = left;
+            start = i;
+        }
+        self.lines.drain(..start);
+        self.styles.drain(..start);
+        self.prompts = self
+            .prompts
+            .iter()
+            .filter_map(|y| y.checked_sub(start))
+            .collect();
+    }
+
     fn bottom(&self) -> usize {
         self.lines.len().saturating_sub(self.rows)
     }
@@ -97,6 +130,7 @@ pub struct Bus {
     screens: HashMap<String, std::sync::Arc<std::sync::Mutex<crate::Screen>>>,
     /// The tree as last written to `layout.json`, so an unchanged tree is not rewritten.
     saved_layout: String,
+    restored: HashMap<String, Navigation>,
 }
 
 fn first_open(layout: &Layout) -> Option<String> {
@@ -125,7 +159,20 @@ impl Bus {
             } else {
                 layout.retarget(socket);
             }
-            return Self::from_layout(layout);
+            let mut bus = Self::from_layout(layout);
+            let path = saved.with_file_name("scrollback.json");
+            if path.exists() {
+                match std::fs::read(path)
+                    .and_then(|bytes| serde_json::from_slice(&bytes).map_err(std::io::Error::other))
+                {
+                    Ok(saved) => bus.restored = saved,
+                    Err(e) => eprintln!("cannot restore scrollback: {e}"),
+                }
+                bus.restored.retain(|id, nav| {
+                    bus.lives.contains_key(id) && nav.lines.len() == nav.styles.len()
+                });
+            }
+            return bus;
         }
         Self::new(shell, socket, cwd)
     }
@@ -153,6 +200,7 @@ impl Bus {
             next_view: 1,
             primary_log: HashMap::new(),
             saved_layout: String::new(),
+            restored: HashMap::new(),
             account: None,
             secret: HashSet::new(),
             flags: HashMap::new(),
@@ -342,6 +390,42 @@ impl Bus {
         self.advance_primary(id);
     }
 
+    pub fn save_scrollback(&mut self, root: &Path) -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut saved = HashMap::new();
+        for id in self.open_ids() {
+            let mut nav = self.restored.remove(&id).unwrap_or_default();
+            if let Some(screen) = self.screens.get(&id) {
+                nav.append(screen.lock().expect("screen").primary_history(true));
+            }
+            nav.trim();
+            saved.insert(id, nav);
+        }
+        let path = root.join("scrollback.json");
+        if saved.is_empty() {
+            if path.exists() {
+                std::fs::remove_file(path)?;
+            }
+            return Ok(());
+        }
+        let temp = root.join(format!("scrollback.{}.tmp", std::process::id()));
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&temp)?;
+        let result = (|| {
+            file.write_all(&serde_json::to_vec(&saved)?)?;
+            file.sync_all()?;
+            std::fs::rename(&temp, path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(temp);
+        }
+        result
+    }
+
     /// Writes `layout.json` when the tree changed since the last write (M36).
     pub fn save_layout(&mut self, path: &Path) {
         let body = self.layout.to_json();
@@ -528,11 +612,16 @@ impl Bus {
         }
     }
 
-    pub fn status(&self, alt: bool, mouse: bool) -> String {
+    fn status_for(&self, pane: &str, alt: bool, mouse: bool) -> String {
+        let (alt, mouse) = self.screen_flags(pane, alt, mouse);
         self.lives
-            .get(&self.primary)
+            .get(pane)
             .map(|live| live.status(alt, mouse))
             .unwrap_or_else(|| "raw".to_string())
+    }
+
+    pub fn status(&self, alt: bool, mouse: bool) -> String {
+        self.status_for(&self.primary, alt, mouse)
     }
 
     pub fn blocks(&self, pane: &str) -> Vec<Value> {
@@ -858,15 +947,18 @@ impl Bus {
         }
         let rows = params["rows"].as_u64().unwrap_or(0).min(u16::MAX as u64) as usize;
         let snapshot = if rows > 0 && self.view(params).is_some_and(|v| v.navigation.is_none()) {
-            let mut nav = Navigation {
-                rows,
-                ..Default::default()
-            };
-            if let Some(screen) = self.screens.get(self.view_pane(params, &self.primary)) {
+            let pane = self.view_pane(params, &self.primary);
+            let mut nav = self.restored.get(pane).cloned().unwrap_or_default();
+            nav.rows = rows;
+            if let Some(screen) = self.screens.get(pane) {
                 let screen = screen.lock().expect("screen");
-                let (text, prompts) = screen.primary_history();
-                nav.lines = text.lines().map(str::to_owned).collect();
-                nav.prompts = prompts;
+                let previous = nav.lines.len();
+                nav.append(screen.primary_history(params["styles"] == true));
+                // A fresh shell may have only a prompt. Keep restored output above its viewport.
+                let total = previous + screen.term.scrollback_rows() + usize::from(screen.rows);
+                if previous > 0 && nav.lines.len() < total {
+                    nav.lines.resize(total, String::new());
+                }
             } else {
                 nav.lines = self
                     .primary_log
@@ -893,7 +985,12 @@ impl Bus {
                     .saturating_add_signed(params["delta"].as_i64().unwrap_or_default() as isize)
                     .min(nav.bottom())
             };
-            return rpc_ok(id, nav.page());
+            let mut page = nav.page();
+            if params["styles"] == true && nav.top < nav.styles.len() {
+                page["styles"] =
+                    json!(&nav.styles[nav.top..(nav.top + rows).min(nav.styles.len())]);
+            }
+            return rpc_ok(id, page);
         }
         view.navigation = None;
         let offset = params
@@ -1105,10 +1202,34 @@ impl Bus {
     /// off the main loop. `None` for every other method.
     pub fn model_job(request: &str) -> Option<Box<dyn FnOnce() -> String + Send>> {
         let value: Value = serde_json::from_str(request).ok()?;
-        if value.get("method").and_then(|method| method.as_str()) != Some("model.complete") {
+        let method = value.get("method").and_then(|method| method.as_str());
+        if method == Some("model.cancel") {
+            let id = value.get("id").cloned().unwrap_or(Value::Null);
+            let cancel = value["params"]
+                .get("id")
+                .and_then(|id| id.as_str())
+                .unwrap_or("")
+                .to_string();
+            return Some(Box::new(move || {
+                crate::model::cancel(&cancel);
+                rpc_ok(&id, json!({}))
+            }));
+        }
+        if method != Some("model.complete") {
             return None;
         }
         let id = value.get("id").cloned().unwrap_or(Value::Null);
+        if let Some(chat) = value["params"].get("chat").cloned() {
+            return Some(Box::new(move || {
+                match serde_json::from_value(chat)
+                    .map_err(|_| ())
+                    .and_then(crate::model::chat)
+                {
+                    Ok(reply) => rpc_ok(&id, json!({"reply":reply})),
+                    Err(()) => rpc_error(&id, "Rejected"),
+                }
+            }));
+        }
         let prompt = value
             .get("params")
             .and_then(|params| params.get("prompt"))
@@ -1264,8 +1385,11 @@ impl Bus {
                 .get(shown)
                 .map(|screen| screen.lock().expect("screen").paint())
                 .unwrap_or_default();
+            let mut scrollback_rows = self.restored.get(shown).map_or(0, |nav| nav.lines.len());
             let cursor = self.screens.get(shown).map(|screen| {
-                let (row, col, visible) = screen.lock().expect("screen").cursor();
+                let screen = screen.lock().expect("screen");
+                scrollback_rows += screen.term.scrollback_rows();
+                let (row, col, visible) = screen.cursor();
                 json!({"row": row, "col": col, "visible": visible})
             });
             let panes: Vec<Value> = self
@@ -1279,8 +1403,9 @@ impl Bus {
                 "text": text,
                 "paint": paint,
                 "text_pane": shown,
+                "scrollback_rows": scrollback_rows,
                 "shown": shown,
-                "status": self.status(alt, mouse),
+                "status": self.status_for(shown, alt, mouse),
                 "history": self.history(8),
                 "panes": panes,
                 "tree": tree,
@@ -1486,7 +1611,7 @@ impl Bus {
                         .get(&pane.id)
                         .map(|live| live.agent_json())
                         .unwrap_or(Value::Null);
-                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "cwd": pane.cwd, "aborted": pane.aborted, "tiles": pane.tiles, "agent": agent})
+                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "title": pane.title, "cwd": pane.cwd, "aborted": pane.aborted, "tiles": pane.tiles, "agent": agent})
                 })
                 .collect::<Vec<_>>())),
             "pane.create" => {
@@ -1628,13 +1753,21 @@ impl Bus {
                     None => Err("Rejected"),
                 }
             }
-            "tab.rename" => {
+            "workspace.rename" | "tab.rename" | "pane.rename" => {
                 let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or("");
-                let (tab, title) = (text("tab"), text("title"));
-                if tab.is_empty() || title.is_empty() || !self.layout.rename_tab(tab, title) {
+                let kind = method.trim_end_matches(".rename");
+                let target = text(kind);
+                let title = text("title").trim();
+                if title.is_empty() || title.chars().any(char::is_control) {
                     Err("Rejected")
+                } else if match kind {
+                    "workspace" => self.layout.rename_workspace(target, title),
+                    "tab" => self.layout.rename_tab(target, title),
+                    _ => self.layout.rename_pane(target, title),
+                } {
+                    Ok(json!({"id": target, "layout": self.broadcast_layout()}))
                 } else {
-                    Ok(json!({"id": tab, "layout": self.broadcast_layout()}))
+                    Err("Rejected")
                 }
             }
             "block.list" => self.list_blocks(params),

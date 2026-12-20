@@ -1,3 +1,4 @@
+import type { RenameTarget } from "./RenameDialog.tsx";
 import type { MutableRefObject } from "react";
 import { CellCanvas } from "../cells/CellCanvas.tsx";
 import type { Ask, PtyraSource, Screen, TreeNode } from "../source.ts";
@@ -24,9 +25,10 @@ export function slotsFor(
 }
 
 export function Tiles({
+  onRename,
   source,
   tree,
-  asks,
+  asks, paneColors,
   screens,
   focused,
   focusedRef,
@@ -38,9 +40,11 @@ export function Tiles({
   onClose,
   onAnswer,
 }: {
+  onRename: (target: RenameTarget) => void;
   source: PtyraSource;
   tree: TreeNode[];
   asks: Ask[];
+  paneColors: ReadonlyMap<string, string>;
   screens: Record<string, Screen>;
   focused: string | undefined;
   focusedRef: MutableRefObject<string | undefined>;
@@ -89,12 +93,14 @@ export function Tiles({
             data-col={pos?.col ?? 0}
             data-row={pos?.row ?? 0}
             style={{
+              "--accent": paneColors.get(shown),
               gridColumn: `${(pos?.col ?? 0) + 1} / span ${pos?.colSpan ?? 1}`,
               gridRow: `${(pos?.row ?? 0) + 1} / span ${pos?.rowSpan ?? 1}`,
-            }}
+            } as React.CSSProperties}
             onMouseDown={() => onFocus(slot, shown)}
           >
             <TileHeader
+              onRename={onRename}
               pane={pane}
               shown={shown}
               canRight={canSplit(tiles, splitPane, "right")}

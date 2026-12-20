@@ -461,6 +461,67 @@ fn each_tile_sizes_its_pane() {
     wait_size(&s, &b, &p2, "30 40");
 }
 #[test]
+fn scroll_reads_previous_output_and_releases_the_snapshot() {
+    let s = Server::new();
+    let v = s.session();
+    let pane = first_pane(&s);
+    wait_prompt(&s, &pane);
+    v.send_keys("printf '\\033[38;2;12;34;56;44mRED\\033[0m\\n'; seq 120\r")
+        .unwrap();
+    wait_until(8, || {
+        live_text(&s, &pane)
+            .lines()
+            .any(|line| line.trim() == "120")
+    });
+    wait_prompt(&s, &pane);
+    let bottom = v.scroll(10, 0).unwrap();
+    let first = v.scroll(10, -200).unwrap();
+    assert_eq!(first["top"], 0);
+    assert!(first["lines"].as_array().unwrap().contains(&json!("2")));
+    let row = first["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|line| line == "RED")
+        .unwrap();
+    let run = &first["styles"][row][0];
+    assert_eq!(run["fg"], json!([12, 34, 56]));
+    assert!(run["bg"].is_array());
+    assert_eq!(run["end"], 3);
+    assert_eq!(v.scroll(10, 200).unwrap(), bottom);
+    assert!(v.scroll(0, 0).unwrap().is_null());
+    drop(v);
+    for _ in 0..2 {
+        s.stop();
+        wait_until(4, || !s.0.state.join("c.pid").exists());
+        let restored = s.session();
+        wait_prompt(&s, &pane);
+        let page = restored.scroll(200, -200).unwrap();
+        let lines = page["lines"].as_array().unwrap();
+        assert_eq!(lines.iter().filter(|line| *line == "RED").count(), 1);
+        assert_eq!(page["styles"][row][0], *run);
+        assert!(!live_text(&s, &pane).contains("RED"));
+    }
+}
+#[test]
+fn secondary_prompt_shows_typing_after_interrupt() {
+    let s = Server::new();
+    let (_, pane, a, b, _rx_a, rx) = two_tiles(&s);
+    // The old prompt can still satisfy pane.wait_for until the shell handles Ctrl+C.
+    b.send_keys("\x03").unwrap();
+    wait_until(8, || {
+        live_text(&s, &pane)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count()
+            >= 2
+    });
+    wait_prompt(&s, &pane);
+    a.send_keys("primary").unwrap();
+    b.send_keys("pwd").unwrap();
+    wait(&rx, 8, |u| u["shown"] == pane && u["editor"] == "pwd");
+}
+#[test]
 fn tile_keys_reach_only_their_pane() {
     let s = Server::new();
     let (p1, p2, a, b, _rx_a, _rx_b) = two_tiles(&s);
@@ -494,6 +555,41 @@ fn second_client_does_not_resize_a_tiled_pane() {
         "{}",
         live_text(&s, &p1)
     );
+}
+#[test]
+fn names_survive_restart_and_leave_ids_unchanged() {
+    let s = Server::new();
+    let v = s.session();
+    let pane = first_pane(&s);
+    let tab = s.call("pane.list", json!({}))[0]["tab"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let workspace = s.call("workspace.list", json!({}))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    v.rename("workspace", &workspace, "Projects").unwrap();
+    assert!(v.rename("workspace", "missing", "Other").is_err());
+    assert!(v.rename("workspace", &workspace, "  ").is_err());
+    assert_eq!(s.call("workspace.list", json!({}))[0]["name"], "Projects");
+    v.rename("tab", &tab, "Backend").unwrap();
+    v.rename("pane", &pane, "API logs").unwrap();
+    assert!(v.rename("pane", &pane, "  ").is_err());
+    assert!(v.rename("pane", "missing", "Other").is_err());
+    s.stop();
+    wait_until(4, || !s.0.state.join("c.pid").exists());
+    let restored = s.session();
+    let rx = restored.updates();
+    wait(&rx, 8, |u| {
+        let t = &u["tree"][0]["tabs"][0];
+        u["tree"][0]["workspace"] == workspace
+            && u["tree"][0]["name"] == "Projects"
+            && t["id"] == tab
+            && t["title"] == "Backend"
+            && t["panes"][0]["id"] == pane
+            && t["panes"][0]["title"] == "API logs"
+    });
 }
 #[test]
 fn tree_carries_tiles() {

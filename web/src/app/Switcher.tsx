@@ -22,7 +22,7 @@ function rowOf(found: Located, need?: Need): Row {
   const agent = displayAgent(found.pane);
   return {
     pane: found.pane.id,
-    name: agent?.name ?? found.pane.id,
+    name: found.pane.title ?? agent?.name ?? found.pane.id,
     where: paneWhere(found.pane) ?? "",
     tab: tabLabel(found.tab),
     reason: need?.text,
@@ -40,6 +40,7 @@ function haystack(found: Located): string[] {
   const agent = displayAgent(found.pane);
   return [
     found.pane.id,
+    found.pane.title ?? "",
     agent?.name ?? "",
     found.pane.host ?? "",
     found.pane.ssh ?? "",

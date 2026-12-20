@@ -1,3 +1,5 @@
+mod chat;
+pub use chat::{chat_action, ChatAction};
 mod env;
 mod location;
 mod notifications;
@@ -34,6 +36,8 @@ pub struct Update {
     pub secret: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scrollback_rows: Option<u64>,
 }
 
 /// Pending prompt-editor text from a `view.frame` `status` string.
@@ -54,6 +58,8 @@ pub struct Status {
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct TreeNode {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub workspace: String,
     pub tabs: Vec<Tab>,
 }
@@ -81,6 +87,8 @@ pub struct ReportedAgent {
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Pane {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,

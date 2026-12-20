@@ -17,6 +17,43 @@ cargo build -p ptyra
 
 Running it again after a finished emulator build does nothing.
 
+## Rename workspaces, tabs and panes
+
+Click the workspace name in the navigator to rename it. Double-click a tab or click the pane name in its header. You can also double-click either name in the navigator. Enter saves the name and Escape cancels. Names are shared across clients and persist across restarts. Scripts continue to use the original IDs.
+
+## Border colors
+
+Open Settings with the sliders button at the top right. Pick a swatch or use the square color picker for each pane position, the navigator, and history. Save applies the choices across tabs. Other open clients load the shared preferences when reopened. Reset defaults then Save restores the theme colors.
+
+## Chat and panels
+
+In Settings, choose Panels to move Navigator, Chat and History between left, right and bottom or hide a panel. Drag the inner edges to resize. The toolbar's left, right and bottom icons show or hide whichever panel is assigned to that position.
+
+Chat follows the active pane. Terminal sends the text and Enter to that pane. Shift+Enter inserts a newline. Paste an image or use the + button to add files; Terminal receives the saved file paths. The play button sends, and the stop button cancels a reply that is still running. Use the terminal directly for passwords and verification codes. Ptyra stores successful Chat exchanges, including text sent to the terminal, in a local `chat.sqlite` file with owner-only permissions. Each pane restores its own messages after restart. Drafts and destination selections last until the window closes or reloads.
+
+For a subscription, open Providers, select Claude Code, Codex or Grok, and choose Sign in and open. Complete the provider’s verification in the new tab or its browser window. Verify and open checks an existing login before launching the CLI. The corresponding official CLI must be installed on your shell PATH. After signing in, choose Claude Code, ChatGPT · Codex or Grok under Subscriptions in Chat for a direct reply with the CLI’s default model. Each request sends just the submitted prompt and waits up to about a minute. You can close the login tab. To use an interactive CLI, choose Terminal in its tab. Interactive sessions end when the server restarts.
+
+In Settings, choose AI providers and add a name, base URL and comma-separated model IDs. Ptyra appends `/chat/completions` to the base URL. Use HTTPS or a loopback HTTP endpoint. Ptyra stores keys in macOS Keychain or Linux Secret Service via secret-tool. Use Forget key and Save to delete one. Changing a provider name or base URL requires reentering its key. Selecting a model sends just the submitted message to that provider. The reply stays in Chat. Neither shell output nor prior messages are included.
+
+## Desktop and browser scrollback
+
+Scroll vertically or use Shift+Page Up and Shift+Page Down. Escape returns to live output. Each pane has its own history.
+
+On a clean server shutdown, ptyra saves recent primary-screen text and colors for open panes in a private `scrollback.json` in the state directory. A restart places those rows above the new shell. They are never sent as input. The saved output can contain sensitive text printed by programs. Older rows are trimmed to bound storage. A force quit or crash can lose output since the last clean shutdown.
+
+## Browser terminal
+
+From a terminal outside ptyra, run these commands after the first build.
+
+```sh
+npm --prefix web ci
+npm --prefix web run browser
+```
+
+Open the private link printed by the launcher. Keep the link private because it grants shell access. The launcher listens only on this machine. It connects to the desktop server or starts it if needed. With both views on the same pane, the first view controls its size.
+
+Press Ctrl+C in the launcher to stop browser access. The shells keep running. The Vite development server on port 5173 does not grant shell access.
+
 ## Start
 
 ```sh

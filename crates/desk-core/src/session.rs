@@ -90,6 +90,30 @@ impl Drop for Session {
     }
 }
 impl Session {
+    pub fn complete(mut chat: Value) -> Result<String> {
+        let timeout = if chat.get("subscription").is_some() {
+            64
+        } else {
+            crate::chat::supply_key(&mut chat)?;
+            25
+        };
+        let mut rpc = Rpc::connect(&location())?;
+        rpc.0
+            .get_mut()
+            .set_read_timeout(Some(Duration::from_secs(timeout)))?;
+        let result = rpc.call("model.complete", json!({"chat":chat}))?;
+        result["reply"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| Error::other("Missing reply"))
+    }
+
+    pub fn cancel(id: &str) -> Result<()> {
+        let mut rpc = Rpc::connect(&location())?;
+        rpc.call("model.cancel", json!({"id": id}))?;
+        Ok(())
+    }
+
     pub fn attach(loc: &Location) -> Result<Self> {
         let mut rpc = Rpc::connect(loc)?;
         let pid = fs::canonicalize(loc.control.with_added_extension("pid"))?;
@@ -157,6 +181,13 @@ impl Session {
         self.view("view.focus", json!({}))?;
         Ok(())
     }
+    pub fn scroll(&self, rows: u16, delta: i32) -> Result<Value> {
+        let page = self.view(
+            "view.scroll",
+            json!({"rows": rows, "delta": delta, "styles": true}),
+        )?;
+        Ok(if rows == 0 { Value::Null } else { page })
+    }
     pub fn send_keys(&self, keys: &str) -> Result<()> {
         self.view("view.input", json!({"keys":keys}))?;
         Ok(())
@@ -175,6 +206,19 @@ impl Session {
             "{}",
             json!({"resize":{"rows":rows,"cols":cols}})
         )
+    }
+    pub fn rename(&self, kind: &str, id: &str, title: &str) -> Result<()> {
+        let method = match kind {
+            "workspace" => "workspace.rename",
+            "tab" => "tab.rename",
+            "pane" => "pane.rename",
+            _ => return Err(Error::other("Invalid rename target")),
+        };
+        self.rpc
+            .lock()
+            .unwrap()
+            .call(method, json!({(kind): id, "title": title}))?;
+        Ok(())
     }
     pub fn create_tab(&self) -> Result<String> {
         let mut rpc = self.rpc.lock().unwrap();
@@ -386,6 +430,7 @@ fn read_frames(
                         })
                     });
                 panes.push(Pane {
+                    title: p["title"].as_str().map(str::to_owned),
                     id,
                     cwd: info["cwd"].as_str().map(str::to_owned),
                     occupant: occupant.map(|a| a.name.clone()),
@@ -413,6 +458,7 @@ fn read_frames(
                 node.tabs.push(tab)
             } else {
                 tree.push(TreeNode {
+                    name: t["workspace_name"].as_str().map(str::to_owned),
                     workspace,
                     tabs: vec![tab],
                 })
@@ -443,6 +489,7 @@ fn read_frames(
                 message: None,
             }),
             secret: frame["secret"].as_bool(),
+            scrollback_rows: frame["scrollback_rows"].as_u64(),
             editor: frame["status"].as_str().and_then(editor_from_status),
         };
         if tx.send(update).is_err() {

@@ -138,7 +138,7 @@ export function Panel({ plugin }: { plugin?: OrcaPlugin }) {
             tree={tree}
             shown={shown}
             asks={asks}
-            blocks={blocks}
+            failures={[]}
             onShow={(pane) => {
               void source.show?.(pane);
             }}

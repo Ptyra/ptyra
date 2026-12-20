@@ -1,4 +1,4 @@
-import type { Cell, Color, Screen } from "../source.ts";
+import type { Cell, Color, HistoryStyle, Screen } from "../source.ts";
 import { atlasFor, makeBatch, pushGlyph, type GlyphBatch } from "./atlas.ts";
 
 export type Metrics = { cellW: number; cellH: number; font: string; dpr?: number };
@@ -222,6 +222,36 @@ function clusterWidth(cluster: string): 0 | 1 | 2 {
     return 2;
   }
   return 1;
+}
+
+function historyColor(rgb: HistoryStyle["fg"]): Color {
+  return rgb ? { kind: "rgb", r: rgb[0], g: rgb[1], b: rgb[2] } : { kind: "default" };
+}
+
+export function historyScreen(live: Screen, lines: string[], styles?: HistoryStyle[][]): Screen {
+  const cols = colsOf(live);
+  const blank = blankCell();
+  const rows = lines.map((line, y) => {
+    const row: Cell[] = [];
+    for (const cluster of graphemes(line)) {
+      const width = clusterWidth(cluster);
+      if (row.length + width > cols) break;
+      if (!width) continue;
+      row.push(editorCell(cluster, width));
+      if (width === 2) row.push(editorCell("", 0));
+    }
+    while (row.length < cols) row.push(blank);
+    for (const run of styles?.[y] ?? []) {
+      const fg = historyColor(run.fg);
+      const bg = historyColor(run.bg);
+      const underline = { style: run.underline, color: historyColor(run.underline_color) };
+      for (let x = run.start; x < Math.min(cols, run.end); x++) {
+        row[x] = { ...row[x], fg, bg, attrs: run.attrs, underline };
+      }
+    }
+    return row;
+  });
+  return { ...live, rows, cursor: undefined };
 }
 
 /// Overlay the prompt editor's pending text at the shell cursor.

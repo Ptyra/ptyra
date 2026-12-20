@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./cells.css";
+import { terminalSelection } from "./selection.ts";
 import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
 import { createGlPainter, type GlPainter } from "./gl.ts";
-import { collectDirtyRows, defaultBackground, drawRows, withEditor, type Metrics } from "./render.ts";
+import { collectDirtyRows, defaultBackground, drawRows, historyScreen, withEditor, type Metrics } from "./render.ts";
 
 export type PaintNotice = {
   screen: Screen;
@@ -142,9 +143,12 @@ export function CellCanvas({
     if (!wrap || !canvas || !input) {
       return;
     }
+    const viewport = wrap.parentElement!;
+    const spacer = wrap.nextElementSibling as HTMLElement;
     lastRef.current = null;
     rawRef.current = null;
     editorRef.current = null;
+    const selection = terminalSelection(canvas, input, () => lastRef.current, () => metricsRef.current);
     const painter: GlPainter | null = createGlPainter(canvas);
     const ctx = painter ? null : canvas.getContext("2d");
 
@@ -154,15 +158,37 @@ export function CellCanvas({
     let lastCssH = "";
     const dirty: number[] = [];
 
+    let history: Screen | undefined;
+    let navigation: { bottom?: number; delta: number; busy: boolean } | undefined;
+    let pixels = 0;
+    let available = 0;
+    let offset = 0;
+    const visibleRows = (screen: Screen) =>
+      Math.min(screen.rows.length, Math.floor(box.height / (metricsRef.current?.cellH ?? 18)) || screen.rows.length);
+    const syncScroll = (distance: number) => {
+      const live = rawRef.current;
+      const extra = live ? live.rows.length - visibleRows(live) : 0;
+      const height = metricsRef.current?.cellH ?? 18;
+      const total = navigation?.bottom ?? available + extra;
+      spacer.style.height = total * height + "px";
+      offset = distance;
+      viewport.scrollTop = (total - distance) * height;
+    };
     const paint = (screen: Screen) => {
       rawRef.current = screen;
-      screen = withEditor(screen, editorRef.current);
+      screen = history ?? withEditor(screen, editorRef.current);
       const t0 = paintNotice ? performance.now() : 0;
       const dpr = currentDpr();
       let metrics = metricsRef.current;
       if (!metrics || metrics.dpr !== dpr) {
         metrics = measure(dpr);
         metricsRef.current = metrics;
+      }
+      const visible = visibleRows(screen);
+      if (!history && screen.rows.length > visible) {
+        const first = Math.max(0, (screen.cursor?.row ?? screen.rows.length - 1) + 1 - visible);
+        screen = { ...screen, rows: screen.rows.slice(first, first + visible),
+          cursor: screen.cursor && { ...screen.cursor, row: screen.cursor.row - first } };
       }
       const cols = colsOf(screen);
       const width = Math.max(cols * metrics.cellW, box.width || 0);
@@ -208,6 +234,7 @@ export function CellCanvas({
         last.rows.length !== screen.rows.length ||
         !paletteEqual(last.palette, screen.palette);
 
+      if (full || last?.seq !== screen.seq) selection.clear();
       collectDirtyRows(last, screen, full, dirty);
       if (painter) {
         if (full || dirty.length > 0) {
@@ -261,6 +288,73 @@ export function CellCanvas({
       input.value = "";
     };
     const targetPane = () => pane ?? rawRef.current?.pane ?? "";
+    const resume = () => {
+      pixels = 0;
+      if (!navigation) return;
+      navigation = undefined;
+      history = undefined;
+      delete wrap.dataset.scrollback;
+      syncScroll(0);
+      void source.scroll?.(targetPane(), 0, 0).catch(() => {});
+      if (rawRef.current) paint(rawRef.current);
+    };
+
+    const scroll = async (delta: number) => {
+      const live = rawRef.current;
+      if (!source.scroll || !live?.rows.length || (!navigation && delta >= 0)) return;
+      const nav = navigation ??= { delta: 0, busy: false };
+      nav.delta += delta;
+      if (nav.busy) return;
+      nav.busy = true;
+      const rows = visibleRows(live);
+      try {
+        // The first pull freezes this view at the bottom. Coalesce wheel events while awaiting a page.
+        if (nav.bottom === undefined) {
+          const bottom = await source.scroll(live.pane, rows, 0);
+          if (navigation !== nav || !bottom) return;
+          nav.bottom = bottom.top;
+          if (!bottom.top) return resume();
+        }
+        while (nav.delta && navigation === nav) {
+          const step = nav.delta;
+          nav.delta = 0;
+          const page = await source.scroll(live.pane, rows, step);
+          if (navigation !== nav || !page) return;
+          if (page.top >= nav.bottom) return resume();
+          selection.clear();
+          history = historyScreen(live, page.lines, page.styles);
+          wrap.dataset.scrollback = String(nav.bottom - page.top);
+          if (!nav.delta) syncScroll(nav.bottom - page.top);
+          paint(rawRef.current!);
+        }
+      } catch (error) {
+        if (navigation === nav) {
+          resume();
+          console.warn("Unable to read terminal scrollback", error);
+        }
+      } finally {
+        nav.busy = false;
+      }
+    };
+
+    const onScroll = () => {
+      const height = metricsRef.current?.cellH ?? 18;
+      const distance = Math.round((viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop) / height);
+      const delta = offset - Math.max(0, distance);
+      offset -= delta;
+      if (delta) void scroll(delta);
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!source.scroll || event.ctrlKey || !event.deltaY) return;
+      if (available && viewport.scrollHeight > viewport.clientHeight) return;
+      event.preventDefault();
+      const height = metricsRef.current?.cellH ?? 18;
+      pixels += event.deltaY * (event.deltaMode === 1 ? height : event.deltaMode === 2 ? box.height : 1);
+      const delta = Math.trunc(pixels / height);
+      pixels -= delta * height;
+      if (delta) void scroll(delta);
+    };
+
     const keysAllowed = () => {
       if (focusedRef && pane) {
         return focusedRef.current === pane;
@@ -268,6 +362,7 @@ export function CellCanvas({
       return focused;
     };
     const sendText = (text: string) => {
+      resume();
       if (text && keysAllowed()) {
         const target = targetPane();
         if (target) {
@@ -277,9 +372,22 @@ export function CellCanvas({
       clearInput();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey) {
+      if (selection.copyShortcut(event) || event.metaKey) {
         return;
       }
+      if (["Control", "Shift", "Alt"].includes(event.key)) return;
+      selection.clear();
+      if (source.scroll && event.shiftKey && (event.key === "PageUp" || event.key === "PageDown")) {
+        event.preventDefault();
+        void scroll((event.key === "PageUp" ? -1 : 1) * (rawRef.current?.rows.length ?? 1));
+        return;
+      }
+      if (navigation && (event.key === "Escape" || event.key === "End")) {
+        event.preventDefault();
+        resume();
+        return;
+      }
+      resume();
       const keys = specialKeys(event);
       if (keys === null) {
         return;
@@ -310,6 +418,8 @@ export function CellCanvas({
       sendText(text);
     };
     const onPaste = (event: ClipboardEvent) => {
+      resume();
+      selection.clear();
       event.preventDefault();
       holdInput();
       clearInput();
@@ -358,6 +468,8 @@ export function CellCanvas({
       setGeneration((n) => n + 1);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
+    viewport.addEventListener("scroll", onScroll);
+    wrap.addEventListener("wheel", onWheel, { passive: false });
     wrap.addEventListener("mousedown", focusInput);
     input.addEventListener("keydown", onKey);
     input.addEventListener("input", onInput);
@@ -369,6 +481,7 @@ export function CellCanvas({
         ? null
         : new ResizeObserver(() => {
             reportSize();
+            if (!navigation) syncScroll(0);
             if (rawRef.current) {
               paint(rawRef.current);
             }
@@ -380,9 +493,15 @@ export function CellCanvas({
     let lastPane: string | null = null;
     let lastShown: string | null = null;
     const unsub = source.subscribe((update) => {
+      const owner = update.pane ?? update.screen?.pane ?? update.shown;
+      if (pane && owner && owner !== pane) return;
+      if (update.scrollback_rows !== undefined && available !== update.scrollback_rows) {
+        available = update.scrollback_rows;
+        if (!navigation) syncScroll(0);
+      }
       if (update.editor !== undefined) {
         editorRef.current = update.editor;
-      } else if (update.status !== undefined) {
+      } else if (update.shown !== undefined || update.status !== undefined) {
         editorRef.current = null;
       }
       const screenPane = update.screen?.pane;
@@ -398,7 +517,10 @@ export function CellCanvas({
         lastShown = update.shown;
       }
       if (update.screen && (!pane || update.screen.pane === pane)) {
+        if (history && (history.rows.length !== visibleRows(update.screen) || colsOf(history) !== colsOf(update.screen))) resume();
+        const resized = rawRef.current?.rows.length !== update.screen.rows.length;
         paint(update.screen);
+        if (resized && !navigation) syncScroll(0);
       } else if (rawRef.current && (update.editor !== undefined || update.status !== undefined)) {
         paint(rawRef.current);
       }
@@ -408,6 +530,10 @@ export function CellCanvas({
       input.focus();
     }
     return () => {
+      viewport.removeEventListener("scroll", onScroll);
+      wrap.removeEventListener("wheel", onWheel);
+      resume();
+      selection.dispose();
       unsub();
       observer?.disconnect();
       dprQuery?.removeEventListener("change", onDpr);
@@ -434,23 +560,26 @@ export function CellCanvas({
   }, [focused]);
 
   return (
-    <div ref={wrapRef} className="pane-canvas-wrap">
-      <canvas
-        key={generation}
-        ref={canvasRef}
-        data-testid={pane ? `pane-canvas-${pane}` : "pane-canvas"}
-      />
-      <textarea
-        key={`input-${generation}`}
-        ref={inputRef}
-        className="pane-input"
-        data-testid={focused ? "pane-input" : pane ? `pane-input-${pane}` : "pane-input"}
-        aria-label="Terminal input"
-        autoCapitalize="off"
-        autoComplete="off"
-        autoCorrect="off"
-        spellCheck={false}
-      />
+    <div className="terminal-viewport">
+      <div ref={wrapRef} className="pane-canvas-wrap">
+        <canvas
+          key={generation}
+          ref={canvasRef}
+          data-testid={pane ? `pane-canvas-${pane}` : "pane-canvas"}
+        />
+        <textarea
+          key={`input-${generation}`}
+          ref={inputRef}
+          className="pane-input"
+          data-testid={focused ? "pane-input" : pane ? `pane-input-${pane}` : "pane-input"}
+          aria-label="Terminal input"
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+      </div>
+      <div aria-hidden="true" />
     </div>
   );
 }

@@ -330,3 +330,78 @@ describe("CellCanvas", () => {
     expect(source.sent).toEqual(["\r"]);
   });
 });
+
+it("highlights a reverse drag and copies only on explicit copy", () => {
+  stubCanvas();
+  const view = promptScreen();
+  view.rows[0] = [cell("A"), { ...cell("漢"), width: 2 }, { ...cell(""), width: 0 }, ...view.rows[0].slice(3)];
+  view.rows[1][0] = cell("B");
+  render(<CellCanvas source={stubSource({ subscribe(listener) {
+    listener({ screen: view });
+    return () => {};
+  } })} />);
+  const input = screen.getByTestId("pane-input");
+  const drag = (type: string, x: number, y: number) =>
+    input.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+  drag("mousedown", 8, 20);
+  drag("mousemove", 16, 5);
+  drag("mouseup", 16, 5);
+  expect(document.querySelectorAll(".terminal-selection > div")).toHaveLength(2);
+  const copied: string[] = [];
+  const copy = () => {
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { setData: (_type: string, value: string) => copied.push(value) },
+    });
+    input.dispatchEvent(event);
+  };
+  copy();
+  expect(copied).toEqual(["漢\nB"]);
+  drag("mousedown", 8, 20);
+  drag("mouseup", 8, 20);
+  copy();
+  expect(copied).toHaveLength(1);
+});
+
+it("scrolls the shown pane and consumes Escape without sending it to the shell", async () => {
+  stubCanvas();
+  const source = inputSource();
+  const requests: unknown[] = [];
+  source.scroll = async (pane, rows, delta) => {
+    requests.push([pane, rows, delta]);
+    return rows ? { top: 10 + delta, lines: ["one", "two", "three", "four"] } : null;
+  };
+  render(<CellCanvas source={source} />);
+  const input = screen.getByTestId("pane-input");
+  const wrap = input.parentElement!;
+  input.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -36 }));
+  await waitFor(() => expect(wrap.dataset.scrollback).toBe("2"));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(wrap.dataset.scrollback).toBeUndefined();
+  expect(requests).toEqual([["p1", 4, 0], ["p1", 4, -2], ["p1", 0, 0]]);
+  expect(source.sent).toEqual([]);
+});
+
+it("maps the native scrollbar to retained rows and follows live output at the bottom", async () => {
+  stubCanvas();
+  const source = inputSource();
+  const subscribe = source.subscribe;
+  source.subscribe = (listener) => {
+    const stop = subscribe(listener);
+    listener({ pane: "p1", scrollback_rows: 20 });
+    return stop;
+  };
+  source.scroll = async (_pane, rows, delta) =>
+    rows ? { top: 20 + delta, lines: ["first", "second", "third", "fourth"] } : null;
+  render(<CellCanvas source={source} />);
+  const wrap = screen.getByTestId("pane-input").parentElement!;
+  const viewport = wrap.parentElement!;
+  Object.defineProperties(viewport, { clientHeight: { value: 72 }, scrollHeight: { value: 432 } });
+  expect(viewport.scrollTop).toBe(360);
+  viewport.scrollTop = 180;
+  viewport.dispatchEvent(new Event("scroll"));
+  await waitFor(() => expect(wrap.dataset.scrollback).toBe("10"));
+  viewport.scrollTop = 360;
+  viewport.dispatchEvent(new Event("scroll"));
+  await waitFor(() => expect(wrap.dataset.scrollback).toBeUndefined());
+});

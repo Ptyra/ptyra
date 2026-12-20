@@ -1,8 +1,10 @@
+import type { RenameTarget } from "./RenameDialog.tsx";
 import type { TreePane } from "../source.ts";
 import { displayAgent, paneWhere, SPLIT_FULL } from "./tiles.ts";
 import { stateClass, visibleState } from "./state.ts";
 
 export function TileHeader({
+  onRename,
   pane,
   shown,
   canRight,
@@ -12,6 +14,7 @@ export function TileHeader({
   onZoom,
   onClose,
 }: {
+  onRename: (target: RenameTarget) => void;
   pane: TreePane | undefined;
   shown: string;
   canRight: boolean;
@@ -26,8 +29,12 @@ export function TileHeader({
   const state = visibleState(agent?.state);
   return (
     <div className="tile-header" data-testid={`tile-header-${shown}`}>
-      <span className="tile-id">{shown}</span>
-      {host ? <span className="tile-host">{host}</span> : null}
+      <button type="button" className="tile-id" title={"Rename pane " + shown}
+        aria-label={"Rename pane " + shown}
+        onClick={() => onRename({ kind: "pane", id: shown, title: pane?.title ?? shown })}>
+        {pane?.title ?? shown}
+      </button>
+      {host ? <span className="tile-host" title={host}>{host}</span> : null}
       {agent ? (
         <span
           className={`agent-state ${stateClass(agent.state)}`}

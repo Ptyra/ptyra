@@ -259,6 +259,150 @@ fn a_slow_model_does_not_stall_the_server_or_show_the_key() {
     assert!(reply.contains("model-reply-token"), "{reply}");
 }
 
+#[test]
+fn a_claude_subscription_reply_stays_off_the_pane() {
+    let dir = scratch("claude");
+    let bin = dir.join("bin");
+    fs::create_dir(&bin).expect("bin");
+    let argv = dir.join("argv");
+    let claude = bin.join("claude");
+    fs::write(
+        &claude,
+        format!(
+            "#!/bin/sh\n\
+             printf '%s\\n' \"$@\" > '{}'\n\
+             if [ \"$1\" = auth ] && [ \"$2\" = status ]; then\n\
+               printf '%s\\n' '{{\"loggedIn\":true,\"authMethod\":\"claude.ai\"}}'\n\
+               exit 0\n\
+             fi\n\
+             printf 'claude-reply-token:'\n\
+             cat\n",
+            argv.display()
+        ),
+    )
+    .expect("claude");
+    let mut perms = fs::metadata(&claude).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&claude, perms).expect("chmod");
+
+    let socket = format!(
+        "{}/ptyra-m22c-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
+    let _ = fs::remove_file(&socket);
+    let shell = dir.join("shell.sh");
+    fs::write(&shell, "#!/bin/sh\nprintf '\\033]133;A\\007'\nsleep 60\n").expect("shell");
+    let mut perms = fs::metadata(&shell).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&shell, perms).expect("chmod");
+
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+        .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state-claude"))
+        .env("SHELL", &shell)
+        .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
+        .env("PTYRA_SOCKET", &socket)
+        .env("PATH", &path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("serve");
+    let _keep = Reap(server);
+    wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+    wait_until(
+        || rpc(&socket, 1, "view.frame", "{}").contains("\"status\":\"edit"),
+        "prompt",
+    );
+
+    let reply = rpc(
+        &socket,
+        2,
+        "model.complete",
+        r#"{"chat":{"subscription":"claude","prompt":"claude-prompt-token"}}"#,
+    );
+    assert!(
+        reply.contains("claude-reply-token:claude-prompt-token"),
+        "{reply}"
+    );
+    let seen = fs::read_to_string(&argv).unwrap_or_default();
+    assert!(seen.contains("--print"), "{seen}");
+    assert!(!seen.contains("claude-prompt-token"), "{seen}");
+    let screen = rpc(&socket, 3, "pane.read", r#"{"target":"live"}"#);
+    assert!(!screen.contains("claude-reply-token"), "{screen}");
+    assert!(!screen.contains("claude-prompt-token"), "{screen}");
+}
+
+#[test]
+fn a_claude_api_login_is_rejected() {
+    let dir = scratch("claude-api");
+    let bin = dir.join("bin");
+    fs::create_dir(&bin).expect("bin");
+    let claude = bin.join("claude");
+    fs::write(
+        &claude,
+        "#!/bin/sh\n\
+         if [ \"$1\" = auth ] && [ \"$2\" = status ]; then\n\
+           printf '%s\\n' '{\"loggedIn\":true,\"authMethod\":\"api_key\"}'\n\
+           exit 0\n\
+         fi\n\
+         echo should-not-run\n",
+    )
+    .expect("claude");
+    let mut perms = fs::metadata(&claude).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&claude, perms).expect("chmod");
+
+    let socket = format!(
+        "{}/ptyra-m22k-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
+    let _ = fs::remove_file(&socket);
+    let shell = dir.join("shell.sh");
+    fs::write(&shell, "#!/bin/sh\nprintf '\\033]133;A\\007'\nsleep 60\n").expect("shell");
+    let mut perms = fs::metadata(&shell).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&shell, perms).expect("chmod");
+
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+        .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state-claude-api"))
+        .env("SHELL", &shell)
+        .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
+        .env("PTYRA_SOCKET", &socket)
+        .env("PATH", &path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("serve");
+    let _keep = Reap(server);
+    wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+
+    let reply = rpc(
+        &socket,
+        2,
+        "model.complete",
+        r#"{"chat":{"subscription":"claude","prompt":"hello"}}"#,
+    );
+    assert!(reply.contains("Rejected"), "{reply}");
+    assert!(!reply.contains("should-not-run"), "{reply}");
+}
+
 fn latest_tick(screen: &str) -> u64 {
     screen
         .split("tick-")

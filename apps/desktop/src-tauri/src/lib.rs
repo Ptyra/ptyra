@@ -105,6 +105,9 @@ fn merge_update(dst: &mut Update, src: Update) {
     } else if src.editor.is_some() {
         dst.editor = src.editor;
     }
+    if src.scrollback_rows.is_some() {
+        dst.scrollback_rows = src.scrollback_rows;
+    }
     if src.shown.is_some() {
         dst.shown = src.shown;
     }
@@ -163,6 +166,7 @@ fn tag_update(primary: bool, update: Update) -> Update {
         blocks: update.blocks,
         shown: update.shown,
         secret: update.secret,
+        scrollback_rows: update.scrollback_rows,
         editor: update.editor.clone(),
         ..Update::default()
     };
@@ -568,6 +572,18 @@ fn close_tile(pane: String, state: State<AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn scroll(
+    pane: String,
+    rows: u16,
+    delta: i32,
+    state: State<AppState>,
+) -> Result<serde_json::Value, String> {
+    state.with_tile(&pane, |session| {
+        session.scroll(rows, delta).map_err(|e| e.to_string())
+    })
+}
+
+#[tauri::command]
 fn send_keys(pane: String, keys: String, state: State<AppState>) -> Result<(), String> {
     state.with_tile(&pane, |session| {
         session.send_keys(&keys).map_err(|e| e.to_string())
@@ -669,9 +685,50 @@ fn remember_destination(dest: String, state: State<AppState>) -> Result<(), Stri
 }
 
 #[tauri::command]
+fn rename(kind: String, id: String, title: String, state: State<AppState>) -> Result<(), String> {
+    state.with_any(|session| {
+        session
+            .rename(&kind, &id, &title)
+            .map_err(|e| e.to_string())
+    })
+}
+
+#[tauri::command]
 fn create_tab(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     let pane = state.with_any(|session| session.create_tab().map_err(|e| e.to_string()))?;
     open_tile_now(&app, &state, &pane)
+}
+
+#[tauri::command]
+async fn chat_action(action: desk_core::ChatAction) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || desk_core::chat_action(action))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn complete(chat: serde_json::Value) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || Session::complete(chat))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn cancel(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || Session::cancel(&id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn borders(
+    save: Option<desk_core::Borders>,
+    state: State<AppState>,
+) -> Result<desk_core::Borders, String> {
+    state.loc.borders(save).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -830,6 +887,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_tile,
             close_tile,
+            scroll,
             send_keys,
             paste,
             answer,
@@ -841,7 +899,12 @@ pub fn run() {
             zoom,
             recent_destinations,
             remember_destination,
+            rename,
             create_tab,
+            chat_action,
+            complete,
+            cancel,
+            borders,
             get_panels,
             set_panels,
             snapshot,

@@ -5,3 +5,46 @@
   src: url("./fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype");
   font-display: block;
 }
+
+.terminal-selection {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.terminal-selection > div {
+  position: absolute;
+  background: rgb(95 162 255 / 42%);
+}
+
+.pane-input {
+  cursor: text;
+}
+
+.pane-canvas-wrap[data-scrollback]::after {
+  content: "↑ " attr(data-scrollback) " lines · Esc to return";
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #273547;
+  color: #e0edff;
+  font: 11px/16px ui-monospace, monospace;
+  pointer-events: none;
+}
+
+.terminal-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+}
+
+.terminal-viewport > .pane-canvas-wrap {
+  position: sticky;
+  top: 0;
+  height: 100%;
+}

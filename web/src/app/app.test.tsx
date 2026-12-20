@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
@@ -109,11 +109,11 @@ describe("desktop app UI", () => {
     expect(screen.getByTestId("navigator")).toBeVisible();
     expect(screen.getByTestId("history")).toBeVisible();
 
-    await user.click(screen.getByTitle("Show or hide the navigator"));
+    await user.click(screen.getByTitle("Show or hide the left panel"));
     expect(screen.queryByTestId("navigator")).toBeNull();
     expect(saved.at(-1)).toEqual({ navigator: false, history: true });
 
-    await user.click(screen.getByTitle("Show or hide history"));
+    await user.click(screen.getByTitle("Show or hide the bottom panel"));
     expect(screen.queryByTestId("history")).toBeNull();
     expect(saved.at(-1)).toEqual({ navigator: false, history: false });
 
@@ -128,7 +128,7 @@ describe("desktop app UI", () => {
     expect(screen.queryByTestId("navigator")).toBeNull();
     expect(screen.queryByTestId("history")).toBeNull();
 
-    await user.click(screen.getByTitle("Show or hide the navigator"));
+    await user.click(screen.getByTitle("Show or hide the left panel"));
     expect(screen.getByTestId("navigator")).toBeVisible();
   });
 
@@ -139,7 +139,7 @@ describe("desktop app UI", () => {
     );
 
     expect(screen.getByTestId("ask-banner")).toHaveTextContent("Allow the write?");
-    await user.click(screen.getByTitle("Show or hide the navigator"));
+    await user.click(screen.getByTitle("Show or hide the left panel"));
     expect(screen.queryByTestId("navigator")).toBeNull();
     expect(screen.getByTestId("ask-banner")).toHaveTextContent("Allow the write?");
     expect(screen.getByTestId("tab-tab-1")).toHaveAttribute("data-needs-you", "true");
@@ -170,8 +170,15 @@ describe("desktop app UI", () => {
     input.dispatchEvent(paste);
     expect(source.calls.answer).toEqual([]);
 
+    const tile = screen.getByTestId("ask-banner").closest<HTMLElement>(".tile")!;
+    expect(tile.style.getPropertyValue("--accent")).toBe("#ff5263");
+    const dot = screen.getByTestId("navigator").querySelector(".pane.on .dot");
+    expect(dot).toHaveStyle({ backgroundColor: "#ff5263" });
     await user.click(screen.getByRole("button", { name: "Yes" }));
     expect(source.calls.answer).toEqual([{ id: "ask-1", choice: "Yes" }]);
+    await waitFor(() => expect(screen.queryByTestId("ask-banner")).toBeNull());
+    expect(screen.queryByText(/^Ask · /)).toBeNull();
+    expect(dot).toHaveStyle({ backgroundColor: tile.style.getPropertyValue("--accent") });
   });
 
   it("unknown_agent_is_not_styled_idle", () => {
@@ -327,4 +334,64 @@ describe("layout chrome", () => {
     render(<App source={source} panels={{ navigator: false, history: true }} />);
     expect(screen.getByText("echo ^E^C^O^?")).toBeVisible();
   });
+});
+
+it("previews, cancels, saves and resets border colors", async () => {
+  const user = userEvent.setup();
+  const source = createMockSource();
+  let saved: import("../source.ts").Borders | undefined;
+  source.borders = async (colors) => (saved = colors ?? saved) ?? [];
+  const { container } = render(<App source={source} />);
+  const click = (name: string) => user.click(screen.getByRole("button", { name }));
+  const app = container.querySelector<HTMLElement>(".app")!;
+  await click("Settings");
+  await click("New profile");
+  expect(screen.getByLabelText("Pane 1 Free")).toHaveValue("#24db86");
+  await user.keyboard("{Escape}");
+  await click("Settings");
+  expect(screen.getByLabelText("Profile")).toHaveValue("0");
+  await click("New profile");
+  fireEvent.change(screen.getByLabelText("History"), { target: { value: "#ffdf36" } });
+  fireEvent.change(screen.getByLabelText("Pane 3 Busy"), { target: { value: "#ff5263" } });
+  await click("Save");
+  expect(saved?.profiles[1].colors[9]).toBe("#ff5263");
+  expect(app.style.getPropertyValue("--border-5")).toBe("#ffdf36");
+  await click("Settings");
+  await click("Reset defaults");
+  await click("Save");
+  expect(saved?.profiles[1].colors).toEqual(saved?.profiles[0].colors);
+});
+
+it("panel toggles follow the layout positions", async () => {
+  const user = userEvent.setup();
+  const source = createMockSource();
+  source.borders = async (colors) => colors ?? {
+    active: 0,
+    layout: ["Chat", "Navigator", "History"],
+    profiles: [{ name: "Default", colors: Array(18).fill("#24db86") }],
+  };
+  render(<App source={source} panels={{ navigator: true, history: true }} />);
+  expect(await screen.findByLabelText("Chat")).toBeVisible();
+  expect(screen.getByTestId("navigator")).toBeVisible();
+  await user.click(screen.getByTitle("Show or hide the left panel"));
+  expect(screen.getByLabelText("Chat")).not.toBeVisible();
+  expect(screen.getByTestId("navigator")).toBeVisible();
+  await user.click(screen.getByTitle("Show or hide the right panel"));
+  expect(screen.queryByTestId("navigator")).toBeNull();
+});
+
+it("renames workspaces, tabs and panes without typing into the shell", async () => {
+  const user = userEvent.setup();
+  const source = spySource();
+  const renamed: string[][] = [];
+  source.rename = async (...args) => { renamed.push(args); };
+  render(<App source={source} />);
+  await user.click(await screen.findByTitle("Rename workspace main"));
+  await user.keyboard("Projects{Enter}");
+  await user.dblClick(await screen.findByTestId("tab-tab-1"));
+  await user.keyboard("Backend{Enter}");
+  await user.click(screen.getByRole("button", { name: "Rename pane pane-1" }));
+  await user.keyboard("Logs{Enter}");
+  expect(renamed).toEqual([["workspace", "main", "Projects"], ["tab", "tab-1", "Backend"], ["pane", "pane-1", "Logs"]]);
+  expect(source.calls.sendKeys).toEqual([]);
 });

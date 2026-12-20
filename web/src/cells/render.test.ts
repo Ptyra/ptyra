@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cell, Color, Screen } from "../source.ts";
-import { collectDirtyRows, drawScreen, withEditor } from "./render.ts";
+import { collectDirtyRows, drawScreen, historyScreen, withEditor } from "./render.ts";
 
 type Call = {
   op: string;
@@ -159,4 +159,16 @@ describe("collectDirtyRows", () => {
     const current = screen([[cell("a", 1)], [cell("b", 1)]]);
     expect(collectDirtyRows(null, current, true, [])).toEqual([0, 1]);
   });
+});
+
+it("restores scrollback colors by terminal column, including background padding", () => {
+  const live = screen([Array(6).fill(cell(" ", 1))]);
+  const [row] = historyScreen(live, ["漢x"], [[{
+    start: 2, end: 5, fg: [12, 34, 56], bg: [70, 80, 90], attrs: { bold: true },
+    underline: "single", underline_color: [7, 8, 9],
+  }]]).rows;
+  expect(row[2]).toMatchObject({ text: "x", fg: { kind: "rgb", r: 12, g: 34, b: 56 }, attrs: { bold: true } });
+  expect(row[4].bg).toEqual({ kind: "rgb", r: 70, g: 80, b: 90 });
+  expect(row[5].bg).toEqual(DEFAULT);
+  expect(row[1].fg).toEqual(DEFAULT);
 });

@@ -29,10 +29,12 @@ function caretCommand(command: string): string {
 export function HistoryDrawer({
   source,
   pane,
+  title,
   blocks,
 }: {
   source: PtyraSource;
   pane?: string;
+  title?: string;
   blocks: Block[];
 }) {
   const [query, setQuery] = useState("");
@@ -53,7 +55,7 @@ export function HistoryDrawer({
           {pane ? (
             <>
               {" · "}
-              <span className="id">{pane}</span>
+              <span className="id" title={pane}>{title ?? pane}</span>
             </>
           ) : null}
         </span>
