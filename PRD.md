@@ -147,6 +147,18 @@ The browser terminal is the same web UI served by `npm --prefix web run browser`
 
 On a clean shutdown the server saves recent primary-screen rows and their colors for each open pane in `{state}/scrollback.json` (0600), trimmed to a bound. The next start places those rows above the new shell's output as scrollback. They are never written to a PTY or sent as input. A crash or force quit loses output since the last clean shutdown.
 
+### Worktree per pane (M47)
+
+A split can start its pane in a new git worktree. `pane.split` (and `pane.create`) with `worktree: { branch }` runs `git worktree add` from the source pane's last OSC 7 directory, which must be inside a git repository, creating `branch` from that repository's current HEAD when it does not exist. The worktree goes under `{repo}/../{repo-name}.worktrees/{branch}` and the new shell starts there. A branch name git rejects, a directory that is not a repository, or an existing path returns `Rejected` and starts no shell. The tree carries each pane's `branch` and `worktree` path, and the tile header and the navigator show the branch. Closing the pane never deletes the worktree or the branch: the user removes them with git. A restart brings the pane back in the same directory like any saved pane. The desktop app's split menu offers "Split right in worktree" and "Split down in worktree", which ask for a branch name. ptyra does not diff, merge, or open pull requests.
+
+### Resume agents after a restart (M48)
+
+The server remembers, for each pane, the last agent that reported its state there (M44), and saves that name with the layout. When a restart brings a pane back and that agent was `claude` or `codex`, the server opens an ask on the pane: "Resume {agent}?" with the choices Resume and Skip. Resume declares the keys of that agent's own resume command (`claude --continue` or `codex resume --last`, then Enter), and Skip declares no keys. As with every ask, only `view.answer` writes, the keys go once through the normal input path, and nothing is typed before the user answers. The ask is opened only after the shell reports its first prompt, and an ask left open is cancelled when the user types into the pane. Any other agent name, or a pane whose last report was more than seven days before the shutdown, gets no ask. A pane with no report stays as it is.
+
+### Attach from another device (M49)
+
+The browser launcher can be reached from the user's other devices over Tailscale. `npm --prefix web run browser -- --tailnet` binds to this machine's Tailscale IPv4 address (100.64.0.0/10), found with `tailscale ip -4`, instead of 127.0.0.1, and prints a link with that address. Without the flag, or without a Tailscale address, it binds to loopback exactly as before. Every existing check stays: the random key in the link's fragment, the key as the WebSocket subprotocol, and the launcher's own origin and host. The key is new for each launch, and the launcher prints a warning that the link grants shell access. On a screen narrower than 700 CSS pixels the web UI shows one pane at a time with the navigator as a drawer, and the on-screen keyboard's text reaches the shown pane through paste, so a phone can read a pane, answer an ask, and type a command. The launcher never listens on any other interface and never on 0.0.0.0.
+
 ### Orca plugin (M41)
 
 A plugin for Orca, the agent IDE, that shows the user's ptyra server inside Orca. It is a `trusted-worker` and one `html` panel. The worker finds the server only at the desktop app's per-user control socket (section 13, "Desktop app (M40)"), never starts one, and attaches as a view with the attach secret. The worker is a child of Orca, outside every pane, so M39 allows it. The panel shows the pane tree, each agent's state (`unknown` is shown as unknown), every open ask with one button per declared choice, and the selected pane's block history with search. Only an ask's own button answers it, through `view.answer`, and it writes exactly that choice's keys. The panel has no live terminal screen: it points to the desktop app for that. A missing server is shown as not running, with a button that opens the desktop app. A refused attach is shown with the server's message and is not retried. When the server comes back, the panel shows it again without a reload. The worker posts to the panel inside Orca's limits: each post at most 256 KiB and 10,000 objects, and at most 50 posts in any 10 seconds. It drops the oldest blocks first and says the list was trimmed.
@@ -578,7 +590,7 @@ workspace.rename      { workspace, title }
 pane.list
 pane.create           { cwd?, focus?, ssh?: [ssh options..., destination] }
 pane.close
-pane.split            { pane?, direction, cwd?, focus: false, ssh? }
+pane.split            { pane?, direction, cwd?, focus: false, ssh?, worktree?: { branch } }
 pane.read             { pane, target: live|block|scrollback, block_id?, raw_off?, max_bytes, mode? }
 pane.pending_input    { pane }
 pane.wait_for         { pane, until: exit|idle_ms|regex|prompt|block, block_id?, timeout }
