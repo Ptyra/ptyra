@@ -878,41 +878,62 @@ The run found and fixed: stale sections while the server was down, a history row
 
 ## M42 Split panes
 
-Status: in progress. Started 2026-12-19 while M35 and M40 wait on their benches, by the user's decision. PRD section 7, "Split panes (M42)", and section 13, `tiles`. Design: [docs/superpowers/specs/2026-12-19-split-panes-design.md](docs/superpowers/specs/2026-12-19-split-panes-design.md).
+Status: done 2026-12-19. Started 2026-12-19 while M35 and M40 wait on their benches, by the user's decision. PRD section 7, "Split panes (M42)", and section 13, `tiles`. Design: [docs/superpowers/specs/2026-12-19-split-panes-design.md](docs/superpowers/specs/2026-12-19-split-panes-design.md).
 
-- [ ] `pane.split` tiles by direction up to two columns and two rows, and refuses any other split without starting a shell.
+- [x] `pane.split` tiles by direction up to two columns and two rows, and refuses any other split without starting a shell.
   Proof: `splits_tile_up_to_two_by_two`, `split_past_two_by_two_is_rejected_without_a_shell` in tests/tiles.rs.
-- [ ] Closing, moving, and creating panes keep the arrangement whole, and a restart restores it.
+- [x] Closing, moving, and creating panes keep the arrangement whole, and a restart restores it.
   Proof: `close_closes_up_the_group`, `create_fills_the_first_free_tile`, `tiles_survive_a_restart` in tests/tiles.rs.
-- [ ] The app draws a tab's tiles, each tile a view showing its pane, sized to its tile by its own grid client.
+- [x] The app draws a tab's tiles, each tile a view showing its pane, sized to its tile by its own grid client.
   Proof: `tiles_render_each_pane` in web/src/app and `each_tile_sizes_its_pane` in crates/desk-core/tests/session.rs.
-- [ ] Keys and paste reach only the focused tile's pane, and clicking a tile writes nothing.
+- [x] Keys and paste reach only the focused tile's pane, and clicking a tile writes nothing.
   Proof: `keys_go_only_to_the_focused_tile`, `clicking_a_tile_sends_nothing` in web/src/app and `tile_keys_reach_only_their_pane` in crates/desk-core/tests/session.rs.
-- [ ] An ask shows only over its own pane's tile, and only its buttons answer it.
+- [x] An ask shows only over its own pane's tile, and only its buttons answer it.
   Proof: `ask_banner_over_its_tile_only` in web/src/app.
-- [ ] A split can run on another machine over ssh, and the app remembers the destination.
+- [x] A split can run on another machine over ssh, and the app remembers the destination.
   Proof: `split_on_another_machine_runs_ssh` in web/src/app and `split_with_ssh_tiles_the_remote_pane` in tests/tiles.rs.
-- [ ] The tiled app works end to end in the real app, recorded here with screenshots of one, two, three, and four tiles in both themes.
+- [x] The tiled app works end to end in the real app, recorded here with screenshots of one, two, three, and four tiles in both themes.
   Proof: the run recorded here.
+
+### M42 run, 2026-12-19
+
+The release app ran with a scratch HOME and its own server, never the user's. Keys went to the app process directly (`CGEventPostToPid`), so nothing reached another window.
+
+1. One to four tiles by Cmd-D, Cmd-Shift-D, and the tile buttons, and back down by Cmd-Shift-W, in dark and light (light by launching the app with `-NSRequiresAquaSystemAppearance YES`): [dark 1](docs/e2e/2026-12-19/m42-dark-1.png), [2](docs/e2e/2026-12-19/m42-dark-2.png), [3](docs/e2e/2026-12-19/m42-dark-3.png), [4](docs/e2e/2026-12-19/m42-dark-4.png); [light 1](docs/e2e/2026-12-19/m42-light-1.png), [2](docs/e2e/2026-12-19/m42-light-2.png), [3](docs/e2e/2026-12-19/m42-light-3.png), [4](docs/e2e/2026-12-19/m42-light-4.png). A split the arrangement cannot take was disabled, and at four tiles every split was.
+2. Quitting and relaunching restored the 2x2 tiles. Keys reached only the focused tile. Cmd-Option-Arrow moved focus in every direction, zoom toggled, and the split dialog held Enter and Escape.
+3. Closing a pane with `sleep 60` running asked first. Return kept the pane and wrote nothing to it, and Tab then Return closed it.
+4. A split to `nobody@no-such-host.invalid` closed its tile, the status line said "ssh nobody@no-such-host.invalid ended before a shell started", and the destination was not remembered. No sshd ran here, so a connection that succeeds is covered by the tests only.
+
+The run found and fixed: a hidden tile reporting one column, which made zsh wipe its screen on resize; Enter in the split dialog reaching the pane; history showing only the last tile's blocks; the pane id upper-cased in the history header; focus not moving into a tile that spans two cells; the layout never learning a shell's OSC 7 host and directory; a mistyped ssh destination being remembered with no visible error; and the light theme's Needs you text, history rows, dialog controls, and spacing.
 
 ## M44 Agent state from agent hooks
 
-Status: in progress. Started 2026-12-19 beside M42, by the user's decision, after the user amended PRD principle 3 for `ptyra report`. PRD section 5, invariant 3, and section 11, "Agent reports (M44)". Design: [docs/superpowers/specs/2026-12-19-agent-reports-design.md](docs/superpowers/specs/2026-12-19-agent-reports-design.md).
+Status: done 2026-12-19. Started 2026-12-19 beside M42, by the user's decision, after the user amended PRD principle 3 for `ptyra report`. PRD section 5, invariant 3, and section 11, "Agent reports (M44)". Design: [docs/superpowers/specs/2026-12-19-agent-reports-design.md](docs/superpowers/specs/2026-12-19-agent-reports-design.md).
 
-- [ ] A report with the pane's token sets that pane's `agent`, and anything else changes nothing.
+- [x] A report with the pane's token sets that pane's `agent`, and anything else changes nothing.
   Proof: `report_with_token_sets_pane_agent`, `report_without_token_changes_nothing` in tests/agent_report.rs.
-- [ ] A report sequence never reaches cells, block text, `pty_out`, search, or a client, even split across reads.
+- [x] A report sequence never reaches cells, block text, `pty_out`, search, or a client, even split across reads.
   Proof: `report_never_reaches_cells_or_logs` in tests/agent_report.rs.
-- [ ] The next prompt, the process exiting, and closing the pane clear the agent, and a report never completes a wait, touches an ask, or moves the lease.
+- [x] The next prompt, the process exiting, and closing the pane clear the agent, and a report never completes a wait, touches an ask, or moves the lease.
   Proof: `next_prompt_and_exit_clear_the_agent`, `report_does_not_complete_a_wait_or_touch_the_lease` in tests/agent_report.rs.
-- [ ] An ssh pane the server starts reports through its bootstrap.
+- [x] An ssh pane the server starts reports through its bootstrap.
   Proof: `ssh_pane_reports_through_the_bootstrap` in tests/agent_report.rs.
-- [ ] `ptyra report` writes nothing and exits 0 outside a pane, and `ptyra hooks claude|codex` print portable configuration.
+- [x] `ptyra report` writes nothing and exits 0 outside a pane, and `ptyra hooks claude|codex` print portable configuration.
   Proof: `report_outside_a_pane_is_silent`, `hooks_print_portable_config` in tests/agent_report.rs.
-- [ ] The desktop app and the Orca plugin show the reported agent, and an occupant's state wins over it.
+- [x] The desktop app and the Orca plugin show the reported agent, and an occupant's state wins over it.
   Proof: `tile_header_shows_reported_agent`, `navigator_prefers_occupant_state` in web/src/app and `worker_carries_reported_agent` in apps/orca.
-- [ ] Real Claude Code in a pane, with the printed hooks, shows working, blocked, and done in the real app, recorded here with screenshots.
+- [x] Real Claude Code in a pane, with the printed hooks, shows working, blocked, and done in the real app, recorded here with screenshots.
   Proof: the run recorded here.
+
+### M44 run, 2026-12-19
+
+Claude Code 2.1.353 ran in a pane of a scratch server, started with `claude --permission-mode default --settings hooks.json` from `ptyra hooks claude`, and the user's own Claude settings were not changed.
+
+1. A prompt showed `working`. A tool that needs permission showed `blocked` about 3 s in, in the tile header, the navigator, the tab dot, and Needs you. Approving went to `working` and then `done`, and `done` held past Claude's 60 s idle reminder. `/exit` cleared it. Screenshots of each state were taken and, by the user's decision, kept out of the repo because they show the account's Claude plan and usage.
+
+The run found and fixed: hooks run with no controlling terminal, so `/dev/tty` failed and no report arrived (the pane now gets `PTYRA_TTY`); Claude's idle reminder and sign-in notices reported `blocked` (only permission and MCP input prompts do now, plus `PermissionRequest`); and Needs you did not list a blocked agent.
+
+Final checks for M42 and M44 on 2a20715 with the records above: `cargo fmt --all --check` and clippy clean, `cargo test --workspace` 300 passed, `cargo test --release --test budgets` 2 of 2, web 59 of 59, apps/orca `npm test` 13 of 13 and `npm run e2e` 14 of 14.
 
 ## Complaint record
 
