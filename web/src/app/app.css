@@ -215,6 +215,10 @@ body,
   color: #7d8596;
 }
 
+.status .notice {
+  color: #e06c75;
+}
+
 button.needs {
   display: flex;
   align-items: center;
@@ -701,6 +705,11 @@ html.light .btn.g {
   color: #1c1f26;
 }
 
+html.light .orca-panel .btn.g {
+  background: #e6e9ef;
+  color: #1c1f26;
+}
+
 html.light .orca-panel .badge {
   background: #fff1c7;
   color: #6b4e00;
@@ -777,6 +786,10 @@ html.light .needs.empty {
 
 html.light .row {
   border-bottom-color: #e6e9ef;
+}
+
+html.light .status .notice {
+  color: #b42318;
 }
 
 html.light .dialog {

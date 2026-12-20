@@ -119,7 +119,8 @@ async function checkTheme(page: Page, theme: string) {
     const colors = await page.evaluate(selector => {
       const rules = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules));
       function colorsFor(prefix: string) {
-        const rule = rules.find(r => r instanceof CSSStyleRule && r.selectorText === prefix + selector);
+        // The minifier may merge identical rules into one selector list.
+        const rule = rules.find(r => r instanceof CSSStyleRule && r.selectorText.split(",").map(s => s.trim()).includes(prefix + selector));
         if (!(rule instanceof CSSStyleRule)) throw new Error(`missing theme rule for ${prefix}${selector}`);
         return { color: rule.style.color, background: rule.style.backgroundColor };
       }
