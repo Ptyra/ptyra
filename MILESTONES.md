@@ -54,7 +54,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M45 Quick switcher | done | Jump to any pane by name or by what needs the user. |
 | M46 Chat, panels and border colors | done | A Chat panel sends to the focused pane or to any model, and every model in a pane shares that pane's conversation. Panels and state colors are the user's choice. |
 | M47 Worktree per pane | not started | A split can start its pane in a new git worktree, and the pane shows its branch. |
-| M48 Resume agents after a restart | not started | After a restart, a pane that held Claude Code, Codex, or Grok offers to resume it. |
+| M48 Resume agents after a restart | not started | After a restart, a pane that held Claude Code, Codex, Grok, or OpenCode offers to resume it. |
 | M49 Attach from another device | not started | The browser terminal is reachable over Tailscale and usable on a phone. |
 
 ## How to read this
@@ -1046,8 +1046,8 @@ Status: not started. Added 2026-12-20 by the user's decision, to be built after 
 Status: not started. Added 2026-12-20 by the user's decision, after M47. PRD section 7, "Resume agents after a restart (M48)". Proof lines name the tests once they are written.
 
 - [ ] The last reported agent per pane is saved with the layout and survives a restart.
-- [ ] After a restart, a pane whose last agent was `claude`, `codex`, or `grok` gets a "Resume {agent}?" ask only after its first prompt, and nothing is written to its PTY before an answer.
-- [ ] Resume writes exactly `claude --continue`, `codex resume --last`, or `grok --continue` and Enter, once, through the input path, and Skip writes nothing.
+- [ ] After a restart, a pane whose last agent was `claude`, `codex`, `grok`, or `opencode` gets a "Resume {agent}?" ask only after its first prompt, and nothing is written to its PTY before an answer.
+- [ ] Resume writes exactly `claude --continue`, `codex resume --last`, `grok --continue`, or `opencode --continue` and Enter, once, through the input path, and Skip writes nothing.
 - [ ] Typing into the pane cancels the open resume ask, and any other agent, a report older than seven days, or no report opens no ask.
 - [ ] In the real desktop app, a Claude Code session in a pane comes back with its conversation after a restart and one click on Resume, recorded here.
 
