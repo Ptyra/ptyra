@@ -160,6 +160,12 @@ export function Switcher({
       <input
         className="search"
         data-testid="switcher-input"
+        placeholder="Go to pane"
+        aria-label="Go to pane"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
         autoFocus
         value={filter}
         onChange={(event) => {
@@ -198,9 +204,9 @@ export function Switcher({
                     data-testid={`switcher-row-${row.pane}`}
                     onClick={() => show(row.pane)}
                   >
-                    {row.dot ? <span className={`dot ${row.dot}`} /> : null}
+                    <span className={row.dot ? `dot ${row.dot}` : "dot none"} />
                     <span className="switcher-name">{row.name}</span>
-                    <span className="switcher-id">{row.pane}</span>
+                    {row.name !== row.pane ? <span className="switcher-id">{row.pane}</span> : null}
                     {row.where ? <span className="switcher-where">{row.where}</span> : null}
                     <span className="switcher-tab">{row.tab}</span>
                     {row.reason ? <span className="switcher-reason">{row.reason}</span> : null}

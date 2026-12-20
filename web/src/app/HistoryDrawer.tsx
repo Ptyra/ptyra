@@ -60,6 +60,10 @@ export function HistoryDrawer({
         <input
           className="search"
           placeholder="Search history"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           value={query}
           onChange={(event) => {
             const next = event.target.value;

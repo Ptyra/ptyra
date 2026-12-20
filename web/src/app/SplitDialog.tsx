@@ -59,6 +59,10 @@ export function SplitDialog({
           <input
             className="search"
             data-testid="ssh-destination"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
             placeholder="user@host"
             autoFocus
             value={dest}
