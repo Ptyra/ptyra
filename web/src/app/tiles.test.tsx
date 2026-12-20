@@ -347,6 +347,37 @@ describe("tiled desktop UI", () => {
     expect(screen.getByTestId("history")).toHaveTextContent("History · p2");
   });
 
+  it("history_keeps_each_tiles_blocks", async () => {
+    // The desktop core sends each tile's blocks on its own, so a later tile's list must not
+    // replace an earlier tile's.
+    const user = userEvent.setup();
+    const base = tiled();
+    const block = (id: string, pane: string, command: string) => ({
+      id,
+      pane,
+      command,
+      exit: 0,
+      durationMs: 1,
+      via: "keyboard",
+      principal: "",
+      state: "finished",
+    });
+    const source: PtyraSource = {
+      ...base,
+      subscribe(listener) {
+        const stop = base.subscribe((update) => listener({ ...update, blocks: undefined }));
+        listener({ pane: "p1", shown: "p1", blocks: [block("b1", "p1", "echo left")] });
+        listener({ pane: "p2", shown: "p2", blocks: [block("b2", "p2", "echo right")] });
+        return stop;
+      },
+    };
+    render(<App source={source} panels={{ navigator: false, history: true }} />);
+    await user.click(screen.getByTestId("tile-p1"));
+    expect(screen.getByTestId("history")).toHaveTextContent("echo left");
+    await user.click(screen.getByTestId("tile-p2"));
+    expect(screen.getByTestId("history")).toHaveTextContent("echo right");
+  });
+
   it("unknown_agent_in_tile_header_stays_unknown", async () => {
     render(<App source={tiled()} panels={{ navigator: false, history: false }} />);
     const mark = screen.getByTestId("tile-agent-p3");

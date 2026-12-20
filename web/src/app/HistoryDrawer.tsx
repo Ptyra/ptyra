@@ -48,7 +48,15 @@ export function HistoryDrawer({
   return (
     <section className="drawer" data-testid="history">
       <div className="h">
-        <span>History{pane ? ` · ${pane}` : ""}</span>
+        <span>
+          History
+          {pane ? (
+            <>
+              {" · "}
+              <span className="id">{pane}</span>
+            </>
+          ) : null}
+        </span>
         <input
           className="search"
           placeholder="Search history"

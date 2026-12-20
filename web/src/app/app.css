@@ -146,6 +146,10 @@ body,
   align-items: center;
   gap: 8px;
 }
+/* Pane ids are lowercase everywhere else, so the header keeps them that way. */
+.h .id {
+  text-transform: none;
+}
 
 .workspace-name,
 .tab-name {

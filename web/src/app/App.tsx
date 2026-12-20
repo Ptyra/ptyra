@@ -61,7 +61,18 @@ export function App({
         setAsks(update.asks);
       }
       if (update.blocks) {
-        setBlocks(update.blocks);
+        // A tile's update carries only its own pane's blocks: keep the other tiles' blocks.
+        const owner = update.pane;
+        const next = update.blocks;
+        const ids = new Set(next.map((block) => block.id));
+        setBlocks((current) =>
+          owner
+            ? [
+                ...current.filter((block) => block.pane !== owner && !ids.has(block.id)),
+                ...next,
+              ]
+            : next,
+        );
       }
       if (update.status) {
         setStatus(update.status);
