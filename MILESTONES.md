@@ -52,6 +52,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M43 Notifications | done | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
 | M44 Agent state from agent hooks | done | Claude Code and Codex panes show working or blocked. |
 | M45 Quick switcher | done | Jump to any pane by name or by what needs the user. |
+| M46 Chat, panels and border colors | in progress | A Chat panel sends to the focused pane or to any model, and every model in a pane shares that pane's conversation. Panels and state colors are the user's choice. |
 
 ## How to read this
 
@@ -988,6 +989,42 @@ The release app ran with a scratch HOME and its own server, never the user's. Ke
 3. Typing `p8` and Enter went back to p8. Cmd+P then Escape returned the keyboard to the tile, and the next typed command ran there exactly as typed, with none of the switcher's letters in it: [after Escape](docs/e2e/2026-12-19/m45-dark-4.png).
 
 The run found and fixed: the pane id shown twice for a pane with no agent name, Panes rows out of line with Needs you rows, a placeholder as bright as typed text, macOS autocorrect offering corrections over pane names in the switcher, history search, and ssh destination inputs, and failed exits in history not red in the light theme.
+
+## M46 Chat, panels and border colors
+
+Status: in progress. Built 2026-12-20 by the user's direct requests, with Codex and Grok (1878047) and Claude (241c8f7), while M35 and M40 wait on their benches. PRD section 7, "Chat, panels and border colors (M46)", and section 13, `model.complete`. No separate design doc: the requests in that session were the design. It stays open until the unchecked checks below have a test.
+
+- [x] Settings assigns Navigator, Chat, or History to left, right, and bottom, or hides one, and the top bar's three toggles follow the assigned positions.
+  Proof: `panel toggles follow the layout positions` in web/src/app/app.test.tsx.
+- [x] Border color profiles can be previewed, cancelled, saved, and reset, and a saved profile sets the border variables.
+  Proof: `previews, cancels, saves and resets border colors` in web/src/app/app.test.tsx.
+- [ ] Each pane's border, header divider, navigator dot, and Chat accent show its state color: free, busy, done for four seconds after exit 0, needs attention for an ask, an unseen failure, or a blocked or waiting agent, and `unknown` drawn as free.
+  Proof: none yet. Checked by hand in the 2026-12-20 session with four live panes.
+- [x] Chat keeps a draft, a destination, and a late reply with the pane that sent it, and Terminal sends the text and Enter only to that pane.
+  Proof: `keeps drafts and delayed model replies with the pane that sent them` in web/src/app/Chat.test.tsx.
+- [x] Claude Code, Codex, and Grok replies stay in Chat and write nothing to the pane. Claude needs a claude.ai login, and no prompt or reply reaches argv.
+  Proof: `routes %s to Chat without writing to the pane` in web/src/app/Chat.test.tsx; `a_claude_subscription_reply_stays_off_the_pane`, `a_claude_api_login_is_rejected` in crates/ptyra/tests/model.rs; `subscription_only_accepts_supported_clis_and_nonempty_prompts`, `cli_reply_excludes_diagnostics_and_times_out` in crates/ptyra/src/model.rs.
+- [x] Every model in a pane gets that pane's earlier Chat turns from every model, newest first within the budget, and Terminal sends stay out.
+  Proof: `sends the pane's chat from every model when switching models, without terminal sends`, `keeps only the newest turns that fit the budget` in web/src/app/Chat.test.tsx; `earlier_turns_from_any_model_lead_the_new_message` in crates/ptyra/src/model.rs; the history assertions in `a_claude_subscription_reply_stays_off_the_pane`.
+- [x] A pasted image and a chosen file go with the message, and for Terminal their quoted saved paths are pasted. Stop cancels a running reply and its late result is ignored.
+  Proof: `attaches a pasted image and a chosen file, then sends their paths to the pane`, `stops a pending model reply and ignores the late result` in web/src/app/Chat.test.tsx.
+- [x] Chat exchanges survive a reopen in order, stay in their own pane, and the store is 0600.
+  Proof: `messages_survive_reopen_in_order_and_stay_in_their_pane` in crates/desk-core/src/chat.rs.
+- [ ] A provider key is stored in the Keychain or Secret Service, never in the preferences file, and Forget key removes it.
+  Proof: none yet. Checked by hand with a disposable key in the 2026-12-20 session.
+- [ ] An API provider request carries the earlier turns as its message list.
+  Proof: none yet. The transcript path is covered for subscriptions only.
+- [x] The browser terminal refuses a socket without the private key or from another origin.
+  Proof: `terminal requires the private key and the launcher's origin` in web/browser-check.mjs.
+- [ ] Saved scrollback comes back above the new shell after a clean restart and is never sent as input.
+  Proof: none yet. `restores scrollback colors by terminal column, including background padding` in web/src/cells/render.test.ts covers only drawing.
+
+Also landed in 1878047 with their own tests: renaming workspaces, tabs, and panes (`renames workspaces, tabs and panes without typing into the shell`, `names_survive_restart_and_leave_ids_unchanged`), zoom following the shown pane (`selecting_a_pane_while_zoomed_zooms_that_pane`), history kept out of alerts (`keeps history out of alerts and clears a new failure when viewed`), and per-pane scrolling and explicit copy in the web grid (the three new tests in web/src/cells/CellCanvas.test.tsx).
+
+### M46 run, 2026-12-20
+
+1. In an isolated browser session with stand-in CLIs, Grok was asked to remember a word, then Claude Code was asked which word it was and answered from Grok's earlier reply. The header showed 4 in context, and still did after a reload. The run found the context label squeezing the Chat title to "Chat …", fixed in 241c8f7.
+2. On the user's restarted server, a real Claude Code subscription request with an earlier user turn and a Grok turn in `history` answered `teal`, the word only that history held.
 
 ## Complaint record
 
