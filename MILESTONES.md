@@ -49,7 +49,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M40 Desktop app | in progress | A Tauri app finds or starts the server and shows one chosen pane. |
 | M41 Orca plugin | done | An Orca panel shows asks, agents, and block history, and answers asks only from their buttons. |
 | M42 Split panes | in progress | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
-| M43 Notifications | not started | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
+| M43 Notifications | in progress | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
 | M44 Agent state from agent hooks | in progress | Claude Code and Codex panes show working or blocked. |
 | M45 Quick switcher | not started | Jump to any pane by name or by what needs the user. |
 
@@ -905,6 +905,23 @@ The release app ran with a scratch HOME and its own server, never the user's. Ke
 4. A split to `nobody@no-such-host.invalid` closed its tile, the status line said "ssh nobody@no-such-host.invalid ended before a shell started", and the destination was not remembered. No sshd ran here, so a connection that succeeds is covered by the tests only.
 
 The run found and fixed: a hidden tile reporting one column, which made zsh wipe its screen on resize; Enter in the split dialog reaching the pane; history showing only the last tile's blocks; the pane id upper-cased in the history header; focus not moving into a tile that spans two cells; the layout never learning a shell's OSC 7 host and directory; a mistyped ssh destination being remembered with no visible error; and the light theme's Needs you text, history rows, dialog controls, and spacing.
+
+## M43 Notifications
+
+Status: in progress. Started 2026-12-19 after M42, by the user's decision, while M35 and M40 wait on their benches. PRD section 7, "Notifications (M43)", and section 13, `notifications`. Design: [docs/superpowers/specs/2026-12-19-notifications-design.md](docs/superpowers/specs/2026-12-19-notifications-design.md).
+
+- [ ] The `notifications` stream names the pane of an opened ask, a failed block, an occupant `done`, and a reported agent that becomes `blocked` or `done`, and nothing else adds to it.
+  Proof: `notifications_name_their_pane`, `reported_agent_notifies_on_blocked_and_done_only` in tests/notifications.rs.
+- [ ] The desktop core reads the stream once for the whole app, however many tiles are open.
+  Proof: `one_stream_for_all_tiles` in crates/desk-core/tests/session.rs.
+- [ ] The app notifies only for a pane the user is not looking at, at most once per pane in 5 seconds.
+  Proof: `notifies_only_unseen_panes`, `notifications_are_rate_limited_per_pane` in web/src/app.
+- [ ] Clicking a notification shows its pane, in its tile when tiled and otherwise in the focused tile, and writes nothing.
+  Proof: `clicking_a_notification_shows_its_pane` in web/src/app.
+- [ ] The Dock badge counts open asks plus blocked reported agents.
+  Proof: `badge_counts_asks_and_blocked_agents` in web/src/app.
+- [ ] Real notifications appear in the real app for an ask, a failed block, and Claude blocking and finishing in a pane that is not shown, and clicking one shows that pane, recorded here.
+  Proof: the run recorded here.
 
 ## M44 Agent state from agent hooks
 
