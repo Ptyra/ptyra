@@ -48,9 +48,9 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M39 Human answers | done | Only authenticated views answer asks. |
 | M40 Desktop app | in progress | A Tauri app finds or starts the server and shows one chosen pane. |
 | M41 Orca plugin | done | An Orca panel shows asks, agents, and block history, and answers asks only from their buttons. |
-| M42 Split panes | in progress | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
-| M43 Notifications | in progress | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
-| M44 Agent state from agent hooks | in progress | Claude Code and Codex panes show working or blocked. |
+| M42 Split panes | done | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
+| M43 Notifications | done | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
+| M44 Agent state from agent hooks | done | Claude Code and Codex panes show working or blocked. |
 | M45 Quick switcher | not started | Jump to any pane by name or by what needs the user. |
 
 ## How to read this
@@ -908,20 +908,32 @@ The run found and fixed: a hidden tile reporting one column, which made zsh wipe
 
 ## M43 Notifications
 
-Status: in progress. Started 2026-12-19 after M42, by the user's decision, while M35 and M40 wait on their benches. PRD section 7, "Notifications (M43)", and section 13, `notifications`. Design: [docs/superpowers/specs/2026-12-19-notifications-design.md](docs/superpowers/specs/2026-12-19-notifications-design.md).
+Status: done 2026-12-19. Started 2026-12-19 after M42, by the user's decision, while M35 and M40 wait on their benches. PRD section 7, "Notifications (M43)", and section 13, `notifications`. Design: [docs/superpowers/specs/2026-12-19-notifications-design.md](docs/superpowers/specs/2026-12-19-notifications-design.md).
 
-- [ ] The `notifications` stream names the pane of an opened ask, a failed block, an occupant `done`, and a reported agent that becomes `blocked` or `done`, and nothing else adds to it.
+- [x] The `notifications` stream names the pane of an opened ask, a failed block, an occupant `done`, and a reported agent that becomes `blocked` or `done`, and nothing else adds to it.
   Proof: `notifications_name_their_pane`, `reported_agent_notifies_on_blocked_and_done_only` in tests/notifications.rs.
-- [ ] The desktop core reads the stream once for the whole app, however many tiles are open.
+- [x] The desktop core reads the stream once for the whole app, however many tiles are open.
   Proof: `one_stream_for_all_tiles` in crates/desk-core/tests/session.rs.
-- [ ] The app reacts only for a pane the user is not looking at, at most once per pane in 5 seconds: a Dock bounce while the window is not active, and a notification only when macOS allows one.
+- [x] The app reacts only for a pane the user is not looking at, at most once per pane in 5 seconds: a Dock bounce while the window is not active, and a notification only when macOS allows one.
   Proof: `reacts_only_to_unseen_panes`, `reactions_are_rate_limited_per_pane`, `refused_notifications_post_nothing` in web/src/app.
-- [ ] Clicking the Dock icon shows the latest unseen pane, clicking a notification shows its pane, each in its tile when tiled and otherwise in the focused tile, and neither writes anything.
+- [x] Clicking the Dock icon shows the latest unseen pane, clicking a notification shows its pane, each in its tile when tiled and otherwise in the focused tile, and neither writes anything.
   Proof: `dock_click_shows_the_latest_unseen_pane`, `clicking_a_notification_shows_its_pane` in web/src/app.
-- [ ] The Dock badge counts open asks plus blocked reported agents.
+- [x] The Dock badge counts open asks plus blocked reported agents.
   Proof: `badge_counts_asks_and_blocked_agents` in web/src/app.
-- [ ] In the real app, an ask, a failed block, and Claude blocking and finishing in a pane that is not shown bounce the Dock and set the badge, clicking the Dock icon shows that pane, and the unsigned build, which macOS refuses notifications, posts none and keeps working, recorded here.
+- [x] In the real app, an ask, a failed block, and Claude blocking and finishing in a pane that is not shown bounce the Dock and set the badge, clicking the Dock icon shows that pane, and the unsigned build, which macOS refuses notifications, posts none and keeps working, recorded here.
   Proof: the run recorded here.
+
+### M43 run, 2026-12-19
+
+The release app ran with a scratch HOME and its own server, never the user's. The app was hidden with Cmd-H sent to its own process, so another app was in front, and the user watched the Dock.
+
+1. An ask on a pane in a tab not shown set the badge to 1 with no bounce while the window was active. With the app hidden, a failed block in that tab bounced the Dock once, and ten failed blocks in that pane within one second gave one reaction.
+2. A failed block in the tab the app last showed, with the app hidden, bounced the Dock too: a hidden window is not looking at its panes. The user saw two bounces for two panes, and clicking the Dock icon showed the latest one. [Dock click](docs/e2e/2026-12-19/m43-dock-click.png).
+3. `ptyra report claude blocked` from inside a hidden pane's shell, the path Claude Code's hooks use, added one `agent` entry (a repeated `blocked` added none) and raised the badge from 1 to 2. `done` added one entry and brought it back to 1. A live Claude session was covered by the M44 run.
+4. Answering the ask with its button cleared the badge.
+5. The unsigned build logged once that macOS refused notifications, posted none, and everything else kept working.
+
+The run found and fixed: the web view kept document focus after its app was hidden, so a hidden window was treated as active, which skipped the bounce and counted the last shown tab as looked at. The app window's focus events now decide, proved by `hidden_app_window_bounces_even_when_the_page_keeps_focus` in web/src/app.
 
 ## M44 Agent state from agent hooks
 

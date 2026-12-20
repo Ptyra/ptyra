@@ -58,7 +58,7 @@ The user picked approach 1 on 2026-12-19.
 ### Web UI
 
 - The web UI decides whether to notify, because it knows the tiles, the shown tab, and window focus.
-- "Looking at the pane" means the window is active (`document.hasFocus()`, updated on focus and blur) and the pane is tiled in the shown tab, or is the shown pane of an untiled tab.
+- "Looking at the pane" means the window is active (the app window's own focus events, sent as `ptyra://window-focus`; a web view can keep document focus while its app is hidden, found in the real-app run; DOM focus and blur are the browser fallback) and the pane is tiled in the shown tab, or is the shown pane of an untiled tab.
 - A reaction for an unseen pane: bounce the Dock while the window is not active, remember the entry as unseen, and call `notify`. Rate limit: one reaction per pane in 5 seconds. Later entries in that window are dropped, not queued.
 - Unseen entries are cleared for a pane when the user looks at it. A `dock-click` shows the pane of the latest unseen entry, if any.
 - Title: the pane's displayed agent (occupant first, then the reported agent) or the pane id. Body: the ask prompt, `<command> exited <exit>`, `done`, or `blocked`.
