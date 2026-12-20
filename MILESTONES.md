@@ -51,7 +51,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M42 Split panes | done | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
 | M43 Notifications | done | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
 | M44 Agent state from agent hooks | done | Claude Code and Codex panes show working or blocked. |
-| M45 Quick switcher | in progress | Jump to any pane by name or by what needs the user. |
+| M45 Quick switcher | done | Jump to any pane by name or by what needs the user. |
 
 ## How to read this
 
@@ -966,18 +966,28 @@ Final checks for M42 and M44 on 2a20715 with the records above: `cargo fmt --all
 
 ## M45 Quick switcher
 
-Status: in progress. Started 2026-12-19 after M43, by the user's decision, while M35 and M40 wait on their benches. PRD section 7, "Quick switcher (M45)". Design: [docs/superpowers/specs/2026-12-19-quick-switcher-design.md](docs/superpowers/specs/2026-12-19-quick-switcher-design.md).
+Status: done 2026-12-19. Started 2026-12-19 after M43, by the user's decision, while M35 and M40 wait on their benches. PRD section 7, "Quick switcher (M45)". Design: [docs/superpowers/specs/2026-12-19-quick-switcher-design.md](docs/superpowers/specs/2026-12-19-quick-switcher-design.md).
 
-- [ ] Cmd+P opens the switcher, listing panes that need the user first (open ask, blocked reported agent with no occupant, unseen notification entry newest first), one row per pane, then every other pane.
+- [x] Cmd+P opens the switcher, listing panes that need the user first (open ask, blocked reported agent with no occupant, unseen notification entry newest first), one row per pane, then every other pane.
   Proof: `switcher_lists_what_needs_you_first` in web/src/app.
-- [ ] Typing filters by every word, ignoring case, over the pane id, agent or occupant name, host, ssh destination, directory, and tab title.
+- [x] Typing filters by every word, ignoring case, over the pane id, agent or occupant name, host, ssh destination, directory, and tab title.
   Proof: `switcher_filters_by_every_word` in web/src/app.
-- [ ] Up, Down, Enter, a click, and Escape work, and showing a pane takes the navigator's path, into its tile when tiled and otherwise into the focused tile.
+- [x] Up, Down, Enter, a click, and Escape work, and showing a pane takes the navigator's path, into its tile when tiled and otherwise into the focused tile.
   Proof: `switcher_shows_the_chosen_pane`, `switcher_escape_closes_and_keeps_focus` in web/src/app.
-- [ ] No key typed while the switcher is open reaches a pane, and using it writes nothing to a PTY and answers no ask.
+- [x] No key typed while the switcher is open reaches a pane, and using it writes nothing to a PTY and answers no ask.
   Proof: `switcher_keys_never_reach_a_pane` in web/src/app.
-- [ ] In the real app, Cmd+P, a few letters, and Enter reach a pane in another tab, and a blocked or asking pane is offered first, in dark and light, recorded here.
+- [x] In the real app, Cmd+P, a few letters, and Enter reach a pane in another tab, and a blocked or asking pane is offered first, in dark and light, recorded here.
   Proof: the run recorded here.
+
+### M45 run, 2026-12-19
+
+The release app ran with a scratch HOME and its own server, never the user's. Keys went to the app process directly (`CGEventPostToPid`), so nothing reached another window.
+
+1. With an ask open in p13 and `claude` reported `blocked` in p14, both in a tab not shown, Cmd+P listed p13 with its prompt and p14 as blocked under Needs you, then p8 under Panes: [dark](docs/e2e/2026-12-19/m45-dark-1.png), [light](docs/e2e/2026-12-19/m45-light-1.png).
+2. Typing `cla` left only p14, and Enter showed it in its tile in the other tab: [filtered](docs/e2e/2026-12-19/m45-dark-2.png), [shown](docs/e2e/2026-12-19/m45-dark-3.png).
+3. Typing `p8` and Enter went back to p8. Cmd+P then Escape returned the keyboard to the tile, and the next typed command ran there exactly as typed, with none of the switcher's letters in it: [after Escape](docs/e2e/2026-12-19/m45-dark-4.png).
+
+The run found and fixed: the pane id shown twice for a pane with no agent name, Panes rows out of line with Needs you rows, a placeholder as bright as typed text, macOS autocorrect offering corrections over pane names in the switcher, history search, and ssh destination inputs, and failed exits in history not red in the light theme.
 
 ## Complaint record
 
