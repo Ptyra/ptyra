@@ -108,7 +108,12 @@ fn hooks_cli(agent: Option<&str>) -> ExitCode {
                     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
                     "PreToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
                     "PostToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
-                    "Notification": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
+                    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
+                    // Not idle_prompt or auth notices: those are not the agent waiting on the human.
+                    "Notification": [{
+                        "matcher": "permission_prompt,elicitation_dialog,elicitation_url_dialog",
+                        "hooks": [{ "type": "command", "command": cmd("blocked") }]
+                    }],
                     "Stop": [{ "hooks": [{ "type": "command", "command": cmd("done") }] }],
                     "SessionEnd": [{ "hooks": [{ "type": "command", "command": cmd("clear") }] }],
                 }

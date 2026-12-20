@@ -21,7 +21,7 @@ The user runs Claude Code and Codex in up to four tiles (M42), local or over ssh
 - Display: the desktop tile header and navigator, and the Orca panel, show occupant state if the pane has an occupant, else the reported agent, else nothing.
 - `ptyra report <name> <state>`: silent exit 0 with no token or no tty.
 - `ptyra hooks claude|codex`: prints JSON/TOML for the user to paste. ptyra never edits agent settings.
-  - Claude Code: `UserPromptSubmit` and `PreToolUse` -> working, `Notification` -> blocked, `Stop` -> done, `SessionEnd` -> clear.
+  - Claude Code: `UserPromptSubmit`, `PreToolUse` and `PostToolUse` -> working, `PermissionRequest` and `Notification` matched to `permission_prompt,elicitation_dialog,elicitation_url_dialog` -> blocked (not `idle_prompt`), `Stop` -> done, `SessionEnd` -> clear.
   - Codex: its hook events where present (the builder reads the current Codex docs), and at least `notify` on turn complete -> done.
 
 ## Order

@@ -522,6 +522,19 @@ fn hooks_print_portable_config() {
         !text.contains("settings.json") || text.contains("paste"),
         "{text}"
     );
+    // An idle reminder or a sign-in notice is not the agent waiting on the human.
+    let config: serde_json::Value = serde_json::from_str(&text).expect("claude json");
+    assert_eq!(
+        config["hooks"]["Notification"][0]["matcher"],
+        "permission_prompt,elicitation_dialog,elicitation_url_dialog",
+        "{text}"
+    );
+    assert!(
+        config["hooks"]["PermissionRequest"][0]["hooks"][0]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("claude;blocked")),
+        "{text}"
+    );
 
     let codex = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .args(["hooks", "codex"])
