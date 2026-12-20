@@ -217,6 +217,8 @@ body,
 
 .status .notice {
   color: #e06c75;
+  /* A flex item drops its leading space, which separates the notice. */
+  white-space: pre;
 }
 
 button.needs {
