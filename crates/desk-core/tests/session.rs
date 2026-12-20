@@ -252,9 +252,11 @@ fn shown_pane_secret_follows_echo() {
     );
     assert_eq!(ready["ready"], true, "{ready}");
     wait(&rx, 5, |u| u["status"]["server"] == "running");
-    v.send_keys("stty -echo\r").unwrap();
+    // Hold canonical input open before the shell returns to its raw-mode editor.
+    v.send_keys("stty -echo; read -r answer; stty echo\r")
+        .unwrap();
     wait(&rx, 5, |u| u["secret"] == true);
-    v.send_keys("stty echo\r").unwrap();
+    v.send_keys("\r").unwrap();
     wait(&rx, 5, |u| u["secret"] == false);
 }
 #[test]
