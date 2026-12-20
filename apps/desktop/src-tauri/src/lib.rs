@@ -1,13 +1,18 @@
 mod bench;
+#[cfg(target_os = "macos")]
+mod notify;
 
-use desk_core::{find_or_start, location, Block, Location, Session, Start, Status, Update};
+use desk_core::{
+    find_or_start, location, Block, Location, Notifications, Session, Start, Status, Update,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, Once},
     thread,
+    time::Duration,
 };
 use tauri::{
     menu::{Menu, MenuItem, Submenu},
@@ -64,6 +69,7 @@ struct PaneUpdate {
 
 pub struct AppState {
     loc: Location,
+    notification_poller: Once,
     ptyra: PathBuf,
     panels_path: Mutex<PathBuf>,
     inner: Mutex<Inner>,
@@ -340,6 +346,22 @@ fn open_tile_now(app: &AppHandle, state: &AppState, pane: &str) -> Result<(), St
     Ok(())
 }
 
+fn poll_notifications(app: AppHandle) {
+    let state = app.state::<AppState>();
+    loop {
+        if let Ok(mut stream) = Notifications::open(&state.loc) {
+            loop {
+                thread::sleep(Duration::from_millis(500));
+                let Ok(notes) = stream.poll() else { break };
+                for note in notes {
+                    let _ = app.emit("ptyra://notification", note);
+                }
+            }
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
 fn attach_now(app: &AppHandle, state: &AppState) {
     if state
         .inner
@@ -378,6 +400,10 @@ fn attach_now(app: &AppHandle, state: &AppState) {
                         return;
                     }
                     insert_tile(app, state, pane, session);
+                    state.notification_poller.call_once(|| {
+                        let app = app.clone();
+                        thread::spawn(move || poll_notifications(app));
+                    });
                     emit_status(app, "running", None);
                 }
                 Ok(_) => emit_status(app, "down", Some("no pane to show".into())),
@@ -690,6 +716,34 @@ fn set_split_menu(right: bool, down: bool, state: State<AppState>) -> Result<(),
 }
 
 #[tauri::command]
+fn bounce(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+#[tauri::command]
+fn set_badge(app: AppHandle, count: u32) {
+    #[cfg(target_os = "macos")]
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_badge_count((count != 0).then_some(i64::from(count)));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, count);
+}
+
+#[tauri::command]
+fn notify(title: String, body: String, pane: String) {
+    #[cfg(target_os = "macos")]
+    notify::post(&title, &body, &pane);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (title, body, pane);
+}
+
+#[tauri::command]
 fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     if state.inner.lock().map_err(|e| e.to_string())?.refused {
         return Ok(());
@@ -702,6 +756,8 @@ fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            notify::setup(app.handle());
             let (menu, split_right, split_down) = app_menu(app.handle())?;
             app.set_menu(menu)?;
             let bench_home = if bench::enabled() {
@@ -728,6 +784,7 @@ pub fn run() {
             };
             let state = AppState {
                 loc,
+                notification_poller: Once::new(),
                 ptyra: locate_ptyra(),
                 panels_path: Mutex::new(panels),
                 inner: Mutex::new(Inner {
@@ -780,6 +837,9 @@ pub fn run() {
             set_panels,
             snapshot,
             set_split_menu,
+            bounce,
+            set_badge,
+            notify,
             restart,
             bench::bench_mode,
             bench::bench_push,
@@ -832,13 +892,18 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("ptyra desktop")
-        .run(|app, event| {
-            if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => {
+                let _ = app.emit("ptyra://dock-click", ());
+            }
+            RunEvent::Exit | RunEvent::ExitRequested { .. } => {
                 if let Some(state) = app.try_state::<AppState>() {
                     drop_sessions(&state);
                 }
                 bench::on_exit(app);
             }
+            _ => {}
         });
 }
 

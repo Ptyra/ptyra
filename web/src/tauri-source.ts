@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Block, PtyraSource, Screen, SourceUpdate } from "./source.ts";
+import type { Block, Notification, PtyraSource, Screen, SourceUpdate } from "./source.ts";
 
 type Listener = Parameters<PtyraSource["subscribe"]>[0];
 
@@ -123,6 +123,27 @@ export function createTauriSource(): PtyraSource {
     onMenu(listener) {
       const stop = listen<string>("ptyra://menu", ({ payload }) => listener(payload));
       return () => void stop.then((unlisten) => unlisten());
+    },
+    onNotification(listener) {
+      const stop = listen<Notification>("ptyra://notification", ({ payload }) => listener(payload));
+      return () => void stop.then((unlisten) => unlisten());
+    },
+    onDockClick(listener) {
+      const stop = listen("ptyra://dock-click", () => listener());
+      return () => void stop.then((unlisten) => unlisten());
+    },
+    onNotificationClick(listener) {
+      const stop = listen<{ pane: string }>("ptyra://notification-click", ({ payload }) => listener(payload.pane));
+      return () => void stop.then((unlisten) => unlisten());
+    },
+    bounce() {
+      return invoke("bounce");
+    },
+    setBadge(count) {
+      return invoke("set_badge", { count });
+    },
+    notify(title, body, pane) {
+      return invoke("notify", { title, body, pane });
     },
   };
 }
