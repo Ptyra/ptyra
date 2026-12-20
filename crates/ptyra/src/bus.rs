@@ -186,12 +186,38 @@ impl Bus {
 
     /// One OSC 7701 body from this pane. A bad token, name, or state changes nothing.
     pub fn note_report(&mut self, pane: &str, body: &[u8]) {
-        let changed = self
-            .lives
-            .get_mut(pane)
-            .and_then(|live| live.apply_report(body).map(|_| live.agent_json()));
-        if let Some(agent) = changed {
-            self.push("occupants", json!({"pane": pane, "agent": agent}));
+        let Some(live) = self.lives.get_mut(pane) else {
+            return;
+        };
+        let before = live.agent_pair();
+        if live.apply_report(body).is_some() {
+            let after = live.agent_pair();
+            self.note_agent(pane, before, after);
+        }
+    }
+
+    fn note_agent(
+        &mut self,
+        pane: &str,
+        before: Option<(String, String)>,
+        after: Option<(String, String)>,
+    ) {
+        if before == after {
+            return;
+        }
+        self.push(
+            "occupants",
+            json!({"pane": pane, "agent": self.lives[pane].agent_json()}),
+        );
+        if let Some((name, state)) = after {
+            if matches!(state.as_str(), "blocked" | "done")
+                && before.is_none_or(|(_, previous)| previous != state)
+            {
+                self.push(
+                    "notifications",
+                    json!({"kind":"agent", "pane":pane, "name":name, "state":state}),
+                );
+            }
         }
     }
 
@@ -404,7 +430,7 @@ impl Bus {
             }
         }
         let mut moved = false;
-        let (changed, typed, agent_changed, agent) = {
+        let (changed, typed, before, after) = {
             let Some(live) = self.lives.get_mut(pane) else {
                 return Vec::new();
             };
@@ -415,14 +441,12 @@ impl Bus {
                 self.layout.locate(pane, after.1.clone(), after.2.clone());
                 moved = true;
             }
-            (changed, typed, before.0 != after.0, live.agent_json())
+            (changed, typed, before.0, after.0)
         };
         if moved {
             self.broadcast_layout();
         }
-        if agent_changed {
-            self.push("occupants", json!({"pane": pane, "agent": agent}));
-        }
+        self.note_agent(pane, before, after);
         for row in changed {
             let failed = row.get("state").and_then(|state| state.as_str()) == Some("finished")
                 && row
@@ -430,7 +454,7 @@ impl Bus {
                     .and_then(|code| code.as_i64())
                     .is_some_and(|code| code != 0);
             if failed {
-                self.note_failure();
+                self.note_failure(pane, &row);
             }
             self.push("blocks", row);
         }
@@ -962,13 +986,17 @@ impl Bus {
         rpc_ok(id, json!({"seen": true, "failed": false}))
     }
 
-    fn note_failure(&mut self) {
+    fn note_failure(&mut self, pane: &str, row: &Value) {
         for view in &mut self.views {
             view.badge_seen = false;
             view.badge_failed = true;
             view.notices.push(json!({"kind": "failed"}));
         }
-        self.push("notifications", json!({"kind": "failed"}));
+        self.push(
+            "notifications",
+            json!({"kind":"failed", "pane":pane, "block":row["id"],
+                   "command":row["command_typed"], "exit":row["exit_code"]}),
+        );
     }
 
     fn note_ask(&mut self, prompt: &str) {
@@ -1303,7 +1331,7 @@ impl Bus {
         let (response, bytes) =
             live.call_from(request, use_alt, use_mouse, view_principal.as_deref());
         let _ = live;
-        self.note_call(method, &response);
+        self.note_call(&pane, method, &response);
         (response, bytes)
     }
 
@@ -1729,7 +1757,7 @@ impl Bus {
         }
     }
 
-    fn note_call(&mut self, method: &str, response: &str) {
+    fn note_call(&mut self, pane: &str, method: &str, response: &str) {
         let Ok(value) = serde_json::from_str::<Value>(response) else {
             return;
         };
@@ -1739,14 +1767,12 @@ impl Bus {
         match method {
             "block.run" | "block.record" | "block.rerun" => self.push("blocks", result),
             "ask.open" => {
-                let text = result
-                    .get("prompt")
-                    .and_then(|prompt| prompt.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                self.note_ask(&text);
+                let prompt = result["prompt"].as_str().unwrap_or_default();
+                self.note_ask(prompt);
+                let notice =
+                    json!({"kind":"ask", "pane":pane, "ask":result["id"], "prompt":prompt});
                 self.push("asks", result);
-                self.push("notifications", json!({"text": text}));
+                self.push("notifications", notice);
             }
             "view.answer" => self.push("asks", result),
             "occupant.report_state" => {
@@ -1759,7 +1785,7 @@ impl Bus {
                     }
                     self.push(
                         "notifications",
-                        json!({"text": "occupant done", "name": name}),
+                        json!({"kind":"done", "pane":pane, "name":name}),
                     );
                 }
             }
