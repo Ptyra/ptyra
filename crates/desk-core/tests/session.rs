@@ -518,8 +518,21 @@ fn secondary_prompt_shows_typing_after_interrupt() {
     });
     wait_prompt(&s, &pane);
     a.send_keys("primary").unwrap();
-    b.send_keys("pwd").unwrap();
-    wait(&rx, 8, |u| u["shown"] == pane && u["editor"] == "pwd");
+    // The screen can show the new prompt before the server takes its marks, and those marks
+    // reset the editor, so keys typed in between are dropped as a real terminal drops typeahead
+    // across Ctrl+C. Type again while the editor has not shown them.
+    let end = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < end {
+        b.send_keys("pwd").unwrap();
+        let retry = Instant::now() + Duration::from_secs(1);
+        while let Ok(u) = rx.recv_timeout(retry.saturating_duration_since(Instant::now())) {
+            let u = serde_json::to_value(u).unwrap();
+            if u["shown"] == pane && u["editor"].as_str().is_some_and(|e| e.contains("pwd")) {
+                return;
+            }
+        }
+    }
+    panic!("typing never showed in the editor after Ctrl+C");
 }
 #[test]
 fn tile_keys_reach_only_their_pane() {

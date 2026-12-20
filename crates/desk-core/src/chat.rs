@@ -10,20 +10,57 @@ use std::{
 
 const SERVICE: &str = "dev.ptyra.provider";
 
+/// Apple's own `security` tool owns the items, so a rebuilt (ad-hoc signed) Ptyra reads them
+/// without a prompt, and adding one takes milliseconds instead of the ~30 s an ad-hoc binary
+/// spends on the Keychain's access list. The key goes on stdin, never on argv.
 #[cfg(target_os = "macos")]
 fn credential(account: &str, change: Option<&str>) -> Result<String> {
-    use security_framework::passwords::*;
-    match change {
-        None => String::from_utf8(get_generic_password(SERVICE, account).map_err(Error::other)?)
-            .map_err(Error::other),
-        Some("") => match delete_generic_password(SERVICE, account) {
-            Err(e) if e.code() != -25300 => Err(Error::other(e)),
-            _ => Ok(String::new()),
-        },
-        Some(key) => set_generic_password(SERVICE, account, key.as_bytes())
-            .map(|_| String::new())
-            .map_err(Error::other),
+    use std::process::{Command, Stdio};
+    const TOOL: &str = "/usr/bin/security";
+    let out = match change {
+        None => Command::new(TOOL)
+            .args(["find-generic-password", "-s", SERVICE, "-a", account, "-w"])
+            .stderr(Stdio::null())
+            .output()?,
+        Some("") => {
+            let out = Command::new(TOOL)
+                .args(["delete-generic-password", "-s", SERVICE, "-a", account])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .output()?;
+            // 44 is errSecItemNotFound: forgetting a key that is not there is fine.
+            if out.status.code() == Some(44) {
+                return Ok(String::new());
+            }
+            out
+        }
+        Some(key) => {
+            if account.chars().chain(key.chars()).any(char::is_control) {
+                return Err(Error::other("Invalid credential"));
+            }
+            let quote = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
+            let mut child = Command::new(TOOL)
+                .arg("-i")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?;
+            child.stdin.take().unwrap().write_all(
+                format!(
+                    "add-generic-password -U -s \"{SERVICE}\" -a \"{}\" -w \"{}\"\n",
+                    quote(account),
+                    quote(key)
+                )
+                .as_bytes(),
+            )?;
+            child.wait_with_output()?
+        }
+    };
+    if !out.status.success() {
+        return Err(Error::other("Keychain unavailable"));
     }
+    let text = String::from_utf8(out.stdout).map_err(Error::other)?;
+    Ok(text.strip_suffix('\n').unwrap_or(&text).into())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -239,5 +276,48 @@ mod tests {
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn a_provider_key_never_reaches_the_preferences_file() {
+        let root = std::env::temp_dir().join(format!("ptyra-prefs-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let loc = crate::Location {
+            control: root.join("ptyra.sock"),
+            grid_dir: root.clone(),
+            state: root.clone(),
+        };
+        let colors = vec!["#112233"; 18];
+        let sent: crate::location::Borders = serde_json::from_value(json!({
+            "active": 0,
+            "profiles": [{"name":"Default","colors":colors}],
+            "providers": [{"name":"Local","base":"http://localhost:1/v1","models":"m","saved":true,"key":"sk-never-on-disk"}],
+        }))
+        .unwrap();
+        loc.borders(Some(sent)).unwrap();
+        let written = std::fs::read_to_string(root.join("borders.json")).unwrap();
+        assert!(written.contains("Local"), "{written}");
+        assert!(!written.contains("sk-never-on-disk"), "{written}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_saved_key_comes_back_from_the_keychain_until_forgotten() {
+        let name = format!("ptyra-test-{}", std::process::id());
+        let base = "http://localhost:1/v1".to_string();
+        let store = |key: &str| {
+            chat_action(ChatAction::Key {
+                name: name.clone(),
+                base: base.clone(),
+                key: key.into(),
+            })
+        };
+        store("sk-\"quoted\\ key").unwrap();
+        let mut chat = json!({"saved": name, "base": base});
+        supply_key(&mut chat).unwrap();
+        assert_eq!(chat["key"], "sk-\"quoted\\ key");
+        store("").unwrap();
+        assert!(supply_key(&mut json!({"saved": name, "base": base})).is_err());
     }
 }

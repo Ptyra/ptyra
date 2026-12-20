@@ -121,6 +121,62 @@ fn closing_every_pane_then_restarting_does_not_reuse_ids() {
 }
 
 #[test]
+fn saved_scrollback_returns_above_the_new_shell_and_is_never_input() {
+    let dir = temp::dir();
+    let state = dir.join("state");
+    let path = dir.join("control");
+    let socket = path.to_str().unwrap();
+    let start = || {
+        let server = serve(&PathBuf::from("/bin/bash"), &state, socket);
+        let guard = Reap(server.id());
+        wait_until(|| path.exists(), "socket");
+        wait_value(|| rpc(socket, 1, "view.frame", "{}"), r#""status":"edit"#);
+        (server, guard)
+    };
+    // The typed command never contains the printed token, so only output can carry it.
+    let (mut server, guard) = start();
+    let ran = rpc(
+        socket,
+        2,
+        "block.run",
+        r#"{"command":"printf 'restore%s\\n' token","wait":true,"timeout":1500}"#,
+    );
+    assert!(ran.contains("finished"), "{ran}");
+    assert!(Command::new("kill")
+        .args(["-TERM", &server.id().to_string()])
+        .status()
+        .unwrap()
+        .success());
+    wait_until(|| server.try_wait().unwrap().is_some(), "server exit");
+    drop(guard);
+    let saved = state.join("scrollback.json");
+    assert!(fs::read_to_string(&saved).unwrap().contains("restoretoken"));
+    assert_eq!(
+        fs::metadata(&saved).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    let (_server, _guard) = start();
+    let attached = rpc(socket, 3, "view.attach", &attach::params(socket, "{}"));
+    let page = rpc(
+        socket,
+        4,
+        "view.scroll",
+        &view::params(&attached, r#"{"rows":40,"line":0}"#),
+    );
+    assert!(page.contains("restoretoken"), "{page}");
+    let live = rpc(socket, 5, "pane.read", r#"{"target":"live"}"#);
+    assert!(!live.contains("restoretoken"), "{live}");
+    let mut typed = Vec::new();
+    for segment in fs::read_dir(state.join("pty_in")).unwrap() {
+        typed.extend(fs::read(segment.unwrap().path()).unwrap());
+    }
+    let typed = String::from_utf8_lossy(&typed);
+    assert!(typed.contains("printf 'restore%s"), "{typed}");
+    assert!(!typed.contains("restoretoken"), "{typed}");
+}
+
+#[test]
 fn the_next_start_brings_each_saved_pane_back() {
     let dir = scratch("resurrect");
     let state = dir.join("state");
@@ -476,3 +532,9 @@ impl Drop for Reap {
 
 #[path = "support/temp.rs"]
 mod temp;
+
+#[path = "support/attach.rs"]
+mod attach;
+
+#[path = "support/view.rs"]
+mod view;

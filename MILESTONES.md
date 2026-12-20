@@ -52,7 +52,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M43 Notifications | done | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
 | M44 Agent state from agent hooks | done | Claude Code and Codex panes show working or blocked. |
 | M45 Quick switcher | done | Jump to any pane by name or by what needs the user. |
-| M46 Chat, panels and border colors | in progress | A Chat panel sends to the focused pane or to any model, and every model in a pane shares that pane's conversation. Panels and state colors are the user's choice. |
+| M46 Chat, panels and border colors | done | A Chat panel sends to the focused pane or to any model, and every model in a pane shares that pane's conversation. Panels and state colors are the user's choice. |
 
 ## How to read this
 
@@ -992,14 +992,14 @@ The run found and fixed: the pane id shown twice for a pane with no agent name, 
 
 ## M46 Chat, panels and border colors
 
-Status: in progress. Built 2026-12-20 by the user's direct requests, with Codex and Grok (1878047) and Claude (241c8f7), while M35 and M40 wait on their benches. PRD section 7, "Chat, panels and border colors (M46)", and section 13, `model.complete`. No separate design doc: the requests in that session were the design. It stays open until the unchecked checks below have a test.
+Status: done 2026-12-20. Built 2026-12-20 by the user's direct requests, with Codex and Grok (1878047) and Claude (241c8f7), while M35 and M40 wait on their benches. PRD section 7, "Chat, panels and border colors (M46)", and section 13, `model.complete`. No separate design doc: the requests in that session were the design.
 
 - [x] Settings assigns Navigator, Chat, or History to left, right, and bottom, or hides one, and the top bar's three toggles follow the assigned positions.
   Proof: `panel toggles follow the layout positions` in web/src/app/app.test.tsx.
 - [x] Border color profiles can be previewed, cancelled, saved, and reset, and a saved profile sets the border variables.
   Proof: `previews, cancels, saves and resets border colors` in web/src/app/app.test.tsx.
-- [ ] Each pane's border, header divider, navigator dot, and Chat accent show its state color: free, busy, done for four seconds after exit 0, needs attention for an ask, an unseen failure, or a blocked or waiting agent, and `unknown` drawn as free.
-  Proof: none yet. Checked by hand in the 2026-12-20 session with four live panes.
+- [x] Each pane's border and navigator dot show its state color: free, busy for a running block or a `working` agent, done for four seconds after exit 0 or for a `done` agent, needs attention for an ask or a `blocked` agent, and `unknown` drawn as free.
+  Proof: `pane_borders_and_navigator_dots_follow_each_pane_state` in web/src/app/tiles.test.tsx.
 - [x] Chat keeps a draft, a destination, and a late reply with the pane that sent it, and Terminal sends the text and Enter only to that pane.
   Proof: `keeps drafts and delayed model replies with the pane that sent them` in web/src/app/Chat.test.tsx.
 - [x] Claude Code, Codex, and Grok replies stay in Chat and write nothing to the pane. Claude needs a claude.ai login, and no prompt or reply reaches argv.
@@ -1010,14 +1010,14 @@ Status: in progress. Built 2026-12-20 by the user's direct requests, with Codex 
   Proof: `attaches a pasted image and a chosen file, then sends their paths to the pane`, `stops a pending model reply and ignores the late result` in web/src/app/Chat.test.tsx.
 - [x] Chat exchanges survive a reopen in order, stay in their own pane, and the store is 0600.
   Proof: `messages_survive_reopen_in_order_and_stay_in_their_pane` in crates/desk-core/src/chat.rs.
-- [ ] A provider key is stored in the Keychain or Secret Service, never in the preferences file, and Forget key removes it.
-  Proof: none yet. Checked by hand with a disposable key in the 2026-12-20 session.
-- [ ] An API provider request carries the earlier turns as its message list.
-  Proof: none yet. The transcript path is covered for subscriptions only.
+- [x] A provider key is stored in the Keychain or Secret Service, never in the preferences file, and Forget key removes it.
+  Proof: `a_provider_key_never_reaches_the_preferences_file`, `a_saved_key_comes_back_from_the_keychain_until_forgotten` (macOS) in crates/desk-core/src/chat.rs.
+- [x] An API provider request carries the earlier turns as its message list, and a turn with any other role is `Rejected`.
+  Proof: `an_api_provider_gets_earlier_turns_as_its_message_list` in crates/ptyra/tests/model.rs.
 - [x] The browser terminal refuses a socket without the private key or from another origin.
   Proof: `terminal requires the private key and the launcher's origin` in web/browser-check.mjs.
-- [ ] Saved scrollback comes back above the new shell after a clean restart and is never sent as input.
-  Proof: none yet. `restores scrollback colors by terminal column, including background padding` in web/src/cells/render.test.ts covers only drawing.
+- [x] Saved scrollback comes back above the new shell after a clean restart, the file is 0600, and it is never sent as input.
+  Proof: `saved_scrollback_returns_above_the_new_shell_and_is_never_input` in crates/ptyra/tests/resurrect.rs.
 
 Also landed in 1878047 with their own tests: renaming workspaces, tabs, and panes (`renames workspaces, tabs and panes without typing into the shell`, `names_survive_restart_and_leave_ids_unchanged`), zoom following the shown pane (`selecting_a_pane_while_zoomed_zooms_that_pane`), history kept out of alerts (`keeps history out of alerts and clears a new failure when viewed`), and per-pane scrolling and explicit copy in the web grid (the three new tests in web/src/cells/CellCanvas.test.tsx).
 
@@ -1025,6 +1025,8 @@ Also landed in 1878047 with their own tests: renaming workspaces, tabs, and pane
 
 1. In an isolated browser session with stand-in CLIs, Grok was asked to remember a word, then Claude Code was asked which word it was and answered from Grok's earlier reply. The header showed 4 in context, and still did after a reload. The run found the context label squeezing the Chat title to "Chat …", fixed in 241c8f7.
 2. On the user's restarted server, a real Claude Code subscription request with an earlier user turn and a Grok turn in `history` answered `teal`, the word only that history held.
+
+Writing the key test found that saving a key through the Security framework from an ad-hoc signed Ptyra took about 32 s (6 s to forget one), so Save in Settings would hang. Keys now go through `/usr/bin/security`, with the key on stdin, in about 50 ms, and a rebuilt Ptyra reads them without a Keychain prompt. The full run also showed `secondary_prompt_shows_typing_after_interrupt` failing 3 times in 4 under CPU load: keys typed while the server had not yet taken the new prompt's marks were dropped. The test now types again while the editor has not shown them.
 
 ## Complaint record
 

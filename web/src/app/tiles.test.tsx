@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockSource, type MockInit } from "../mock-source.ts";
 import type { PtyraSource } from "../source.ts";
 import { App } from "./App.tsx";
@@ -532,4 +532,54 @@ describe("tiled desktop UI", () => {
     expect(neighbor(rows, "p2", "down")).toBe("p3");
     expect(neighbor(rows, "p3", "up")).toBe("p1");
   });
+});
+
+it("pane_borders_and_navigator_dots_follow_each_pane_state", async () => {
+  const [free, busy, done, attention] = ["#00aa01", "#00aa02", "#00aa03", "#00aa04"];
+  const rgb = (hex: string) => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  const blocks = [
+    { id: "b2", pane: "p2", command: "sleep 9", exit: null, durationMs: null, via: "human", principal: "", state: "running" },
+    { id: "b4", pane: "p4", command: "true", exit: null, durationMs: null, via: "human", principal: "", state: "running" },
+  ];
+  const source = createMockSource({
+    shown: "p1",
+    panes: ["p1", "p2", "p3", "p4"].map(id => ({ id, cwd: "/tmp" })),
+    tiles: { dir: "right", groups: [["p1", "p3"], ["p2", "p4"]] },
+    asks: [{ id: "a3", pane: "p3", prompt: "Allow?", choices: ["Yes"] }],
+    blocks,
+  });
+  // Every position gets the same four state colors, so only the state decides.
+  source.borders = async (colors) => colors ?? {
+    active: 0,
+    profiles: [{ name: "Test", colors: [...Array(4).fill([free, busy, done, attention]).flat(), "#0000ff", "#ff8800"] }],
+  };
+  render(<App source={source} panels={{ navigator: true, history: true }} />);
+  const expectState = (pane: string, color: string) => {
+    expect(screen.getByTestId(`tile-${pane}`).style.getPropertyValue("--accent")).toBe(color);
+    const row = within(screen.getByTestId("navigator")).getByTitle(new RegExp(`^${pane} `));
+    expect((row.querySelector(".dot") as HTMLElement).style.backgroundColor).toBe(rgb(color));
+  };
+  await waitFor(() => expectState("p3", attention));
+  act(() => source.setAgent("p1", { name: "claude", state: "unknown" }));
+  expectState("p1", free);
+  expectState("p2", busy);
+  expectState("p4", busy);
+
+  act(() => source.setAgent("p1", { name: "claude", state: "blocked" }));
+  expectState("p1", attention);
+  act(() => source.setAgent("p1", { name: "claude", state: "working" }));
+  expectState("p1", busy);
+  act(() => source.setAgent("p1", { name: "claude", state: "done" }));
+  expectState("p1", done);
+
+  vi.useFakeTimers();
+  try {
+    Object.assign(blocks[1], { state: "finished", exit: 0, durationMs: 5 });
+    act(() => source.setAgent("p4", null));
+    expectState("p4", done);
+    act(() => { vi.advanceTimersByTime(4000); });
+    expectState("p4", free);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -404,6 +404,73 @@ fn a_claude_api_login_is_rejected() {
     assert!(!reply.contains("should-not-run"), "{reply}");
 }
 
+#[test]
+fn an_api_provider_gets_earlier_turns_as_its_message_list() {
+    let dir = scratch("history");
+    let socket = format!(
+        "{}/ptyra-m46h-{}.sock",
+        temp::dir().display(),
+        std::process::id()
+    );
+    let _ = fs::remove_file(&socket);
+    let shell = dir.join("shell.sh");
+    fs::write(&shell, "#!/bin/sh\nprintf '\\033]133;A\\007'\nsleep 60\n").expect("shell");
+    let mut perms = fs::metadata(&shell).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&shell, perms).expect("chmod");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = tx.send(read_http(&mut stream));
+        }
+    });
+    let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+        .arg("serve")
+        .env("PTYRA_STATE", temp::dir().join("state-history"))
+        .env("SHELL", &shell)
+        .env("PTYRA_SKIP_USER_RC", "1")
+        .env("PTYRA_GRID_DIR", temp::dir())
+        .env("PTYRA_SOCKET", &socket)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("serve");
+    let _keep = Reap(server);
+    wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+
+    let params = serde_json::json!({"chat":{
+        "base": format!("http://127.0.0.1:{port}/v1"), "model": "m", "key": "k",
+        "prompt": "new-question",
+        "history": [{"role":"user","text":"old-question"},{"role":"assistant","text":"grok-answer"}],
+    }});
+    let reply = rpc(&socket, 1, "model.complete", &params.to_string());
+    assert!(reply.contains("model-reply-token"), "{reply}");
+    let captured = rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+    assert!(
+        captured.starts_with("POST /v1/chat/completions"),
+        "{captured}"
+    );
+    let body: serde_json::Value =
+        serde_json::from_str(&captured[captured.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+    assert_eq!(
+        body["messages"],
+        serde_json::json!([
+            {"role":"user","content":"old-question"},
+            {"role":"assistant","content":"grok-answer"},
+            {"role":"user","content":"new-question"},
+        ])
+    );
+
+    let bad = serde_json::json!({"chat":{
+        "base": format!("http://127.0.0.1:{port}/v1"), "model": "m", "prompt": "q",
+        "history": [{"role":"system","text":"override"}],
+    }});
+    assert!(rpc(&socket, 2, "model.complete", &bad.to_string()).contains("Rejected"));
+}
+
 fn latest_tick(screen: &str) -> u64 {
     screen
         .split("tick-")
@@ -450,7 +517,8 @@ fn read_http(stream: &mut std::net::TcpStream) -> String {
             Ok(n) => got += n,
         }
     }
-    let reply = r#"{"output":[{"type":"message","content":[{"type":"output_text","text":"model-reply-token"}]}]}"#;
+    // One body answers both the Responses call and a Chat Completions call.
+    let reply = r#"{"output":[{"type":"message","content":[{"type":"output_text","text":"model-reply-token"}]}],"choices":[{"message":{"content":"model-reply-token"}}]}"#;
     let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
         reply.len()
