@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Ask, Notification, TreeNode, TreePane } from "../source.ts";
 import { Dialog } from "./Dialog.tsx";
-import { stateClass } from "./state.ts";
+import { message } from "./notify.ts";
 import { displayAgent, paneWhere } from "./tiles.ts";
 
-export type Row = { pane: string; name: string; where: string; tab: string; reason?: string };
+/** Why a row is under Needs you; its dot color follows the navigator's. */
+type Need = { text: string; dot: "wait" | "fail" | "done" };
+export type Row = { pane: string; name: string; where: string; tab: string; reason?: string; dot?: Need["dot"] };
 
 type Located = { pane: TreePane; tab: TreeNode["tabs"][number] };
 
@@ -16,28 +18,22 @@ function tabLabel(tab: TreeNode["tabs"][number]): string {
   return tab.title || tab.id;
 }
 
-function rowOf(found: Located, reason?: string): Row {
+function rowOf(found: Located, need?: Need): Row {
   const agent = displayAgent(found.pane);
   return {
     pane: found.pane.id,
     name: agent?.name ?? found.pane.id,
     where: paneWhere(found.pane) ?? "",
     tab: tabLabel(found.tab),
-    reason,
+    reason: need?.text,
+    dot: need?.dot,
   };
 }
 
-function unseenReason(n: Notification): string {
-  if (n.kind === "ask") {
-    return n.prompt;
-  }
-  if (n.kind === "failed") {
-    return `${n.command} exited ${n.exit}`;
-  }
-  if (n.kind === "done") {
-    return "done";
-  }
-  return n.state;
+function unseenNeed(n: Notification): Need {
+  const done = n.kind === "done" || (n.kind === "agent" && n.state === "done");
+  const dot = n.kind === "failed" ? "fail" : done ? "done" : "wait";
+  return { text: message(n, "").body, dot };
 }
 
 function haystack(found: Located): string[] {
@@ -77,7 +73,7 @@ export function switcherRows(
   const taken = new Set<string>();
   const needs: Row[] = [];
 
-  const take = (id: string, reason: string) => {
+  const take = (id: string, need: Need) => {
     if (taken.has(id)) {
       return;
     }
@@ -86,19 +82,19 @@ export function switcherRows(
       return;
     }
     taken.add(id);
-    needs.push(rowOf(found, reason));
+    needs.push(rowOf(found, need));
   };
 
   for (const ask of asks) {
-    take(ask.pane, ask.prompt);
+    take(ask.pane, { text: ask.prompt, dot: "wait" });
   }
   for (const item of located) {
     if (!item.pane.occupant && item.pane.agent?.state === "blocked") {
-      take(item.pane.id, "blocked");
+      take(item.pane.id, { text: "blocked", dot: "wait" });
     }
   }
   for (const entry of unseen) {
-    take(entry.pane, unseenReason(entry));
+    take(entry.pane, unseenNeed(entry));
   }
 
   const panes = located.filter((item) => !taken.has(item.pane.id)).map((item) => rowOf(item));
@@ -107,22 +103,6 @@ export function switcherRows(
     return found ? matches(found, filter) : false;
   };
   return { needs: needs.filter(keep), panes: panes.filter(keep) };
-}
-
-function reasonClass(reason: string | undefined): string {
-  if (!reason) {
-    return "unk";
-  }
-  if (reason === "blocked" || reason.endsWith("?")) {
-    return "wait";
-  }
-  if (reason.includes(" exited ")) {
-    return "fail";
-  }
-  if (reason === "done") {
-    return "done";
-  }
-  return stateClass(reason);
 }
 
 export function Switcher({
@@ -202,52 +182,32 @@ export function Switcher({
         </div>
       ) : (
         <div className="switcher-list">
-          {needs.length > 0 ? (
-            <div data-testid="switcher-needs">
-              <div className="h">Needs you</div>
-              {needs.map((row) => {
-                const selected = rows[index]?.pane === row.pane;
-                return (
+          {[
+            { title: "Needs you", testId: "switcher-needs", list: needs },
+            { title: "Panes", testId: "switcher-panes", list: panes },
+          ]
+            .filter((section) => section.list.length > 0)
+            .map((section) => (
+              <div key={section.testId} data-testid={section.testId}>
+                <div className="h">{section.title}</div>
+                {section.list.map((row) => (
                   <button
                     key={row.pane}
                     type="button"
-                    className={selected ? "switcher-row on" : "switcher-row"}
+                    className={rows[index]?.pane === row.pane ? "switcher-row on" : "switcher-row"}
                     data-testid={`switcher-row-${row.pane}`}
                     onClick={() => show(row.pane)}
                   >
-                    <span className={`dot ${reasonClass(row.reason)}`} />
+                    {row.dot ? <span className={`dot ${row.dot}`} /> : null}
                     <span className="switcher-name">{row.name}</span>
                     <span className="switcher-id">{row.pane}</span>
                     {row.where ? <span className="switcher-where">{row.where}</span> : null}
                     <span className="switcher-tab">{row.tab}</span>
                     {row.reason ? <span className="switcher-reason">{row.reason}</span> : null}
                   </button>
-                );
-              })}
-            </div>
-          ) : null}
-          {panes.length > 0 ? (
-            <div data-testid="switcher-panes">
-              <div className="h">Panes</div>
-              {panes.map((row) => {
-                const selected = rows[index]?.pane === row.pane;
-                return (
-                  <button
-                    key={row.pane}
-                    type="button"
-                    className={selected ? "switcher-row on" : "switcher-row"}
-                    data-testid={`switcher-row-${row.pane}`}
-                    onClick={() => show(row.pane)}
-                  >
-                    <span className="switcher-name">{row.name}</span>
-                    <span className="switcher-id">{row.pane}</span>
-                    {row.where ? <span className="switcher-where">{row.where}</span> : null}
-                    <span className="switcher-tab">{row.tab}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
+                ))}
+              </div>
+            ))}
         </div>
       )}
     </Dialog>
