@@ -7,6 +7,18 @@ const empty: Thread = { draft: "", files: [], messages: [] };
 export const providerId = (p: Provider) => JSON.stringify([p.name, p.base]);
 export const modelsOf = (p: Provider) => p.models.split(",").map(m => m.trim()).filter(Boolean);
 
+export type Turn = { role: "user" | "assistant"; text: string };
+// ponytail: newest turns that fit a fixed budget, older ones dropped; summarize them if long chats lose the thread.
+export const CONTEXT_CHARS = 32_000;
+export function context(messages: ChatMessage[], budget = CONTEXT_CHARS) {
+  const turns: Turn[] = messages.filter(m => !m.from.startsWith("To ")).map(m => m.from === "You"
+    ? { role: "user", text: m.files?.length && m.text !== m.files.map(f => f.name).join("\n") ? m.text + "\n[attached: " + m.files.map(f => f.name).join(", ") + "]" : m.text }
+    : { role: "assistant", text: m.text });
+  let used = 0, start = turns.length;
+  while (start > 0 && used + turns[start - 1].text.length <= budget) used += turns[--start].text.length;
+  return { history: turns.slice(start), total: turns.length };
+}
+
 function bytesToBase64(bytes: Uint8Array) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -46,6 +58,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
   const subscription = selection === "claude" || selection === "codex" || selection === "grok" ? selection : undefined;
   const target = subscription || api;
   const label = subscription ? subscriptions[subscription] : "";
+  const shared = context(thread.messages);
   const log = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const live = useRef<Record<string, string>>({});
@@ -97,13 +110,14 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
       if (target) {
         if (!source.complete) throw new Error();
         const payload = files.map(({ name, mime, data }) => ({ name, mime, data }));
+        const { history } = context(thread.messages);
         if (subscription) {
-          const reply = await source.complete({ id: request, subscription, prompt, files: payload });
+          const reply = await source.complete({ id: request, subscription, prompt, files: payload, history });
           if (live.current[id] !== request) return;
           messages.push({ from: label, text: reply });
         } else if (api) {
           const { provider, model } = api;
-          const reply = await source.complete({ id: request, base: provider.base, saved: provider.saved ? provider.name : undefined, model, prompt, files: payload });
+          const reply = await source.complete({ id: request, base: provider.base, saved: provider.saved ? provider.name : undefined, model, prompt, files: payload, history });
           if (live.current[id] !== request) return;
           messages.push({ from: provider.name + " · " + model, text: reply });
         }
@@ -139,6 +153,8 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
   }
   return <section className="chat" style={{ "--accent": accent } as React.CSSProperties} aria-label="Chat">
     <div className="chat-head"><strong>Chat · {title || pane || "No pane"}</strong>
+      {target && <small className="chat-context" title="Earlier messages in this pane's chat, from every model, go with your next message.">
+        {shared.history.length < shared.total ? `${shared.history.length} of ${shared.total}` : shared.total} in context</small>}
       <button type="button" className="btn g" onClick={configure}>Providers</button>
     </div>
     <select aria-label="Chat destination" className="search" value={selection} disabled={thread.busy}
@@ -153,7 +169,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
       {!!models.length && <optgroup label="API models">{models.map(m => <option key={m.id} value={m.id}>{m.provider.name} · {m.model}</option>)}</optgroup>}
     </select>
     <div ref={log} role="log" className="chat-log">
-      {!thread.messages.length && <p>{subscription ? "Uses your " + label + " CLI login. Only this message is sent. Replies stay here." : target ? "Only your next message goes to this model. Replies stay here." : "Send text to the active pane. Output appears in the terminal."}</p>}
+      {!thread.messages.length && <p>{subscription ? "Uses your " + label + " CLI login. This pane's chat goes with each message, so any model can pick up. Replies stay here." : target ? "This pane's chat goes with each message, so any model can pick up. Replies stay here." : "Send text to the active pane. Output appears in the terminal."}</p>}
       {thread.messages.map((message,i) => <div key={i}><strong>{message.from}</strong><div>{message.text}</div>
         {message.files?.map(file => file.preview ? <img key={file.name} className="chat-thumb" alt={file.name} src={file.preview} /> : <div key={file.name}>{file.name}</div>)}
       </div>)}

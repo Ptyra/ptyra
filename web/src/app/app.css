@@ -1101,6 +1101,8 @@ html.light .dialog-back[data-testid="border-settings"] .dialog {
 html.light .chat { background: #fff; }
 
 .chat-foot .btn, .chat-head .btn { white-space: nowrap; }
+.chat-head strong { flex-shrink: 0; max-width: 60%; }
+.chat-context { margin-left: auto; min-width: 0; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .chat-files { display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-file { display: flex; align-items: center; gap: 6px; border: 1px solid #80889666; border-radius: 6px; background: #8394bb18; color: inherit; font: inherit; padding: 3px 6px; cursor: pointer; }
 .chat-file img, .chat-thumb { max-width: 72px; max-height: 72px; border-radius: 4px; display: block; }

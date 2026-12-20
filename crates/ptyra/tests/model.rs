@@ -326,15 +326,16 @@ fn a_claude_subscription_reply_stays_off_the_pane() {
         &socket,
         2,
         "model.complete",
-        r#"{"chat":{"subscription":"claude","prompt":"claude-prompt-token"}}"#,
+        r#"{"chat":{"subscription":"claude","prompt":"claude-prompt-token","history":[{"role":"user","text":"earlier-question-token"},{"role":"assistant","text":"grok-answer-token"}]}}"#,
     );
-    assert!(
-        reply.contains("claude-reply-token:claude-prompt-token"),
-        "{reply}"
-    );
+    assert!(reply.contains("claude-reply-token:"), "{reply}");
+    assert!(reply.contains("User: earlier-question-token"), "{reply}");
+    assert!(reply.contains("Assistant: grok-answer-token"), "{reply}");
+    assert!(reply.contains("claude-prompt-token"), "{reply}");
     let seen = fs::read_to_string(&argv).unwrap_or_default();
     assert!(seen.contains("--print"), "{seen}");
     assert!(!seen.contains("claude-prompt-token"), "{seen}");
+    assert!(!seen.contains("grok-answer-token"), "{seen}");
     let screen = rpc(&socket, 3, "pane.read", r#"{"target":"live"}"#);
     assert!(!screen.contains("claude-reply-token"), "{screen}");
     assert!(!screen.contains("claude-prompt-token"), "{screen}");

@@ -18,9 +18,18 @@ pub(crate) struct ChatFile {
     data: String,
 }
 
+/// One earlier exchange in the pane's chat, from any model. The client trims it to a budget.
+#[derive(serde::Deserialize)]
+pub(crate) struct Turn {
+    role: String,
+    text: String,
+}
+
 #[derive(serde::Deserialize)]
 pub(crate) struct Chat {
     pub prompt: String,
+    #[serde(default)]
+    history: Vec<Turn>,
     subscription: Option<Subscription>,
     #[serde(default)]
     base: String,
@@ -97,8 +106,16 @@ fn chat_inner(chat: &Chat) -> Result<String, ()> {
         return Err(());
     }
     let files = decode_files(&chat.files)?;
+    if chat.prompt.trim().is_empty() && files.is_empty() {
+        return Err(());
+    }
     if let Some(provider) = &chat.subscription {
-        return subscription(provider, &chat.prompt, &chat.id, &files);
+        return subscription(
+            provider,
+            &transcript(&chat.history, &chat.prompt)?,
+            &chat.id,
+            &files,
+        );
     }
     let url = url::Url::parse(&chat.base).map_err(|_| ())?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -115,9 +132,43 @@ fn chat_inner(chat: &Chat) -> Result<String, ()> {
     }
     let endpoint = format!("{}/chat/completions", url.as_str().trim_end_matches('/'));
     let content = api_content(&chat.prompt, &files);
-    let body = json!({"model":chat.model,"messages":[{"role":"user","content":content}]});
+    let mut messages = chat
+        .history
+        .iter()
+        .map(|turn| roled(turn).map(|role| json!({"role":role,"content":turn.text})))
+        .collect::<Result<Vec<_>, ()>>()?;
+    messages.push(json!({"role":"user","content":content}));
+    let body = json!({"model":chat.model,"messages":messages});
     let value = post(&endpoint, &chat.key, &body.to_string(), &chat.id)?;
     reply_content(&value["choices"][0]["message"]["content"]).ok_or(())
+}
+
+fn roled(turn: &Turn) -> Result<&'static str, ()> {
+    match turn.role.as_str() {
+        "user" => Ok("user"),
+        "assistant" => Ok("assistant"),
+        _ => Err(()),
+    }
+}
+
+/// A one-shot CLI has no message list, so earlier turns go ahead of the new message as text.
+fn transcript(history: &[Turn], prompt: &str) -> Result<String, ()> {
+    if history.is_empty() {
+        return Ok(prompt.to_string());
+    }
+    let mut text = String::from(
+        "Conversation so far in this chat (earlier replies may come from other assistants):\n",
+    );
+    for turn in history {
+        let who = if roled(turn)? == "user" {
+            "User"
+        } else {
+            "Assistant"
+        };
+        text.push_str(&format!("\n{who}: {}\n", turn.text));
+    }
+    text.push_str(&format!("\nNew message from the user:\n{prompt}"));
+    Ok(text)
 }
 
 fn api_content(prompt: &str, files: &[(String, String, Vec<u8>)]) -> Value {
@@ -503,6 +554,24 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    #[test]
+    fn earlier_turns_from_any_model_lead_the_new_message() {
+        let history: Vec<Turn> = serde_json::from_value(json!([
+            {"role":"user","text":"q1"},{"role":"assistant","text":"a1"}
+        ]))
+        .unwrap();
+        let text = transcript(&history, "q2").unwrap();
+        let (q1, a1, q2) = (
+            text.find("User: q1").unwrap(),
+            text.find("Assistant: a1").unwrap(),
+            text.find("q2").unwrap(),
+        );
+        assert!(q1 < a1 && a1 < q2, "{text}");
+        assert_eq!(transcript(&[], "q2").unwrap(), "q2");
+        let bad: Vec<Turn> = serde_json::from_value(json!([{"role":"system","text":"x"}])).unwrap();
+        assert!(transcript(&bad, "q2").is_err());
     }
 
     #[test]

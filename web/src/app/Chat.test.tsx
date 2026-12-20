@@ -94,3 +94,26 @@ it("stops a pending model reply and ignores the late result", async () => {
   expect(screen.queryByText("late")).toBeNull();
   expect(screen.getByRole("button", { name: "Send" })).toBeVisible();
 });
+
+it("sends the pane's chat from every model when switching models, without terminal sends", async () => {
+  const source = createMockSource();
+  source.history = vi.fn(async (_pane: string, append?: unknown[]) => append ? [] : [
+    { from: "You", text: "name a color" }, { from: "Grok", text: "teal" }, { from: "To p1", text: "ls" },
+  ]);
+  source.complete = vi.fn(async () => "teal is blue-green");
+  const user = userEvent.setup();
+  render(<Chat source={source} pane="p1" providers={[]} unavailable configure={() => {}} />);
+  await user.selectOptions(screen.getByLabelText("Chat destination"), "Claude Code");
+  expect(await screen.findByText("2 in context")).toBeVisible();
+  await user.type(screen.getByLabelText("Message"), "describe it{Enter}");
+  expect(await screen.findByText("teal is blue-green")).toBeVisible();
+  expect(source.complete).toHaveBeenCalledWith(expect.objectContaining({ subscription: "claude", prompt: "describe it",
+    history: [{ role: "user", text: "name a color" }, { role: "assistant", text: "teal" }] }));
+  expect(screen.getByText("4 in context")).toBeVisible();
+});
+
+it("keeps only the newest turns that fit the budget", async () => {
+  const { context } = await import("./Chat.tsx");
+  const messages = [{ from: "You", text: "aaaa" }, { from: "Grok", text: "bbbb" }, { from: "You", text: "cc" }];
+  expect(context(messages, 6)).toEqual({ history: [{ role: "assistant", text: "bbbb" }, { role: "user", text: "cc" }], total: 3 });
+});

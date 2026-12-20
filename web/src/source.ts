@@ -60,7 +60,7 @@ export interface PtyraSource {
   subscription?(provider: string, login: boolean): Promise<string>;
   attach?(file: { name: string; mime: string; data: string }): Promise<{ path: string; name: string; mime: string }>;
   cancel?(id: string): Promise<void>;
-  complete?(chat: { id?: string; files?: { name: string; mime: string; data: string }[]; subscription: "claude" | "codex" | "grok"; prompt: string } | { id?: string; files?: { name: string; mime: string; data: string }[]; base: string; model: string; prompt: string; saved?: string }): Promise<string>;
+  complete?(chat: { id?: string; files?: { name: string; mime: string; data: string }[]; subscription: "claude" | "codex" | "grok"; prompt: string; history?: { role: "user" | "assistant"; text: string }[] } | { id?: string; files?: { name: string; mime: string; data: string }[]; base: string; model: string; prompt: string; saved?: string; history?: { role: "user" | "assistant"; text: string }[] }): Promise<string>;
   rename?(kind: "workspace" | "tab" | "pane", id: string, title: string): Promise<void>;
   borders?(save?: Borders): Promise<Borders | (string | null)[]>;
   subscribe(listener: (u: SourceUpdate) => void): () => void;
