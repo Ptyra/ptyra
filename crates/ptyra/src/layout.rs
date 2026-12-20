@@ -373,7 +373,7 @@ impl Layout {
         }
     }
 
-    pub(crate) fn expire_reports(&mut self, now: u64) {
+    fn expire_reports(&mut self, now: u64) {
         for p in &mut self.panes {
             if p.report
                 .as_ref()
@@ -785,7 +785,12 @@ impl Layout {
 
     /// The tree as `save` writes it.
     pub fn to_json(&self) -> String {
+        self.serialize_layout(None)
+    }
+
+    pub(crate) fn serialize_layout(&self, shutdown: Option<u64>) -> String {
         json!({
+            "shutdown": shutdown,
             "next": self.next,
             "socket": self.socket,
             "keyboard": self.keyboard,
@@ -882,6 +887,9 @@ impl Layout {
                     layout.sanitize_tiles(id);
                 }
             }
+        }
+        if let Some(shutdown) = value["shutdown"].as_u64() {
+            layout.expire_reports(shutdown);
         }
         Ok(layout)
     }

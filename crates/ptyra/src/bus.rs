@@ -432,8 +432,8 @@ impl Bus {
         result
     }
 
-    pub fn expire_reports(&mut self) {
-        self.layout.expire_reports(now_seconds());
+    pub fn save_shutdown(&self, path: &Path) -> std::io::Result<()> {
+        std::fs::write(path, self.layout.serialize_layout(Some(now_seconds())))
     }
 
     /// Writes `layout.json` when the tree changed since the last write (M36).
@@ -2134,10 +2134,18 @@ fn resume_after_prompt_only() {
         old.note_report(&pane, b"wrong;codex;done");
         let path =
             std::env::temp_dir().join(format!("ptyra-resume-{}-{agent}", std::process::id()));
-        old.save_layout(&path);
-        for action in ["Resume", "Skip", "type", "paste", "expired"] {
-            let mut saved = Layout::load(&path).unwrap();
-            saved.expire_reports(now_seconds() + if action == "expired" { 604801 } else { 0 });
+        let day = 86400;
+        let shutdown = now_seconds() - 10 * day;
+        old.save_shutdown(&path).unwrap();
+        for action in ["Resume", "Skip", "type", "paste", "delayed", "expired"] {
+            if matches!(action, "delayed" | "expired") {
+                if !agent.is_empty() {
+                    let age = if action == "expired" { 8 } else { 1 };
+                    old.layout.remember(&pane, agent, shutdown - age * day);
+                }
+                std::fs::write(&path, old.layout.serialize_layout(Some(shutdown))).unwrap();
+            }
+            let saved = Layout::load(&path).unwrap();
             let mut bus = Bus::from_layout(saved);
             assert_eq!(bus.open_asks(), json!([]));
             bus.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
@@ -2147,6 +2155,9 @@ fn resume_after_prompt_only() {
                 continue;
             }
             assert_eq!(asks[0]["prompt"], format!("Resume {agent}?"));
+            if action == "delayed" {
+                continue;
+            }
             let id = &asks[0]["id"];
             assert_eq!(id, &format!("resume-{pane}"));
             let (response, _) = bus.call_from(

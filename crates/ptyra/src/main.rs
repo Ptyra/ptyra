@@ -285,8 +285,9 @@ fn serve() -> ExitCode {
     let mut frames_checked = Instant::now();
     loop {
         if STOP.load(Ordering::Relaxed) {
-            bus.expire_reports();
-            bus.save_layout(&layout_path);
+            if let Err(e) = bus.save_shutdown(&layout_path) {
+                eprintln!("cannot save layout: {e}");
+            }
             if let Err(e) = bus.save_scrollback(&state) {
                 eprintln!("cannot save scrollback: {e}");
             }

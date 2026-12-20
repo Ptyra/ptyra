@@ -1034,6 +1034,7 @@ Writing the key test found that saving a key through the Security framework from
 ## M47 Worktree per pane
 
 Status: done. Added 2026-12-20 by the user's decision, to be built after M46 while M35 and M40 wait. PRD section 7, "Worktree per pane (M47)", and section 13, `pane.split`. Proof: desk-core worktree_split_create_reject_close_and_restart. In the isolated desktop app Split right in worktree showed review47 in the header and navigator and git branch --show-current printed review47.
+`sibling_worktrees_and_filter_rejection` checks sibling placement from a linked worktree and rejection before checkout when the repository's own config sets a Git filter, while a global filter such as Git LFS does not block. Git hooks and filesystem monitors are disabled.
 
 - [x] `pane.split` with `worktree: { branch }` from a pane inside a git repository creates the worktree and branch under `{repo-name}.worktrees/` and starts the shell there.
 - [x] An existing branch is checked out into the new worktree, and a branch git rejects, a pane outside a repository, or an existing path returns `Rejected` and starts no shell.
@@ -1044,6 +1045,7 @@ Status: done. Added 2026-12-20 by the user's decision, to be built after M46 whi
 ## M48 Resume agents after a restart
 
 Status: done. Added 2026-12-20 by the user's decision, after M47. PRD section 7, "Resume agents after a restart (M48)". Proof: bus::resume_after_prompt_only. After an isolated server restart, one click on Resume in the desktop app restored the interactive Claude Code 2.1.353 conversation and its PTYRA_RESUME_OK reply. Print mode sessions were skipped by Claude --continue.
+`resume_after_prompt_only` loads a layout ten days after shutdown. A one-day-old report at shutdown qualifies and an eight-day-old report does not.
 
 - [x] The last reported agent per pane is saved with the layout and survives a restart.
 - [x] After a restart, a pane whose last agent was `claude`, `codex`, `grok`, or `opencode` gets a "Resume {agent}?" ask only after its first prompt, and nothing is written to its PTY before an answer.
@@ -1056,6 +1058,7 @@ Status: done. Added 2026-12-20 by the user's decision, after M47. PRD section 7,
 Status: done. Added 2026-12-20 by the user's decision, after M48. PRD section 7, "Attach from another device (M49)". Proof: web/browser-check.mjs, app.test.tsx and a 390 x 844 touch Chrome run over this Mac’s Tailscale address. Selected p4 in the drawer, answered Yes, and ran a command that printed MOBILE_42. Chrome emulation screenshots: [drawer](docs/e2e/2026-12-20/mobile-drawer.png), [ask](docs/e2e/2026-12-20/mobile-ask.png), [output](docs/e2e/2026-12-20/mobile-end.png).
 
 On 2026-12-20 the user confirmed that the iPhone 11 Pro displayed p12 in t11 over Tailscale and ran `ls`. The user tapped Confirm on the test ask and saw the Needs You notification clear. The server recorded the answer as `Confirm` and p12 displayed `M49_OK`. The phone screenshot in the conversation shows the command output before the final height fix. The linked screenshots above show Chrome emulation.
+The phone header includes Ctrl+C and Return. The iPhone user verified both buttons and the full-height view.
 
 - [x] With `--tailnet` the launcher binds only to the `tailscale ip -4` address, without it or without that address only to 127.0.0.1, and never to 0.0.0.0.
 - [x] Over the Tailscale address a socket without the key, with another origin, or with another host header is refused, and the key changes on each launch.
