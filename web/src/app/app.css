@@ -211,11 +211,21 @@ html.light .top .brand {
   color: #e6e9ef;
 }
 
+.pane > .dot {
+  flex: none;
+}
+
 .pane-label {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   align-items: baseline;
   min-width: 0;
+}
+
+.pane-label .pane-ext-label {
+  margin-left: 0;
+  overflow-wrap: anywhere;
 }
 
 .agent-state {
@@ -669,19 +679,19 @@ button.needs {
   border-radius: 4px;
 }
 
-.orca-ask .banner > span:first-child {
+.banner > span:first-child {
   min-width: 0;
   flex: 1 1 12em;
   overflow-wrap: anywhere;
 }
 
-.orca-ask .choices {
+.banner .choices {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-.orca-ask .btn {
+.banner .choices .btn {
   margin-left: 0;
 }
 

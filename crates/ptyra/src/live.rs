@@ -1308,6 +1308,39 @@ impl Live {
         }
     }
 
+    pub(crate) fn extension_ask(
+        &mut self,
+        owner: &str,
+        pane: &str,
+        prompt: &str,
+        labels: Vec<String>,
+    ) -> Value {
+        let id = format!("ext:{owner}:{pane}:{}", self.next_ask);
+        self.next_ask += 1;
+        self.add_ask(
+            id,
+            prompt,
+            None,
+            labels
+                .into_iter()
+                .map(|label| (label, String::new()))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn cancel_extension_asks(&mut self, owner: &str, id: Option<&str>) -> Vec<Value> {
+        let prefix = format!("ext:{owner}:");
+        let mut cancelled = Vec::new();
+        for ask in &mut self.asks {
+            if ask.open && ask.id.starts_with(&prefix) && id.is_none_or(|id| ask.id == id) {
+                ask.open = false;
+                ask.cancelled = true;
+                cancelled.push(json!({"id":ask.id,"state":"cancelled"}));
+            }
+        }
+        cancelled
+    }
+
     fn open_ask(
         &mut self,
         prompt: &str,

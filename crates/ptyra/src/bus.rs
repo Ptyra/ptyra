@@ -269,7 +269,7 @@ impl Bus {
 
     pub fn extension_disconnected(&mut self, name: &str) {
         self.claims.retain(|_, owner| owner != name);
-        self.clear_labels(name);
+        self.clear_extension_ui(name);
         self.registered.retain(|_, owner| owner != name);
         if self.installed.get(name).is_some_and(|item| item.enabled) {
             self.ext_state.insert(name.to_string(), "crashed".into());
@@ -279,7 +279,7 @@ impl Bus {
 
     pub fn extension_stopped(&mut self, name: &str) {
         self.claims.retain(|_, owner| owner != name);
-        self.clear_labels(name);
+        self.clear_extension_ui(name);
         self.registered.retain(|_, owner| owner != name);
     }
 
@@ -292,7 +292,15 @@ impl Bus {
         self.push("extensions", json!({"name": name, "state": state}));
     }
 
-    fn clear_labels(&mut self, name: &str) {
+    fn clear_extension_ui(&mut self, name: &str) {
+        let cancelled: Vec<_> = self
+            .lives
+            .values_mut()
+            .flat_map(|live| live.cancel_extension_asks(name, None))
+            .collect();
+        for row in cancelled {
+            self.push("asks", row);
+        }
         for labels in self.labels.values_mut() {
             labels.retain(|label| label.get("extension").and_then(Value::as_str) != Some(name));
         }
@@ -1967,6 +1975,7 @@ impl Bus {
             "extension.list" => Ok(self.extension_list()),
             "extension.register" => self.extension_register(params),
             "extension.label" => self.extension_label(params),
+            "extension.ask" | "extension.cancel" => self.extension_ask(method, params),
             "extension.install" | "extension.uninstall" | "extension.enable"
             | "extension.disable" | "extension.reload" => {
                 return Some(match self.extension_change(method, params) {
@@ -2286,6 +2295,42 @@ impl Bus {
         Ok(json!({"name": name, "methods": methods}))
     }
 
+    fn extension_ask(&mut self, method: &str, params: &Value) -> Result<Value, &'static str> {
+        let name = self.registered.get(&self.origin_conn).ok_or("Rejected")?;
+        if !self.extension_enabled(name) {
+            return Err("Rejected");
+        }
+        let pane = params["pane"].as_str().ok_or("Rejected")?;
+        let live = self.lives.get_mut(pane).ok_or("UnknownPane")?;
+        if method == "extension.cancel" {
+            let id = params["id"].as_str().ok_or("Rejected")?;
+            let row = live
+                .cancel_extension_asks(name, Some(id))
+                .pop()
+                .ok_or("Rejected")?;
+            self.push("asks", row.clone());
+            return Ok(row);
+        }
+        let valid = |s: &str| !s.trim().is_empty() && !s.chars().any(char::is_control);
+        let prompt = params["prompt"]
+            .as_str()
+            .filter(|s| valid(s))
+            .ok_or("Rejected")?;
+        let labels: Vec<String> =
+            serde_json::from_value(params["choices"].clone()).map_err(|_| "Rejected")?;
+        if labels.is_empty()
+            || labels
+                .iter()
+                .enumerate()
+                .any(|(i, label)| !valid(label) || labels[..i].contains(label))
+        {
+            return Err("Rejected");
+        }
+        let row = live.extension_ask(name, pane, prompt, labels);
+        self.note_call(pane, "ask.open", &rpc_ok(&Value::Null, row.clone()));
+        Ok(row)
+    }
+
     fn extension_label(&mut self, params: &Value) -> Result<Value, &'static str> {
         let Some(name) = self
             .registered
@@ -2390,7 +2435,7 @@ impl Bus {
                 }
                 self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
                 self.claims.retain(|_, owner| owner != name);
-                self.clear_labels(name);
+                self.clear_extension_ui(name);
                 crate::extensions::uninstall(&self.state_dir, name)?;
                 self.installed.remove(name);
                 self.ext_state.remove(name);
@@ -2428,7 +2473,7 @@ impl Bus {
                 crate::extensions::save_state(&self.state_dir, &self.installed)?;
                 self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
                 self.claims.retain(|_, owner| owner != name);
-                self.clear_labels(name);
+                self.clear_extension_ui(name);
                 self.ext_state.insert(name.to_string(), "disabled".into());
                 self.push("extensions", json!({"name": name, "state": "disabled"}));
                 Ok(json!({"name": name}))
@@ -2440,7 +2485,7 @@ impl Bus {
                 self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
                 self.ext_jobs.push(ExtCmd::Start(name.to_string()));
                 self.claims.retain(|_, owner| owner != name);
-                self.clear_labels(name);
+                self.clear_extension_ui(name);
                 self.ext_state.insert(name.to_string(), "starting".into());
                 self.push("extensions", json!({"name": name, "state": "starting"}));
                 Ok(json!({"name": name}))

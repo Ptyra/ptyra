@@ -44,6 +44,7 @@ fn workspace_runs_every_extension_test() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     for name in [
         "hello",
+        "github",
         "browser",
         "tasks",
         "subagents",

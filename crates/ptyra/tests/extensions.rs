@@ -13,7 +13,7 @@ fn catalog_and_manifests_exist() {
     let catalog = extensions::parse_catalog(include_str!("../../../extensions/catalog.json"));
     assert!(catalog.iter().any(|entry| entry.name == "hello"));
     assert!(catalog.iter().any(|entry| entry.name == "browser"));
-    for name in ["hello", "browser"] {
+    for name in ["hello", "browser", "github"] {
         let manifest = extensions::read_manifest(Path::new(&format!(
             "{}/../../extensions/{name}",
             env!("CARGO_MANIFEST_DIR")

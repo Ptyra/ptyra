@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::io::{AsRawFd, FromRawFd};
+use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -1942,12 +1942,11 @@ impl ExtHub {
         if manifest.kind != "service" {
             return;
         }
-        let mut fds = [0; 2];
-        if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) } != 0 {
+        // The service must not inherit the server end or it never sees EOF on a crash.
+        let Ok((parent, child_socket)) = UnixStream::pair() else {
             return;
-        }
-        let parent = unsafe { UnixStream::from_raw_fd(fds[0]) };
-        let child_fd = fds[1];
+        };
+        let child_fd = child_socket.as_raw_fd();
         let mut command = Command::new(&manifest.run[0]);
         command
             .args(&manifest.run[1..])
@@ -1959,7 +1958,7 @@ impl ExtHub {
             .stderr(Stdio::piped());
         unsafe {
             command.pre_exec(move || {
-                if libc::dup2(child_fd, 3) < 0 {
+                if libc::dup2(child_fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
                 if child_fd != 3 {
@@ -1971,12 +1970,11 @@ impl ExtHub {
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => {
-                unsafe { libc::close(child_fd) };
                 ptyra::extensions::append_log(&self.state, name, error.to_string().as_bytes());
                 return;
             }
         };
-        unsafe { libc::close(child_fd) };
+        drop(child_socket);
         if let Some(stdout) = child.stdout.take() {
             let state = self.state.clone();
             let name = name.to_string();

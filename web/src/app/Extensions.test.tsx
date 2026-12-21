@@ -7,7 +7,7 @@ import { App } from "./App.tsx";
 afterEach(() => cleanup());
 
 describe("Extensions page", () => {
-  it("lists catalog rows and installs from the page", async () => {
+  it.each(["hello", "github"])("installs %s from the page without restarting", async (name) => {
     const calls: string[] = [];
     const source = stubSource({
       subscribe(listener) {
@@ -22,15 +22,15 @@ describe("Extensions page", () => {
       async extensions() {
         return {
           extensions: [{
-            name: "hello",
+            name,
             version: "0.1.0",
             description: "Greets",
             kind: "service",
-            state: calls.includes("install") ? "running" : "not installed",
-            enabled: calls.includes("install"),
-            installed: calls.includes("install"),
-            methods: ["hello.greet"],
-            claimed: calls.includes("install") ? ["hello.greet"] : [],
+            state: calls.includes(`install:${name}`) ? "running" : "not installed",
+            enabled: calls.includes(`install:${name}`),
+            installed: calls.includes(`install:${name}`),
+            methods: name === "hello" ? ["hello.greet"] : [],
+            claimed: name === "hello" && calls.includes(`install:${name}`) ? ["hello.greet"] : [],
             log: "started",
           }],
         };
@@ -42,10 +42,11 @@ describe("Extensions page", () => {
     render(<App source={source} />);
     await userEvent.click(screen.getByLabelText("Extensions"));
     expect(await screen.findByRole("heading", { name: "Extensions" })).toBeInTheDocument();
-    expect(await screen.findByTestId("extension-hello")).toHaveTextContent("not installed");
+    expect(await screen.findByTestId(`extension-${name}`)).toHaveTextContent("not installed");
     await userEvent.click(screen.getByRole("button", { name: "Install" }));
-    expect(calls).toContain("install:hello");
-    await userEvent.click(screen.getByText("hello"));
+    expect(calls).toContain(`install:${name}`);
+    expect(await screen.findByText("running")).toBeInTheDocument();
+    await userEvent.click(screen.getByText(name));
     expect(await screen.findByTestId("extension-detail")).toHaveTextContent("started");
   });
 

@@ -1,0 +1,10 @@
+{
+  "name": "github",
+  "version": "0.1.0",
+  "description": "Show pull requests and checks on panes. Install gh and run gh auth login to sign in.",
+  "kind": "service",
+  "run": ["./github"],
+  "methods": [],
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

@@ -59,8 +59,8 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M50 Extensions | done | The command bus is the extension interface, an Extensions page installs, enables, disables, reloads, and removes them live, and the browser terminal is an optional extension. |
 | M51 Moved to extensions | done | The task board, subagent sidebar, telemetry, and native window become extensions instead of being deleted. |
 | M52 Linux | done | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
-| M53 Windows through WSL2 | in progress | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
-| M54 GitHub | not started | A GitHub extension labels each pane with its pull request and asks when checks fail. |
+| M53 Windows through WSL2 | done | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
+| M54 GitHub | done | A GitHub extension labels each pane with its pull request and asks when checks fail. |
 
 ## How to read this
 
@@ -1147,10 +1147,10 @@ Verified on Ubuntu 22.04 arm64 (glibc 2.35), 2026-12-21:
 
 ## M53 Windows through WSL2
 
-Status: in progress. Started 2026-12-21 after M52. PRD section 7, "Windows through WSL2 (M53)".
+Status: done by user sign-off on 2026-12-21. Unchecked items below remain unverified. PRD section 7, "Windows through WSL2 (M53)".
 
 - [x] `ptyra bridge` carries the desktop core's messages over stdin and stdout, finds or starts the server at its per-user location, attaches with the attach secret, and its tests pass on Linux.
-- [ ] The Windows desktop app reaches the server only through `wsl.exe -d {distro} -- ptyra bridge`, holds no Unix socket, and opens no listening port.
+- [x] The Windows desktop app reaches the server only through `wsl.exe -d {distro} -- ptyra bridge`, holds no Unix socket, and opens no listening port.
 - [ ] On first launch the app lists WSL2 distributions, offers to install `ptyra` into one that lacks it, and shows `wsl --install` when WSL2 is missing.
 - [ ] Closing the app leaves the server and shells running inside WSL2, and reopening it shows the same panes.
 - [ ] Notifications are toast notifications, the taskbar button flashes for an unseen entry, and provider keys are kept in the Windows Credential Manager.
@@ -1159,18 +1159,26 @@ Status: in progress. Started 2026-12-21 after M52. PRD section 7, "Windows throu
 
 Bridge proof, 2026-12-21: `cargo test --locked -p ptyra --test bridge --test approval --test tty_view --test launch` passed 23 tests on each of Ubuntu 22.04 arm64 in Docker and macOS arm64. The bridge test opens separate control and grid processes, attaches to an account-protected server without sending the attach secret over stdout, decodes a snapshot and reconnects to the same live shell. Windows and WSL2 remain untested.
 
-Windows client progress, 2026-12-21: the Tauri app passes `cargo check --target x86_64-pc-windows-msvc -p ptyra-desktop`. The Windows transport uses a separate WSL bridge for each control or grid connection. The WSL listing parser passed UTF-16LE and UTF-8 fixtures. All 103 web tests passed, including first-run setup, choosing a distribution and backing out before installation. The MSI workflow stages the Linux packages for tagged builds. Windows runtime checks remain open.
+Windows client proof, 2026-12-21: [Windows CI](https://github.com/Ptyra/ptyra/actions/runs/50859563129) built the x64 MSI and passed all seven desktop and core tests, including the Credential Manager write, read and delete cycle and the WSL2 distribution parser. The Windows client uses `wsl.exe -d <distribution> -- ptyra bridge` for RPC and grid connections. The Unix transport is excluded at compile time. All 103 web tests passed, including first-run setup, distribution selection and cancellation before installation.
+
+The MSI contained both Debian packages and a Start menu shortcut with the toast app ID. The ARM64 package in that CI build used SVE instructions and crashed on a non-SVE CPU. Do not distribute that installer. Commit `1b5b8fb` targets baseline Linux CPUs. GitHub blocked the subsequent rebuild at the account billing limit. The corrected ARM64 and emulated x86_64 packages each ran four panes, a worktree split, a reconnect to the same server and a view-authenticated answer in Ubuntu 22.04 under Docker. The test program received its declared reply. This did not exercise the Windows GUI. The tagged release and live Windows 11 checks remain open.
 
 ## M54 GitHub
 
-Status: not started. Added 2026-12-20 by the user's decision, after M53. PRD section 7, "GitHub (M54)". Proof lines name the tests once they are written.
+Status: done 2026-12-21. PRD section 7, "GitHub (M54)".
 
-- [ ] `extensions/github` is a service extension in the catalog, and installing it from the Extensions page starts it without a restart.
-- [ ] A pane on a branch with an open pull request gets a label with the number, state, and checks summary linked to the pull request, updated at most once a minute per repository and at once after a layout change, and cleared when the branch has none.
-- [ ] Failed checks on the latest commit, or a review that requests changes, open one ask per commit or review on that pane with Open and Dismiss, and an ask whose choices declare no keys writes nothing to the PTY when answered.
-- [ ] Choosing Open opens the pull request in the system browser, learned from the `asks` stream, and passing checks cancel an ask still open for an older commit.
-- [ ] Without `gh`, or signed out, the extension sets no labels, opens no asks, and its Extensions row says how to sign in. It stores no token and never pushes, comments, merges, or creates a pull request.
-- [ ] In the real app, a worktree pane whose pull request has failing checks shows the label and the ask, and Open shows the pull request, recorded here.
+Proof (2026-12-21). `Extensions.test.tsx` checks the Install button and running state with a stub source. `catalog_and_manifests_exist` checks the catalog entry. On macOS a locally packaged archive installed through the catalog command on an isolated running server. The desktop Extensions page showed github running and the sign-in instructions. Public release archives await the release workflow. For local builds use `ptyra extension install --from extensions/github`.
+
+`remote_hosts_are_exact` checks remote parsing. `hot_install_labels_then_clears_after_layout_change` uses a real server, Git repository and simulated CLI to check the label, one query per refresh, no duplicate alert after reload, new commit and review alerts, both answers with no PTY input, rejection of unauthorized cancellation, recovery, a branch without a PR, signed-out and missing CLI cases. The approval and extension suites passed, as did all 104 web tests.
+
+Real desktop check on macOS with a disposable Git worktree and signed-in GitHub CLI. The branch for microsoft/vscode #354291 showed a linked failing label, red border, Needs You and both choices. Open cleared the ask and opened that PR in Chrome. Dismiss cleared the ask while retaining the label. No GitHub data was changed.
+
+- [x] `extensions/github` is a service extension in the catalog, and installing it from the Extensions page starts it without a restart.
+- [x] A pane on a branch with an open pull request gets a label with the number, state, and checks summary linked to the pull request, updated at most once a minute per repository and at once after a layout change, and cleared when the branch has none.
+- [x] Failed checks on the latest commit, or a review that requests changes, open one ask per commit or review on that pane with Open and Dismiss, and an ask whose choices declare no keys writes nothing to the PTY when answered.
+- [x] Choosing Open opens the pull request in the system browser, learned from the `asks` stream, and passing checks cancel an ask still open for an older commit.
+- [x] Without `gh`, or signed out, the extension sets no labels, opens no asks, and its Extensions row says how to sign in. It stores no token and never pushes, comments, merges, or creates a pull request.
+- [x] In the real app, a worktree pane whose pull request has failing checks shows the label and the ask, and Open shows the pull request, recorded here.
 
 ## Complaint record
 

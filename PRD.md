@@ -202,6 +202,8 @@ Ptyra runs on Windows by running the Linux server and shells inside WSL2. There 
 
 `extensions/github` is a `service` extension that shows each pane's pull request. It uses the user's own signed-in `gh` CLI and stores no token. For each open pane whose directory is in a git repository with a GitHub remote, it reads the current branch and, at most once a minute per repository and at once after a layout change, the open pull request for that branch with its checks and review state. It sets the pane's label (M50) to the number, the state, and a summary such as `#128 open · checks failing` or `#128 merged`, linked to the pull request, and clears the label when the branch has none. When a pull request's checks fail on its latest commit, or a review requests changes, it opens an ask on that pane, once per commit or review: "Checks failed on #128 (fix-auth). Open the pull request?" with the choices Open and Dismiss. Neither choice declares keys, so answering writes nothing to the PTY. The extension watches the `asks` stream and opens the pull request in the system browser when Open is chosen. When the checks pass again, it cancels an ask still open for an older commit. Without `gh`, or when `gh` is not signed in, it sets no labels, opens no asks, and its row on the Extensions page says how to sign in. It never pushes, comments, merges, or creates a pull request: an agent or the user runs `gh` for that.
 
+A registered extension uses `extension.ask` for choices that never type keys. The server assigns the ask id and sends it through the same notification and ask streams as `ask.open`. Only a human view can answer it. The owner may withdraw an open ask with `extension.cancel`. Stopping the extension withdraws its remaining asks. The server still requires keys on each choice of an ordinary `ask.open`.
+
 ### Orca plugin (M41)
 
 A plugin for Orca, the agent IDE, that shows the user's ptyra server inside Orca. It is a `trusted-worker` and one `html` panel. The worker finds the server only at the desktop app's per-user control socket (section 13, "Desktop app (M40)"), never starts one, and attaches as a view with the attach secret. The worker is a child of Orca, outside every pane, so M39 allows it. The panel shows the pane tree, each agent's state (`unknown` is shown as unknown), every open ask with one button per declared choice, and the selected pane's block history with search. Only an ask's own button answers it, through `view.answer`, and it writes exactly that choice's keys. The panel has no live terminal screen: it points to the desktop app for that. A missing server is shown as not running, with a button that opens the desktop app. A refused attach is shown with the server's message and is not retried. When the server comes back, the panel shows it again without a reload. The worker posts to the panel inside Orca's limits: each post at most 256 KiB and 10,000 objects, and at most 50 posts in any 10 seconds. It drops the oldest blocks first and says the list was trimmed.
@@ -680,6 +682,8 @@ extension.enable      { client, token, name }
 extension.disable     { client, token, name }
 extension.reload      { client, token, name }
 extension.label       { pane, text, url? }                  # from an extension connection only
+extension.ask         { pane, prompt, choices: [string] }    # registered extension, labels only
+extension.cancel      { pane, id }                          # only an open ask owned by this extension
 
 ask.open              { prompt, occupant?, choices?: [{ label, keys }] }
 ask.list
