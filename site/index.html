@@ -68,6 +68,14 @@ h1{font-size:clamp(44px,5.2vw,66px);line-height:1.04;letter-spacing:-.025em;font
 .legend span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;border:2.5px solid var(--c);margin-right:8px;vertical-align:-1px}
 
 section{padding:88px 0;border-top:1px solid var(--line)}
+.watch video{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:var(--tile)}
+.watch .cap{color:var(--muted);margin:16px 0 0;max-width:46em}
+.shots{display:grid;grid-template-columns:1.6fr 1.6fr 1fr;gap:28px;margin:56px 0 0}
+.shots figure{margin:0}
+.shots img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
+.shots .phones{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.shots figcaption{color:var(--muted);font-size:16px;margin-top:12px}
+.shots figcaption b{color:var(--text);display:block}
 h2{font-size:36px;line-height:1.15;letter-spacing:-.02em;margin:0 0 48px;max-width:20em}
 .features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px 72px;margin:0}
 .features dt{font-weight:700;font-size:20px;margin:0 0 6px}
@@ -86,6 +94,7 @@ footer{border-top:1px solid var(--line);padding:36px 0 56px;display:flex;justify
 footer img{height:26px;display:block}
 
 @media (max-width:900px){
+  .shots{grid-template-columns:1fr}
   .hero{grid-template-columns:1fr;gap:48px;padding-top:24px}
   .features{grid-template-columns:1fr;gap:32px}
 }
@@ -145,6 +154,17 @@ Plan ready: 2 changes</p>
     </div>
   </div>
 </div>
+
+<section id="watch" class="watch">
+  <h2>Four agents, one window, one question waiting for you.</h2>
+  <video src="demo.mp4" poster="img/panes.png" width="1600" height="1000" autoplay muted loop playsinline preload="metadata" aria-label="ptyra running four panes: two agents working, a shell, and an agent asking before it applies a migration. The user clicks Yes and the agent finishes."></video>
+  <p class="cap">Recorded in the ptyra app. The agents are scripted for the demo; the panes, borders, question and answer are the real thing.</p>
+  <div class="shots">
+    <figure><img src="img/ask.png" width="3200" height="2000" loading="lazy" alt="An agent's question shown above its pane with Yes and No buttons, while the pane border is red."><figcaption><b>Questions wait beside the pane</b>Only your click answers them, never a stray key.</figcaption></figure>
+    <figure><img src="img/switcher.png" width="3200" height="2000" loading="lazy" alt="The quick switcher listing the pane that needs you above every other pane."><figcaption><b>Cmd+P goes where you are needed</b>Panes that need you are listed first.</figcaption></figure>
+    <figure><div class="phones"><img src="img/phone-navigator.png" width="1170" height="2532" loading="lazy" alt="ptyra on a phone, listing a question under Needs you."><img src="img/phone.png" width="1170" height="2532" loading="lazy" alt="ptyra on a phone, showing the question with Yes and No buttons."></div><figcaption><b>Answer from your phone</b>Over your Tailscale network.</figcaption></figure>
+  </div>
+</section>
 
 <section id="features">
   <h2>The parts of a terminal you use every day with agents, and not much else.</h2>

@@ -1,0 +1,9 @@
+# Shell config for the demo home only. Never used outside site/demo.
+PROMPT='%F{244}%1~%f %F{green}❯%f '
+PATH="$PTYRA_DEMO_BIN:$PATH"
+# The first pane starts in the demo home; start it in the project instead.
+[ "$PWD" = "$HOME" ] && cd "$PTYRA_DEMO_ACME/api"
+# Scripted stand-ins for the agents, so every take is the same.
+claude() { "$PTYRA_DEMO_DIR/agent.sh" claude "$@"; }
+codex()  { "$PTYRA_DEMO_DIR/agent.sh" codex "$@"; }
+grok()   { "$PTYRA_DEMO_DIR/agent.sh" grok "$@"; }

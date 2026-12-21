@@ -12,6 +12,8 @@ The desktop app shows every pane of your ptyra server. It starts the server the 
 - **Chat** and **History** are side panels. History lists recent commands with their directory, exit code and duration.
 - The sliders button at the top right opens **Settings**.
 
+![The ptyra desktop app with the navigator on the left, four tiled panes, and History below](../img/panes.png "The navigator, four tiles, and History. Each border shows its pane's state.")
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
@@ -37,6 +39,8 @@ Rename anything by clicking its name: the workspace name in the navigator, a tab
 
 Press <kbd>Cmd</kbd>+<kbd>P</kbd>. The switcher lists panes that need you first, then every other pane. Type any words to filter, for example `api claude`, then press **Enter** to show that pane.
 
+![The quick switcher listing the infra pane under Needs you, above the other panes](../img/switcher.png)
+
 ## Pane states and border colors
 
 Each pane's border, its header line, its navigator dot and Chat's accent show the pane's state:
@@ -45,6 +49,10 @@ Each pane's border, its header line, its navigator dot and Chat's accent show th
 - **Busy** (yellow): a command or an agent is running.
 - **Done** (purple): for four seconds after a command succeeds, or until an agent that reported `done` reports again.
 - **Needs you** (red): an open question, a failed command you have not looked at, or an agent that reported `blocked`.
+
+A question from a script or agent appears above its pane with a button for each choice. Clicking one types that choice's keys into the pane, once.
+
+![A question above the infra pane asking to apply a migration to staging, with Yes and No buttons](../img/ask.png)
 
 To change the colors, open **Settings**, then **Border colors**. A profile sets one color for the navigator, one for History, and four colors (free, busy, done, needs you) for each pane position, so side-by-side panes can be told apart. Create, rename and switch profiles there, then **Save**.
 
@@ -102,3 +110,5 @@ npm --prefix web run browser -- --tailnet
 Open the whole printed link on your phone. The link carries a private key that grants shell access, so do not share it. Each launch makes a new key. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the launcher to stop access. The shells keep running.
 
 Without `--tailnet`, the launcher listens on this Mac only. On a narrow screen, use the Navigator button to switch panes, tap a question to answer it, and tap the terminal to type.
+
+<p class="pair"><img src="../img/phone-navigator.png" alt="ptyra on a phone, listing a question under Needs you" loading="lazy"><img src="../img/phone.png" alt="ptyra on a phone, showing the question with Yes and No buttons" loading="lazy"></p>

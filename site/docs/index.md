@@ -4,6 +4,8 @@
 
 ptyra is a terminal for working with coding agents. You run Claude Code, Codex, Grok, OpenCode or a plain shell in panes side by side, and each pane's border tells you whether it is free, busy, done, or needs you. The shells live in a background server, so closing the window does not stop them.
 
+![Four ptyra panes: an agent working with a yellow border, one done in purple, a shell at a green prompt, and an agent in red asking whether to apply a migration](../img/panes.png "Two agents working, one done, a shell, and an agent waiting on your answer.")
+
 ## Install
 
 ### Download the Mac app

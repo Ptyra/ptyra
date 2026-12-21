@@ -8,7 +8,7 @@ import { Marked } from "marked";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "dist");
-const site = (process.env.SITE_URL ?? "https://ptyra.github.io/ptyra").replace(/\/$/, "");
+const site = (process.env.SITE_URL ?? "https://ptyra.com").replace(/\/$/, "");
 const repo = "https://github.com/Ptyra/ptyra";
 const today = new Date().toISOString().slice(0, 10);
 
@@ -31,6 +31,10 @@ function render(body) {
   const toc = [];
   const marked = new Marked({
     renderer: {
+      image({ href, title, text }) {
+        const img = `<img src="${href}" alt="${esc(text)}" loading="lazy" decoding="async">`;
+        return title ? `<figure>${img}<figcaption>${esc(title)}</figcaption></figure>` : img;
+      },
       heading({ tokens, depth }) {
         const text = this.parser.parseInline(tokens);
         const id = slug(text);
@@ -132,7 +136,7 @@ function page(p) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "docs"), { recursive: true });
 writeFileSync(join(out, "index.html"), readFileSync(join(here, "index.html"), "utf8").replaceAll("%SITE%", site));
-for (const f of ["docs.css", "favicon.svg", "icon-32.png", "apple-touch-icon.png", "lockup.svg", "og.png", "fonts"]) {
+for (const f of ["docs.css", "favicon.svg", "icon-32.png", "apple-touch-icon.png", "lockup.svg", "og.png", "fonts", "CNAME", "img", "demo.mp4"]) {
   cpSync(join(here, f), join(out, f), { recursive: true });
 }
 for (const p of pages) {
