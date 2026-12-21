@@ -110,6 +110,15 @@ pub struct Pane {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<PaneLabel>,
+}
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct PaneLabel {
+    pub extension: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Agent {

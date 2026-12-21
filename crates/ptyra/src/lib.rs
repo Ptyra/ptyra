@@ -3,6 +3,7 @@
 mod agents;
 pub mod blocks;
 mod bus;
+pub mod extensions;
 mod worktree;
 pub use bus::WorktreeFinish;
 mod chrome;
@@ -24,7 +25,7 @@ mod session;
 #[cfg(target_os = "macos")]
 pub mod shape;
 
-pub use bus::Bus;
+pub use bus::{Bus, ExtCmd};
 pub use chrome::{AskRow, Notice, TreePane, Workspace};
 pub use client::{Desk, HistoryRow, SearchHit};
 pub use gate::{Gate, Kind};

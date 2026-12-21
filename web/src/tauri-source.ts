@@ -129,6 +129,10 @@ export function createTauriSource(): PtyraSource {
     searchBlocks(pane, query) {
       return invoke<Block[]>("search_blocks", { pane, query });
     },
+    extensions: () => invoke("extensions"),
+    extension: (action, name) => invoke("extension", { action, name }),
+    extensionEvents: (since) => invoke("extension_events", { since }),
+    openExtension: (name) => invoke("open_extension", { name }),
     restart() {
       return invoke("restart");
     },

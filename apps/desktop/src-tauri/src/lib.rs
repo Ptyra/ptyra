@@ -761,6 +761,48 @@ fn set_panels(navigator: bool, history: bool, state: State<AppState>) -> Result<
 }
 
 #[tauri::command]
+fn extensions(state: State<AppState>) -> Result<serde_json::Value, String> {
+    state.with_any(|session| session.extensions().map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn extension_events(
+    since: Option<u64>,
+    state: State<AppState>,
+) -> Result<serde_json::Value, String> {
+    state.with_any(|session| session.extension_events(since).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn extension(action: String, name: String, state: State<AppState>) -> Result<(), String> {
+    state.with_any(|session| session.extension(&action, &name).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn open_extension(name: String, state: State<AppState>) -> Result<String, String> {
+    let dir = state.loc.state.join("extensions").join(&name);
+    let text = fs::read_to_string(dir.join("extension.json")).map_err(|e| e.to_string())?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let run = manifest["run"]
+        .as_array()
+        .and_then(|items| items.first())
+        .and_then(|item| item.as_str())
+        .ok_or_else(|| "no run".to_string())?;
+    let mut child = std::process::Command::new(dir.join(run.trim_start_matches("./")))
+        .current_dir(&dir)
+        .args(["--tailnet"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    if let Some(stdout) = child.stdout.take() {
+        use std::io::BufRead;
+        let _ = std::io::BufReader::new(stdout).read_line(&mut line);
+    }
+    Ok(line)
+}
+
+#[tauri::command]
 fn snapshot(state: State<AppState>) -> Result<Update, String> {
     let mut latest = state
         .latest
@@ -922,6 +964,10 @@ pub fn run() {
             complete,
             cancel,
             borders,
+            extensions,
+            extension,
+            extension_events,
+            open_extension,
             get_panels,
             set_panels,
             snapshot,

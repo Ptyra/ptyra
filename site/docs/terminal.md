@@ -21,6 +21,7 @@ From a source build, the command is `target/release/ptyra`, or `cargo run -p pty
 | `ptyra dump <command>` | Runs one command and prints the final screen |
 | `ptyra report <name> <state>` | Reports an agent's state to its pane. See [Agent setup](agents.html) |
 | `ptyra hooks claude` \| `codex` \| `opencode` | Prints hook configuration for that agent |
+| `ptyra extension list` \| `install` \| `uninstall` \| `enable` \| `disable` \| `reload` \| `run` | Manages extensions. See [Extensions](extensions.html) |
 
 Run `ptyra`, `attach` and `window` from a terminal outside ptyra. A process inside a ptyra pane cannot attach a view to the server. That keeps an agent from answering its own questions.
 

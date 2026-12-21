@@ -14,6 +14,7 @@ import { DEFAULT_PANELS, type Panels } from "./state.ts";
 import { canSplit, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
+import { Extensions } from "./Extensions.tsx";
 import "./app.css";
 
 function paneTitle(tree: TreeNode[], pane: string): string {
@@ -48,6 +49,7 @@ export function App({
   const [sizes, setSizes] = useState(() => [216, 288, 156].map((fallback,i) =>
     Number(localStorage.getItem("ptyra.size." + i)) || fallback));
   const [settings, setSettings] = useState(false);
+  const [extensions, setExtensions] = useState(false);
   const [colors, setColors] = useState<Borders>(() => loadBorders());
   const palette = colors.profiles[colors.active].colors;
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -349,7 +351,7 @@ export function App({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (settings || rename || !event.metaKey) {
+      if (settings || extensions || rename || !event.metaKey) {
         return;
       }
       if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
@@ -412,7 +414,7 @@ export function App({
 
   useEffect(() => {
     return source.onMenu?.((payload) => {
-      if (settings || rename) return;
+      if (settings || extensions || rename) return;
       const slot = slotOf(focusedRef.current);
       if ((payload === "work-right" || payload === "work-down") && slot) {
         openSplit(slot, payload === "work-right" ? "right" : "below", true);
@@ -564,10 +566,11 @@ export function App({
 
   return (
     <>
-    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={settings || !!rename}>
+    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={settings || extensions || !!rename}>
       <TopBar
         onRename={setRename}
         onSettings={() => { setSection(0); setSettings(true); }}
+        onExtensions={() => setExtensions(true)}
         narrow={narrow}
         left={narrow ? drawer : visible[0]}
         right={visible[1]}
@@ -711,6 +714,7 @@ export function App({
     {settings && (
       <BorderSettings start={section} source={source} onLaunch={async pane => { await source.openTile(pane); focusShown(pane); }} colors={colors} preview={setColors} save={source.borders} close={() => setSettings(false)} />
     )}
+    {extensions && <Extensions source={source} colors={colors} close={() => setExtensions(false)} />}
     </>
   );
 }

@@ -1,0 +1,10 @@
+{
+  "name": "hello",
+  "version": "0.1.0",
+  "description": "A minimal service extension that greets and labels a pane.",
+  "kind": "service",
+  "run": ["./hello"],
+  "methods": ["hello.greet"],
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

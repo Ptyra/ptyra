@@ -134,6 +134,22 @@ pub struct Bus {
     /// The tree as last written to `layout.json`, so an unchanged tree is not rewritten.
     saved_layout: String,
     restored: HashMap<String, Navigation>,
+    state_dir: PathBuf,
+    installed: HashMap<String, crate::extensions::Installed>,
+    ext_state: HashMap<String, String>,
+    claims: HashMap<String, String>,
+    labels: HashMap<String, Vec<Value>>,
+    origin_fd3: Option<String>,
+    origin_conn: u64,
+    origin_outside: bool,
+    registered: HashMap<u64, String>,
+    ext_jobs: Vec<ExtCmd>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExtCmd {
+    Start(String),
+    Stop(String),
 }
 
 fn first_open(layout: &Layout) -> Option<String> {
@@ -212,7 +228,83 @@ impl Bus {
             images: HashMap::new(),
             vt: HashMap::new(),
             screens: HashMap::new(),
+            state_dir: PathBuf::from("/tmp/ptyra-test.state"),
+            installed: HashMap::new(),
+            ext_state: HashMap::new(),
+            claims: HashMap::new(),
+            labels: HashMap::new(),
+            origin_fd3: None,
+            origin_conn: 0,
+            origin_outside: false,
+            registered: HashMap::new(),
+            ext_jobs: Vec::new(),
         }
+    }
+
+    pub fn set_state_dir(&mut self, state: PathBuf) {
+        self.installed = crate::extensions::load_state(&state);
+        self.state_dir = state;
+    }
+
+    pub fn set_origin(&mut self, outside: bool, fd3: Option<String>, conn: u64) {
+        self.origin_outside = outside;
+        self.origin_fd3 = fd3;
+        self.origin_conn = conn;
+    }
+
+    pub fn take_ext_jobs(&mut self) -> Vec<ExtCmd> {
+        std::mem::take(&mut self.ext_jobs)
+    }
+
+    pub fn claimed_method(&self, request: &str) -> Option<String> {
+        let value: Value = serde_json::from_str(request).ok()?;
+        let method = value.get("method")?.as_str()?;
+        self.claims.get(method).cloned()
+    }
+
+    pub fn extension_connected(&mut self, name: &str) {
+        self.ext_state.insert(name.to_string(), "running".into());
+        self.push("extensions", json!({"name": name, "state": "running"}));
+    }
+
+    pub fn extension_disconnected(&mut self, name: &str) {
+        self.claims.retain(|_, owner| owner != name);
+        self.clear_labels(name);
+        self.registered.retain(|_, owner| owner != name);
+        if self.installed.get(name).is_some_and(|item| item.enabled) {
+            self.ext_state.insert(name.to_string(), "crashed".into());
+            self.push("extensions", json!({"name": name, "state": "crashed"}));
+        }
+    }
+
+    pub fn extension_stopped(&mut self, name: &str) {
+        self.claims.retain(|_, owner| owner != name);
+        self.clear_labels(name);
+        self.registered.retain(|_, owner| owner != name);
+    }
+
+    pub fn extension_enabled(&self, name: &str) -> bool {
+        self.installed.get(name).is_some_and(|item| item.enabled)
+    }
+
+    pub fn set_ext_state(&mut self, name: &str, state: &str) {
+        self.ext_state.insert(name.to_string(), state.to_string());
+        self.push("extensions", json!({"name": name, "state": state}));
+    }
+
+    fn clear_labels(&mut self, name: &str) {
+        for labels in self.labels.values_mut() {
+            labels.retain(|label| label.get("extension").and_then(Value::as_str) != Some(name));
+        }
+        self.labels.retain(|_, labels| !labels.is_empty());
+    }
+
+    fn view_token_ok(&self, params: &Value) -> bool {
+        let Some(view) = self.view(params) else {
+            return false;
+        };
+        let token = params["token"].as_str().unwrap_or_default();
+        matches_secret(token, &view.token)
     }
 
     /// Called after log recovery, before any pane can produce a prompt.
@@ -1438,7 +1530,7 @@ impl Bus {
                 "kitty_flags": kitty_flags,
                 "cursor": cursor,
                 "colors": self.default_colors(),
-                "layout": self.layout.tree(),
+                "layout": self.layout_with_labels(),
                 "secret": self.secret.contains(shown),
             });
             if let Some(nav) = self.view(&params).and_then(|v| v.navigation.as_ref()) {
@@ -1464,6 +1556,11 @@ impl Bus {
                 None => rpc_error(&id, "Rejected"),
             };
             return (response, Vec::new());
+        }
+        if self.claims.contains_key(method)
+            || (!crate::extensions::core_method(method) && method.contains('.'))
+        {
+            return (rpc_error(&id, "Unavailable"), Vec::new());
         }
         if let Some(response) = self.layout_call(&id, method, &params) {
             return (response, Vec::new());
@@ -1867,6 +1964,16 @@ impl Bus {
             "occupant.list" => Ok(self.merged_occupants()),
             "ask.list" => Ok(self.merged_asks()),
             "events.subscribe" => self.subscribe(params),
+            "extension.list" => Ok(self.extension_list()),
+            "extension.register" => self.extension_register(params),
+            "extension.label" => self.extension_label(params),
+            "extension.install" | "extension.uninstall" | "extension.enable"
+            | "extension.disable" | "extension.reload" => {
+                return Some(match self.extension_change(method, params) {
+                    Ok(result) => rpc_ok(id, result),
+                    Err(message) => rpc_error(id, &message),
+                });
+            }
             _ => return None,
         };
         Some(match result {
@@ -1943,7 +2050,7 @@ impl Bus {
             .unwrap_or("");
         if !matches!(
             filter,
-            "blocks" | "occupants" | "asks" | "notifications" | "layout"
+            "blocks" | "occupants" | "asks" | "notifications" | "layout" | "extensions"
         ) {
             return Err("Rejected");
         }
@@ -1971,7 +2078,8 @@ impl Bus {
                 .unwrap_or(Value::Array(Vec::new())),
             "occupants" => self.merged_occupants(),
             "asks" => self.merged_asks(),
-            "layout" => self.layout.tree(),
+            "layout" => self.layout_with_labels(),
+            "extensions" => self.extension_list(),
             "notifications" => Value::Array(
                 self.events
                     .iter()
@@ -2019,10 +2127,337 @@ impl Bus {
         }
     }
 
+    fn layout_with_labels(&self) -> Value {
+        let mut tree = self.layout.tree();
+        if let Some(panes) = tree.get_mut("panes").and_then(Value::as_array_mut) {
+            for pane in panes {
+                let id = pane.get("id").and_then(Value::as_str).unwrap_or("");
+                pane["labels"] = json!(self.labels.get(id).cloned().unwrap_or_default());
+            }
+        }
+        tree
+    }
+
     fn broadcast_layout(&mut self) -> Value {
-        let state = self.layout.tree();
+        let state = self.layout_with_labels();
         self.push("layout", state.clone());
         state
+    }
+
+    fn extension_list(&self) -> Value {
+        let catalog = crate::extensions::catalog();
+        let mut names: Vec<String> = catalog.iter().map(|entry| entry.name.clone()).collect();
+        for name in self.installed.keys() {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        names.sort();
+        let rows: Vec<Value> = names
+            .into_iter()
+            .map(|name| {
+                let catalog = catalog.iter().find(|entry| entry.name == name);
+                let installed = self.installed.get(&name);
+                let manifest = crate::extensions::read_manifest(&crate::extensions::installed_dir(
+                    &self.state_dir,
+                    &name,
+                ))
+                .ok();
+                let version = installed
+                    .map(|item| item.version.clone())
+                    .or_else(|| catalog.map(|entry| entry.version.clone()))
+                    .unwrap_or_default();
+                let catalog_version = catalog.map(|entry| entry.version.as_str()).unwrap_or("");
+                let enabled = installed.map(|item| item.enabled).unwrap_or(false);
+                let mut state = if installed.is_none() {
+                    "not installed"
+                } else if !enabled {
+                    "disabled"
+                } else {
+                    self.ext_state
+                        .get(&name)
+                        .map(String::as_str)
+                        .unwrap_or("starting")
+                };
+                if installed.is_some()
+                    && !catalog_version.is_empty()
+                    && catalog_version != version
+                    && state != "not installed"
+                {
+                    state = "update available";
+                }
+                let claimed: Vec<&str> = self
+                    .claims
+                    .iter()
+                    .filter(|(_, owner)| *owner == &name)
+                    .map(|(method, _)| method.as_str())
+                    .collect();
+                json!({
+                    "name": name,
+                    "version": version,
+                    "description": manifest
+                        .as_ref()
+                        .map(|item| item.description.clone())
+                        .or_else(|| catalog.map(|entry| entry.description.clone()))
+                        .unwrap_or_default(),
+                    "kind": manifest
+                        .as_ref()
+                        .map(|item| item.kind.clone())
+                        .or_else(|| catalog.map(|entry| entry.kind.clone()))
+                        .unwrap_or_else(|| "service".into()),
+                    "state": state,
+                    "enabled": enabled,
+                    "installed": installed.is_some(),
+                    "methods": manifest.as_ref().map(|item| item.methods.clone()).unwrap_or_default(),
+                    "claimed": claimed,
+                    "log": crate::extensions::log_tail(&self.state_dir, &name),
+                })
+            })
+            .collect();
+        json!({"extensions": rows})
+    }
+
+    fn extension_register(&mut self, params: &Value) -> Result<Value, &'static str> {
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+        let methods: Vec<String> = params
+            .get("methods")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect();
+        if !crate::extensions::valid_name(name) {
+            return Err("Rejected");
+        }
+        let manifest = crate::extensions::read_manifest(&crate::extensions::installed_dir(
+            &self.state_dir,
+            name,
+        ))
+        .map_err(|_| "Rejected")?;
+        if !self.installed.get(name).is_some_and(|item| item.enabled) {
+            return Err("Rejected");
+        }
+        let fd3 = self.origin_fd3.as_deref() == Some(name);
+        let secret_ok = params
+            .get("secret")
+            .and_then(Value::as_str)
+            .is_some_and(|secret| matches_secret(secret, &self.view_secret));
+        if fd3 {
+            if manifest.kind != "service" {
+                return Err("Rejected");
+            }
+        } else if manifest.kind == "view" && secret_ok && self.origin_outside {
+            // View extensions register with the attach secret from outside a pane.
+        } else {
+            return Err("Rejected");
+        }
+        for method in &methods {
+            if crate::extensions::core_method(method) {
+                return Err("Rejected");
+            }
+            if !manifest.methods.iter().any(|listed| listed == method) {
+                return Err("Rejected");
+            }
+            let prefixed = method.starts_with(&format!("{name}."));
+            if !prefixed {
+                return Err("Rejected");
+            }
+            if self.claims.get(method).is_some_and(|owner| owner != name) {
+                return Err("Rejected");
+            }
+        }
+        self.claims.retain(|_, owner| owner != name);
+        for method in &methods {
+            self.claims.insert(method.clone(), name.to_string());
+        }
+        self.registered.insert(self.origin_conn, name.to_string());
+        self.ext_state.insert(name.to_string(), "running".into());
+        self.push("extensions", json!({"name": name, "state": "running"}));
+        Ok(json!({"name": name, "methods": methods}))
+    }
+
+    fn extension_label(&mut self, params: &Value) -> Result<Value, &'static str> {
+        let Some(name) = self
+            .registered
+            .get(&self.origin_conn)
+            .cloned()
+            .or_else(|| self.origin_fd3.clone())
+        else {
+            return Err("Rejected");
+        };
+        if self.registered.get(&self.origin_conn).map(String::as_str) != Some(name.as_str())
+            && self.origin_fd3.as_deref() != Some(name.as_str())
+        {
+            return Err("Rejected");
+        }
+        if !self.claims.values().any(|owner| owner == &name)
+            && crate::extensions::read_manifest(&crate::extensions::installed_dir(
+                &self.state_dir,
+                &name,
+            ))
+            .ok()
+            .is_none_or(|manifest| !manifest.methods.is_empty())
+        {
+            // A registered extension may label even with an empty method list.
+        }
+        if self.registered.get(&self.origin_conn).is_none() && self.origin_fd3.is_none() {
+            return Err("Rejected");
+        }
+        let pane = params.get("pane").and_then(Value::as_str).unwrap_or("");
+        if !self.lives.contains_key(pane) {
+            return Err("UnknownPane");
+        }
+        let text = params.get("text").and_then(Value::as_str).unwrap_or("");
+        if text.chars().count() > 60 || text.chars().any(char::is_control) {
+            return Err("Rejected");
+        }
+        let url = params.get("url").and_then(Value::as_str);
+        if let Some(url) = url {
+            if !url.starts_with("https://") {
+                return Err("Rejected");
+            }
+        }
+        let labels = self.labels.entry(pane.to_string()).or_default();
+        labels
+            .retain(|label| label.get("extension").and_then(Value::as_str) != Some(name.as_str()));
+        if !text.is_empty() {
+            labels.push(json!({"extension": name, "text": text, "url": url}));
+        }
+        if labels.is_empty() {
+            self.labels.remove(pane);
+        }
+        self.broadcast_layout();
+        Ok(json!({"pane": pane, "text": text}))
+    }
+
+    fn extension_change(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        if !self.view_token_ok(params) {
+            return Err("Rejected".into());
+        }
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+        if !crate::extensions::valid_name(name) {
+            return Err("Rejected".into());
+        }
+        match method {
+            "extension.install" => {
+                let manifest = if let Some(from) = params.get("from").and_then(Value::as_str) {
+                    crate::extensions::install_from(&self.state_dir, Path::new(from))
+                } else {
+                    crate::extensions::install_catalog(&self.state_dir, name)
+                }?;
+                if manifest.name != name && params.get("from").is_none() {
+                    return Err("archive name does not match the catalog".into());
+                }
+                let installed_name = manifest.name.clone();
+                self.installed.insert(
+                    installed_name.clone(),
+                    crate::extensions::Installed {
+                        version: manifest.version.clone(),
+                        enabled: true,
+                    },
+                );
+                crate::extensions::save_state(&self.state_dir, &self.installed)?;
+                if manifest.kind == "service" {
+                    self.ext_state
+                        .insert(installed_name.clone(), "starting".into());
+                    self.ext_jobs.push(ExtCmd::Start(installed_name.clone()));
+                } else {
+                    self.ext_state
+                        .insert(installed_name.clone(), "disabled".into());
+                    self.installed.get_mut(&installed_name).unwrap().enabled = true;
+                    self.ext_state
+                        .insert(installed_name.clone(), "starting".into());
+                }
+                self.push(
+                    "extensions",
+                    json!({"name": installed_name, "state": "installed"}),
+                );
+                Ok(json!({"name": manifest.name, "version": manifest.version}))
+            }
+            "extension.uninstall" => {
+                if !self.installed.contains_key(name) {
+                    return Err("Rejected".into());
+                }
+                self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
+                self.claims.retain(|_, owner| owner != name);
+                self.clear_labels(name);
+                crate::extensions::uninstall(&self.state_dir, name)?;
+                self.installed.remove(name);
+                self.ext_state.remove(name);
+                crate::extensions::save_state(&self.state_dir, &self.installed)?;
+                self.push(
+                    "extensions",
+                    json!({"name": name, "state": "not installed"}),
+                );
+                Ok(json!({"name": name}))
+            }
+            "extension.enable" => {
+                let Some(item) = self.installed.get_mut(name) else {
+                    return Err("Rejected".into());
+                };
+                item.enabled = true;
+                crate::extensions::save_state(&self.state_dir, &self.installed)?;
+                let kind = crate::extensions::read_manifest(&crate::extensions::installed_dir(
+                    &self.state_dir,
+                    name,
+                ))
+                .map(|manifest| manifest.kind)
+                .unwrap_or_else(|_| "service".into());
+                if kind == "service" {
+                    self.ext_state.insert(name.to_string(), "starting".into());
+                    self.ext_jobs.push(ExtCmd::Start(name.to_string()));
+                }
+                self.push("extensions", json!({"name": name, "state": "starting"}));
+                Ok(json!({"name": name}))
+            }
+            "extension.disable" => {
+                let Some(item) = self.installed.get_mut(name) else {
+                    return Err("Rejected".into());
+                };
+                item.enabled = false;
+                crate::extensions::save_state(&self.state_dir, &self.installed)?;
+                self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
+                self.claims.retain(|_, owner| owner != name);
+                self.clear_labels(name);
+                self.ext_state.insert(name.to_string(), "disabled".into());
+                self.push("extensions", json!({"name": name, "state": "disabled"}));
+                Ok(json!({"name": name}))
+            }
+            "extension.reload" => {
+                if !self.installed.get(name).is_some_and(|item| item.enabled) {
+                    return Err("Rejected".into());
+                }
+                self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
+                self.ext_jobs.push(ExtCmd::Start(name.to_string()));
+                self.claims.retain(|_, owner| owner != name);
+                self.clear_labels(name);
+                self.ext_state.insert(name.to_string(), "starting".into());
+                self.push("extensions", json!({"name": name, "state": "starting"}));
+                Ok(json!({"name": name}))
+            }
+            _ => Err("Rejected".into()),
+        }
+    }
+
+    pub fn boot_extensions(&mut self) {
+        let names: Vec<String> = self
+            .installed
+            .iter()
+            .filter(|(_, item)| item.enabled)
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in names {
+            let kind = crate::extensions::read_manifest(&crate::extensions::installed_dir(
+                &self.state_dir,
+                &name,
+            ))
+            .map(|manifest| manifest.kind)
+            .unwrap_or_default();
+            if kind == "service" {
+                self.ext_state.insert(name.clone(), "starting".into());
+                self.ext_jobs.push(ExtCmd::Start(name));
+            }
+        }
     }
 
     fn push(&mut self, kind: &str, body: Value) {

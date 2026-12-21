@@ -97,6 +97,10 @@ export function createBrowserSource(key: string): PtyraSource {
     rememberDestination: async (dest) => { recent.add(dest); },
     createTab: () => call("createTab"),
     searchBlocks: (pane, query) => call("searchBlocks", pane, { query }),
+    extensions: () => call("extensions"),
+    extension: (action, name) => call("extension", undefined, { action, name }),
+    extensionEvents: (since) => call("extensionEvents", undefined, { since }),
+    openExtension: (name) => call("openExtension", undefined, { name }),
     restart: async () => location.reload(),
   };
 }

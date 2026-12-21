@@ -76,6 +76,15 @@ export function Navigator({
                             {state}
                           </span>
                         ) : null}
+                        {pane.labels?.map((label) =>
+                          label.url ? (
+                            <a key={label.extension} className="pane-ext-label" href={label.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
+                              {label.text}
+                            </a>
+                          ) : (
+                            <span key={label.extension} className="pane-ext-label">{label.text}</span>
+                          ),
+                        )}
                       </span>
                       {ask ? <span className="badge">ask</span> : null}
                     </button>

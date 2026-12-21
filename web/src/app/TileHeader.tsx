@@ -47,6 +47,15 @@ export function TileHeader({
           {agent.name} {state}
         </span>
       ) : null}
+      {pane?.labels?.map((label) =>
+        label.url ? (
+          <a key={label.extension} className="pane-ext-label" href={label.url} target="_blank" rel="noreferrer">
+            {label.text}
+          </a>
+        ) : (
+          <span key={label.extension} className="pane-ext-label">{label.text}</span>
+        ),
+      )}
       <span className="spacer" />
       <button type="button" className="interrupt" aria-label="Interrupt (Ctrl+C)"
         onMouseDown={event => event.preventDefault()} onClick={() => onTerminalKey("\x03")}>Ctrl+C</button>

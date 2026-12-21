@@ -1,0 +1,10 @@
+{
+  "name": "browser",
+  "version": "0.1.0",
+  "description": "The browser terminal, including phone access over Tailscale.",
+  "kind": "view",
+  "run": ["./ptyra-browser"],
+  "methods": [],
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

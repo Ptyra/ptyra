@@ -1,3 +1,4 @@
 [workspace]
 resolver = "2"
 members = ["crates/emu-spike", "crates/ptyra", "crates/desk-core", "apps/desktop/src-tauri"]
+exclude = ["extensions/hello", "extensions/browser"]

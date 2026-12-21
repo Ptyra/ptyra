@@ -426,6 +426,30 @@ describe("tiled desktop UI", () => {
     expect(screen.getByTestId("history")).toHaveTextContent("echo right");
   });
 
+  it("pane_labels_show_after_the_state_in_the_header_and_navigator", async () => {
+    render(
+      <App
+        source={tiled({
+          panes: [
+            {
+              id: "p1",
+              cwd: "/tmp",
+              occupant: "builder",
+              state: "unknown",
+              labels: [{ extension: "hello", text: "hello", url: "https://ptyra.com" }],
+              lines: ["p1-screen"],
+            },
+            { id: "p2", cwd: "/tmp", lines: ["p2-screen"] },
+            { id: "p3", cwd: "/tmp", occupant: "builder", state: "unknown", lines: ["p3-screen"] },
+          ],
+        })}
+        panels={{ navigator: true, history: false }}
+      />,
+    );
+    expect(await screen.findAllByText("hello")).not.toHaveLength(0);
+    expect(screen.getAllByRole("link", { name: "hello" })[0]).toHaveAttribute("href", "https://ptyra.com");
+  });
+
   it("unknown_agent_in_tile_header_stays_unknown", async () => {
     render(<App source={tiled()} panels={{ navigator: false, history: false }} />);
     const mark = screen.getByTestId("tile-agent-p3");

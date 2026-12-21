@@ -74,7 +74,7 @@ async function launch() {
     PTYRA_DEMO_DIR: here,
     PTYRA_DEMO_ACME: acme,
   };
-  const child = spawn(process.execPath, ["browser.mjs"], { cwd: join(root, "web"), env, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(join(root, "extensions/browser/target/debug/ptyra-browser"), [], { cwd: join(root, "extensions/browser"), env: { ...env, PTYRA_BROWSER_UI: join(root, "web/dist") }, stdio: ["ignore", "pipe", "inherit"] });
   const line = await new Promise((resolve) => child.stdout.once("data", (d) => resolve(d.toString())));
   return { child, url: line.trim().split(" ").at(-1) };
 }

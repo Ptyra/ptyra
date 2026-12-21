@@ -1,0 +1,74 @@
+# Extensions
+
+> Install, enable, disable, reload, and remove ptyra extensions from the Extensions page, and write a small service extension of your own.
+
+An extension is a separate program. It talks to the server only through the command bus. The desktop app and the browser terminal both have an Extensions page, opened from the puzzle-piece button beside Settings.
+
+## Use the Extensions page
+
+Each row shows the name, version, description, kind, and state: `not installed`, `disabled`, `starting`, `running`, `crashed`, or `update available`. The buttons that apply are Install, Uninstall, Enable, Disable, Reload, and Update. A change takes effect at once. You do not restart the server or the app.
+
+Click a row to see the methods it has claimed and the tail of its log. A view extension that is enabled has Open in the desktop app. For the browser terminal that shows the private link.
+
+Disabling the extension that serves the current page, such as the browser terminal from inside it, asks first because the page will disconnect.
+
+On a phone the page is a full-screen list.
+
+Only a person at a view can change extensions. The `ptyra extension` commands attach as a view, so they work from a terminal outside ptyra and are refused inside a pane.
+
+From a source checkout, `ptyra` is not on your PATH. Use the built binary:
+
+```sh
+target/release/ptyra extension list
+```
+
+The Mac app binary is `target/release/bundle/macos/ptyra.app/Contents/MacOS/ptyra`. After you link `ptyra` onto your PATH, the same commands work as `ptyra extension ...`.
+
+```sh
+ptyra extension list
+ptyra extension install hello
+ptyra extension disable hello
+ptyra extension enable hello
+ptyra extension reload hello
+ptyra extension uninstall hello
+```
+
+Until a release publishes archives, install from a local build:
+
+```sh
+cargo build --manifest-path extensions/hello/Cargo.toml
+target/release/ptyra extension install --from extensions/hello
+```
+
+## Write a service extension
+
+`extensions/hello` is the smallest service extension. Its manifest is `extension.json`:
+
+```json
+{
+  "name": "hello",
+  "version": "0.1.0",
+  "description": "A minimal service extension that greets and labels a pane.",
+  "kind": "service",
+  "run": ["./hello"],
+  "methods": ["hello.greet"],
+  "platforms": ["macos-aarch64"]
+}
+```
+
+The server starts a service extension with fd 3 as its control connection (`PTYRA_EXTENSION_FD=3`). The process does not get `PTYRA_STATE` or the attach secret. It claims methods with `extension.register`, then answers `extension_call` messages.
+
+After install, wait until `ptyra extension list` shows `hello` as `running`, then this call returns a greeting:
+
+```sh
+rpc() { printf '{"jsonrpc":"2.0","id":1,"method":"%s","params":%s}\n' "$1" "${2:-"{}"}" | nc -U -w 5 "$PTYRA_SOCKET"; echo; }
+rpc hello.greet '{"name":"ptyra"}'
+```
+
+The hello extension also sets a pane label. The tile header and the navigator show it after the pane's state. A label never writes to a PTY.
+
+A view extension, such as `extensions/browser`, is never started by the server. The desktop app or `ptyra extension run browser` starts it. It registers with the attach secret.
+
+## Catalog
+
+`extensions/catalog.json` lists each extension per platform with an archive URL and SHA-256. `extension.install` downloads that archive, checks the hash, and installs it complete or not at all. `PTYRA_EXTENSIONS_URL` can point at a local archive base for tests and mirrors. The hash check still applies.

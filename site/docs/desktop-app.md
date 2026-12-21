@@ -102,9 +102,14 @@ If an agent reported its state in a pane during the week before shutdown, that p
 
 From a source checkout, you can open the same panes in a browser on another device on your [Tailscale](https://tailscale.com) network:
 
+Install the browser extension from the Extensions page, then choose Open. The page shows the private link. From a source checkout you can also run:
+
 ```sh
 npm --prefix web ci
-npm --prefix web run browser -- --tailnet
+npm --prefix web run build
+cargo build --manifest-path extensions/browser/Cargo.toml
+ptyra extension install --from extensions/browser
+ptyra extension run browser -- --tailnet
 ```
 
 Open the whole printed link on your phone. The link carries a private key that grants shell access, so do not share it. Each launch makes a new key. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the launcher to stop access. The shells keep running.

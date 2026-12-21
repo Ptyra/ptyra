@@ -9,7 +9,7 @@
     "build:orca": "tsc --noEmit && vite build -c vite.orca.config.ts",
     "test": "node --test browser-check.mjs && vitest run",
     "bench": "node bench/run.mjs",
-    "browser": "cargo build --bin ptyra --bin ptyra-browser && npm run build && node browser.mjs"
+    "browser": "cargo build --bin ptyra && cargo build --manifest-path ../extensions/browser/Cargo.toml && npm run build && PTYRA_BROWSER_UI=dist ../extensions/browser/target/debug/ptyra-browser"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

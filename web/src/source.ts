@@ -30,6 +30,19 @@ export interface TreePane {
   ssh?: string;
   branch?: string;
   worktree?: string;
+  labels?: { extension: string; text: string; url?: string | null }[];
+}
+export type ExtensionRow = {
+  name: string;
+  version: string;
+  description: string;
+  kind: string;
+  state: string;
+  enabled: boolean;
+  installed: boolean;
+  methods: string[];
+  claimed: string[];
+  log: string;
 }
 export interface TreeNode { workspace: string; name?: string; tabs: { id: string; title: string; tiles?: Tiles | null; panes: TreePane[] }[] }
 export interface Status { lease: string | null; server: "running" | "starting" | "down" | "refused" | "mismatch"; message?: string }
@@ -82,6 +95,10 @@ export interface PtyraSource {
   rememberDestination(dest: string): Promise<void>;
   createTab(): Promise<void>;
   searchBlocks(pane: string, query: string): Promise<Block[]>;
+  extensions?(): Promise<{ extensions: ExtensionRow[] }>;
+  extension?(action: "install" | "uninstall" | "enable" | "disable" | "reload", name: string): Promise<void>;
+  extensionEvents?(since?: number): Promise<{ cursor: number; events?: { id: number }[]; snapshot?: { extensions: ExtensionRow[] } }>;
+  openExtension?(name: string): Promise<string>;
   restart?(): Promise<void>;
   /** Enables the app menu's split items (desktop only). */
   setSplitMenu?(right: boolean, down: boolean): Promise<void>;

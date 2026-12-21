@@ -1,4 +1,7 @@
 /target
+extensions/**/target
+extensions/archives
+extensions/browser/ui
 **/*.rs.bk
 /vendor/libghostty-vt
 

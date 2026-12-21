@@ -5,7 +5,11 @@ import { test } from "node:test";
 import WebSocket from "ws";
 
 async function launch(t, args = [], env = process.env) {
-  const server = spawn(process.execPath, ["browser.mjs", ...args], { cwd: import.meta.dirname, env });
+  const bin = process.env.PTYRA_BROWSER_BIN ?? new URL("../extensions/browser/target/debug/ptyra-browser", import.meta.url);
+  const server = spawn(bin.pathname ?? bin, args, {
+    cwd: import.meta.dirname,
+    env: { ...env, PTYRA_BROWSER_UI: new URL("./dist", import.meta.url).pathname },
+  });
   t.after(() => server.kill());
   const [line] = await once(server.stdout, "data");
   return new URL(line.toString().trim().split(" ").at(-1));

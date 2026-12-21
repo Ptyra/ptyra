@@ -222,6 +222,28 @@ impl Session {
             .call(method, json!({(kind): id, "title": title}))?;
         Ok(())
     }
+    pub fn extensions(&self) -> Result<Value> {
+        self.rpc.lock().unwrap().call("extension.list", json!({}))
+    }
+    pub fn extension_events(&self, since: Option<u64>) -> Result<Value> {
+        let params = match since {
+            Some(since) => json!({"filter": "extensions", "since": since}),
+            None => json!({"filter": "extensions"}),
+        };
+        self.rpc.lock().unwrap().call("events.subscribe", params)
+    }
+    pub fn extension(&self, action: &str, name: &str) -> Result<()> {
+        let method = match action {
+            "install" => "extension.install",
+            "uninstall" => "extension.uninstall",
+            "enable" => "extension.enable",
+            "disable" => "extension.disable",
+            "reload" => "extension.reload",
+            _ => return Err(Error::other("Invalid extension action")),
+        };
+        self.view(method, json!({"name": name}))?;
+        Ok(())
+    }
     pub fn create_tab(&self) -> Result<String> {
         let mut rpc = self.rpc.lock().unwrap();
         let tab = rpc.call("tab.create", json!({}))?;
@@ -458,6 +480,7 @@ fn read_frames(
                     branch: p["branch"].as_str().map(str::to_owned),
                     worktree: p["worktree"].as_str().map(str::to_owned),
                     ssh: p["ssh"].as_str().map(str::to_owned),
+                    labels: serde_json::from_value(p["labels"].clone()).unwrap_or_default(),
                 });
             }
             let tiles = t

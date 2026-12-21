@@ -56,8 +56,11 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M47 Worktree per pane | done | A split can start its pane in a new git worktree, and the pane shows its branch. |
 | M48 Resume agents after a restart | done | After a restart, a pane that held Claude Code, Codex, Grok, or OpenCode offers to resume it. |
 | M49 Attach from another device | done | The browser terminal is reachable over Tailscale and usable on a phone. |
-| M50 Extensions | not started | The command bus is the extension interface, and the browser terminal is an optional extension. |
+| M50 Extensions | done | The command bus is the extension interface, an Extensions page installs, enables, disables, reloads, and removes them live, and the browser terminal is an optional extension. |
 | M51 Moved to extensions | not started | The task board, subagent sidebar, telemetry, and native window become extensions instead of being deleted. |
+| M52 Linux | not started | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
+| M53 Windows through WSL2 | not started | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
+| M54 GitHub | not started | A GitHub extension labels each pane with its pull request and asks when checks fail. |
 
 ## How to read this
 
@@ -1071,16 +1074,36 @@ The phone header includes Ctrl+C and Return. The iPhone user verified both butto
 
 ## M50 Extensions
 
-Status: not started. Added 2026-12-20 by the user's decision, after M49, while M35 and M40 wait. PRD section 7, "Extensions (M50)", and section 13, `extension.register`. Proof lines name the tests once they are written.
+Status: done 2026-12-20. Added 2026-12-20 by the user's decision, after M49, while M35 and M40 wait. Expanded the same day with the Extensions page, the catalog, and server-supervised service extensions. Started 2026-12-20. PRD section 7, "Extensions (M50)", and section 13, `extension.*`. Proof: `crates/ptyra/tests/extensions.rs`, `web/src/app/Extensions.test.tsx`, `web/browser-check.mjs`, and `npm --prefix web test`. `cargo test` passed 338 tests. The user confirmed the real-app phone check on 2026-12-20.
 
-- [ ] `extension.register` with the attach secret claims `{name}.` methods, and a call to one is forwarded to the extension and its reply returned unchanged.
-- [ ] A claim on a core method, on a method another live extension holds, or without the secret is `Rejected`. A process inside a pane cannot register.
-- [ ] A call to an unconnected extension's method, or one that does not answer within 5 s, returns `Unavailable`, writes nothing, and no pane stalls.
-- [ ] Closing the extension's connection ends its claims.
-- [ ] `ptyra extension list`, `install browser`, and `remove browser` work, and nothing under `extensions/` is built by `cargo build -p ptyra` or bundled into the desktop app.
-- [ ] The browser launcher, bridge, and browser connection code live in `extensions/browser`, its security checks (key, origin, host, Tailscale binding) pass there, and the desktop app and web UI tests still pass.
-- [ ] With no extension installed, the running server and desktop app open no listening TCP port.
-- [ ] In the real app, installing the browser extension and opening its link on a phone over Tailscale still reads a pane, answers an ask, and runs a command, recorded here.
+- [x] Every extension under `extensions/` has an `extension.json` manifest, and `extensions/catalog.json` lists each one per platform with an archive URL and SHA-256.
+  Proof: `catalog_and_manifests_exist`.
+- [x] `extension.install` downloads the catalog archive, checks its SHA-256, and installs it complete or not at all: a wrong hash, a failed download, or an unlisted platform installs nothing, says why, and leaves no partial directory. `PTYRA_EXTENSIONS_URL` points tests at a local archive base and the hash check still applies.
+  Proof: `install_checks_hash_and_leaves_no_partial_directory`.
+- [x] Installing, enabling, disabling, reloading, and uninstalling take effect without restarting the server or the app: a service extension's methods answer right after enable and return `Unavailable` right after disable, and reload runs a rebuilt version.
+  Proof: `install_enable_disable_reload_and_forward`, `reload_runs_a_rebuilt_version`.
+- [x] A service extension starts with fd 3 as its control connection and without `PTYRA_STATE` or the attach secret in its environment. A crashed one is restarted with backoff up to 60 s and shows `crashed` meanwhile, and its log is capped at 64 KiB.
+  Proof: `a_service_extension_hides_state_and_restarts_after_a_crash`, `an_extension_log_is_capped_at_64_kib`.
+- [x] `extension.register` on fd 3, or with the attach secret for a view extension, claims `{name}.` methods listed in its manifest, and a call to one is forwarded and its reply returned unchanged.
+  Proof: `install_enable_disable_reload_and_forward`, `claims_and_view_register_follow_the_manifest_and_the_secret`.
+- [x] A claim on a core method, on a method another live extension holds, on a method its manifest does not list, or without fd 3 or the secret is `Rejected`. The server never starts a view extension, and a process inside a pane cannot register.
+  Proof: `register_without_fd3_or_secret_is_rejected`, `claims_and_view_register_follow_the_manifest_and_the_secret`, `a_process_inside_a_pane_cannot_register`. A foreign claim of `hello.greet` is `Rejected` because it is not that extension's `{name}.` method.
+- [x] A call to an unconnected extension's method, or one that does not answer within 5 s, returns `Unavailable`, writes nothing, and no pane stalls. Closing the extension's connection ends its claims.
+  Proof: `a_slow_extension_times_out_without_stalling_a_pane`, `closing_the_extension_connection_ends_its_claims`.
+- [x] `extension.install`, `uninstall`, `enable`, `disable`, and `reload` without a matching view token are `Rejected` and change nothing, and the `ptyra extension` commands are refused inside a pane.
+  Proof: `install_enable_disable_reload_and_forward`, `claims_and_view_register_follow_the_manifest_and_the_secret`, `extension_cli_is_refused_inside_a_pane`.
+- [x] `extension.label` shows plain text and an optional https link after the pane's state in the tile header and the navigator, writes nothing to a PTY, and is cleared when its extension is disabled, uninstalled, or disconnected.
+  Proof: `labels_show_on_the_tree_and_clear_when_disabled`, `closing_the_extension_connection_ends_its_claims`, `pane_labels_show_after_the_state_in_the_header_and_navigator`.
+- [x] The Extensions page in the desktop app and the browser terminal shows every catalog and installed extension with its state and the buttons that apply, updates on every open page through the `extensions` stream, shows a row's claimed methods and log tail, warns before disabling the extension serving the current page, and fits a phone screen.
+  Proof: `Extensions.test.tsx`. The user confirmed the phone layout on 2026-12-20.
+- [x] The browser launcher, bridge, and browser connection code live in `extensions/browser` as one Rust binary that serves the web UI from its archive without Node.js, its security checks (key, origin, host, Tailscale binding) pass there, and the desktop app and web UI tests still pass.
+  Proof: `web/browser-check.mjs`, `npm --prefix web test` (101 tests), `cargo test`.
+- [x] With no extension running, the server and desktop app open no listening TCP port, and nothing under `extensions/` is built by `cargo build -p ptyra` or bundled into the desktop app.
+  Proof: `with_no_extension_running_the_server_opens_no_tcp_port`. On 2026-12-20 `lsof` showed no TCP listener on the running desktop app or its server. `Cargo.toml` excludes `extensions/hello` and `extensions/browser`. The desktop bundle lists only the `ptyra` sidecar.
+- [x] `site/docs/extensions.md` explains the Extensions page and walks through writing, building, and installing `extensions/hello`, a minimal service extension that serves `hello.greet` and sets a pane label, and every command on that page was run against a real server.
+  Proof: on 2026-12-20 an isolated server ran `extension list`, `install --from extensions/hello`, `hello.greet`, `disable`, `enable`, `reload`, and `uninstall`.
+- [x] In the real app, installing the browser extension from the Extensions page, opening it, and using its link on a phone over Tailscale still reads a pane, answers an ask, and runs a command, then disabling it from the desktop app closes the phone's connection, recorded here.
+  Proof: on 2026-12-20 the user confirmed enable and disable from the desktop app, the desktop browser, and the iPhone browser, then confirmed the real-app check.
 
 ## M51 Moved to extensions
 
@@ -1093,6 +1116,42 @@ Status: not started. Added 2026-12-20 by the user's decision, after M50. PRD sec
 - [ ] The server no longer contains the task, subagent, telemetry, or window code, and a call to a moved method without its extension returns `Unavailable`.
 - [ ] Data written before the move (`tasks.json`, `telemetry`, `telemetry.jsonl`) is read unchanged after it.
 - [ ] `cargo test --workspace` runs every extension's tests.
+
+## M52 Linux
+
+Status: not started. Added 2026-12-20 by the user's decision, after M51. PRD section 7, "Linux (M52)". Proof lines name the tests once they are written.
+
+- [ ] `cargo build --workspace` and `cargo test --workspace` pass on Ubuntu 22.04 x86_64 and arm64, with macOS-only code built only on macOS.
+- [ ] Every M39 attach refusal test passes on Linux, using `SO_PEERCRED` and `/proc` ancestry.
+- [ ] Shell integration tests pass on Linux for zsh, bash, fish, nushell, and elvish where installed.
+- [ ] The desktop app on Linux passes its tests, keeps provider keys in the Secret Service, posts notifications, and sets the urgency hint for an unseen entry while the window is not active.
+- [ ] `npm --prefix apps/desktop run package` on Linux builds an AppImage and a `.deb` that install and start.
+- [ ] A GitHub Actions workflow runs the Rust and web tests on macOS and Linux on every push, and on a version tag attaches the `.dmg`, the Linux packages, the extension archives, and their SHA-256 sums to the release.
+- [ ] The website offers the download for the visitor's system, and the docs cover installing on Linux.
+- [ ] On a real Linux desktop, the installed `.deb` runs four panes, an agent report colors a border, and an ask is answered from its button, recorded here.
+
+## M53 Windows through WSL2
+
+Status: not started. Added 2026-12-20 by the user's decision, after M52. PRD section 7, "Windows through WSL2 (M53)". Proof lines name the tests once they are written.
+
+- [ ] `ptyra bridge` carries the desktop core's messages over stdin and stdout, finds or starts the server at its per-user location, attaches with the attach secret, and its tests pass on Linux.
+- [ ] The Windows desktop app reaches the server only through `wsl.exe -d {distro} -- ptyra bridge`, holds no Unix socket, and opens no listening port.
+- [ ] On first launch the app lists WSL2 distributions, offers to install `ptyra` into one that lacks it, and shows `wsl --install` when WSL2 is missing.
+- [ ] Closing the app leaves the server and shells running inside WSL2, and reopening it shows the same panes.
+- [ ] Notifications are toast notifications, the taskbar button flashes for an unseen entry, and provider keys are kept in the Windows Credential Manager.
+- [ ] `npm --prefix apps/desktop run package` on Windows builds an `.msi`, and the release workflow attaches it.
+- [ ] On a real Windows 11 machine, the installed app runs four panes in WSL2, a worktree split works, and an ask is answered from its button, recorded here.
+
+## M54 GitHub
+
+Status: not started. Added 2026-12-20 by the user's decision, after M53. PRD section 7, "GitHub (M54)". Proof lines name the tests once they are written.
+
+- [ ] `extensions/github` is a service extension in the catalog, and installing it from the Extensions page starts it without a restart.
+- [ ] A pane on a branch with an open pull request gets a label with the number, state, and checks summary linked to the pull request, updated at most once a minute per repository and at once after a layout change, and cleared when the branch has none.
+- [ ] Failed checks on the latest commit, or a review that requests changes, open one ask per commit or review on that pane with Open and Dismiss, and an ask whose choices declare no keys writes nothing to the PTY when answered.
+- [ ] Choosing Open opens the pull request in the system browser, learned from the `asks` stream, and passing checks cancel an ask still open for an older commit.
+- [ ] Without `gh`, or signed out, the extension sets no labels, opens no asks, and its Extensions row says how to sign in. It stores no token and never pushes, comments, merges, or creates a pull request.
+- [ ] In the real app, a worktree pane whose pull request has failing checks shows the label and the ask, and Open shows the pull request, recorded here.
 
 ## Complaint record
 
@@ -1147,7 +1206,7 @@ Ghostty features left out, and the rule that keeps each one out:
 | Undo close pane | PRD: a closed id is never reused, and close aborts the pane's blocks. |
 | AppleScript and App Intents | One command bus. A second automation surface would grow a second behavior. |
 | Custom shaders, background images, blur | Cosmetic. No user need is recorded. |
-| Windows | v1 is one Unix user. |
+| Native Windows PTY (ConPTY) | M53 runs on Windows through WSL2 with the Linux server. A second PTY backend would be a second behavior. |
 | Both sixel and Kitty graphics | PRD non-goal. |
 
 ## Spec drift

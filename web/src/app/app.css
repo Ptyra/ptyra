@@ -1001,6 +1001,59 @@ html:not(.light) .app :is(.side, .drawer, .top, .status, .tile:not(.on) .tile-he
   .tile-header .tile-host { max-width: 65%; }
 }
 
+.pane-ext-label {
+  color: var(--cyan);
+  font-size: 11px;
+  text-decoration: none;
+  margin-left: 6px;
+}
+.dialog-back[data-testid="extensions"] .dialog {
+  width: min(560px, calc(100vw - 48px));
+  height: min(560px, 90vh);
+  max-width: calc(100vw - 48px);
+  max-height: 90vh;
+  overflow: hidden;
+  border: 2px solid var(--border-4, var(--slate));
+  border-radius: 10px;
+  padding: 18px;
+  background: #0d1323;
+  box-shadow: 0 0 0 1px var(--border-5, var(--violet)), 0 18px 40px #0008;
+}
+.dialog-back[data-testid="extensions"] h2 { margin: 0; font-size: 15px; }
+.dialog-back[data-testid="extensions"] .search { width: 100%; box-sizing: border-box; }
+.extension-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: auto; }
+.extension-row { border: 1px solid var(--border-5, #80889666); border-radius: 8px; padding: 8px 10px; }
+.extension-name { display: flex; gap: 8px; width: 100%; background: none; border: 0; color: inherit; text-align: left; }
+.extension-state { margin-left: auto; color: #9aa3b5; }
+.extension-empty { margin: 0; color: #9aa3b5; }
+.extension-detail pre { max-height: 120px; overflow: auto; white-space: pre-wrap; }
+.extension-link { display: flex; gap: 8px; align-items: center; word-break: break-all; }
+.dialog-back[data-testid="extensions"] .dialog-actions { margin-top: auto; }
+@media (max-width: 699px) {
+  .dialog-back[data-testid="extensions"] {
+    align-items: flex-start;
+    inset: auto;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--phone-height, 100dvh);
+  }
+  .dialog-back[data-testid="extensions"] .dialog {
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: 100%;
+    border-radius: 0;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+  }
+  .dialog-back[data-testid="extensions"] .extension-list {
+    flex: none;
+  }
+  .dialog-back[data-testid="extensions"] .dialog-actions {
+    margin-top: 8px;
+  }
+}
+
 .dialog-back[data-testid="border-settings"] .dialog {
   width: min(560px, calc(100vw - 48px));
   height: min(560px, 90vh);
@@ -1113,6 +1166,7 @@ button.workspace-name svg { flex: none; }
 .bottom .chat { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto; }
 .bottom .chat-log { grid-row: 2/4; grid-column: 1; }
 .layout-settings,.provider-settings { width: min(370px, 74vw); }
+html.light .dialog-back[data-testid="extensions"] .dialog,
 html.light .dialog-back[data-testid="border-settings"] .dialog {
   background: #fff;
   box-shadow: 0 0 0 1px var(--border-5, var(--violet)), 0 18px 40px #0002;

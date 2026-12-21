@@ -178,6 +178,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       zoomed: pane.zoomed,
       host: pane.host,
       ssh: pane.ssh,
+      labels: pane.labels,
     };
   };
 

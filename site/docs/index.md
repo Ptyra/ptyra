@@ -22,7 +22,7 @@ ptyra --help
 ```
 
 ```text
-usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode]
+usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]
 ```
 
 ### Build from source

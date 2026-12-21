@@ -74,6 +74,7 @@ export function TopBar({
   onToggleRight,
   onToggleBottom,
   onSettings,
+  onExtensions,
 }: {
   narrow?: boolean;
   onRename: (target: RenameTarget) => void;
@@ -90,6 +91,7 @@ export function TopBar({
   onToggleRight: () => void;
   onToggleBottom: () => void;
   onSettings: () => void;
+  onExtensions: () => void;
 }) {
   const tabs = tree.flatMap((node) => node.tabs).filter((tab) => tab.panes.length > 0);
   return (
@@ -140,6 +142,12 @@ export function TopBar({
           </button>
         );
       })}
+      <button type="button" className="tog" title="Extensions" aria-label="Extensions" onClick={onExtensions}>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+          <path d="M6.2 2.5h3.6v2.2a1.6 1.6 0 1 0 0 3.2V10H6.2V7.9a1.6 1.6 0 1 1 0-3.2V2.5Z" />
+          <path d="M10 6.3h2.2a1.6 1.6 0 1 1 0 3.2H10" />
+        </svg>
+      </button>
       <button type="button" className="tog" title="Settings" aria-label="Settings" onClick={onSettings}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
           <path d="M1 4h3m4 0h7M1 12h7m4 0h3" />

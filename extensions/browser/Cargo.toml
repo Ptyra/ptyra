@@ -1,0 +1,16 @@
+[package]
+name = "ptyra-browser-ext"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ptyra-browser"
+path = "src/main.rs"
+
+[dependencies]
+desk-core = { path = "../../crates/desk-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"

@@ -79,12 +79,15 @@ From a terminal outside ptyra, run these commands after the first build.
 
 ```sh
 npm --prefix web ci
-npm --prefix web run browser
+npm --prefix web run build
+cargo build --manifest-path extensions/browser/Cargo.toml
+ptyra extension install --from extensions/browser
+ptyra extension run browser
 ```
 
 Open the private link printed by the launcher. Keep the link private because it grants shell access. The launcher defaults to loopback. It connects to the desktop server or starts it if needed. With both views on the same pane, the first view controls its size.
 
-For another device on your tailnet, run `npm --prefix web run browser -- --tailnet` and open the entire printed link on that device. The launcher binds only to the local Tailscale IPv4 address and falls back to loopback if unavailable. A new launch generates a new key. Below 700 CSS pixels, use the Navigator button to switch panes, tap an ask to answer it, and tap the terminal to type.
+For another device on your tailnet, run the browser extension with `--tailnet` and open the entire printed link on that device. The launcher binds only to the local Tailscale IPv4 address and falls back to loopback if unavailable. A new launch generates a new key. Below 700 CSS pixels, use the Navigator button to switch panes, tap an ask to answer it, and tap the terminal to type.
 
 Press Ctrl+C in the launcher to stop browser access. The shells keep running. The Vite development server on port 5173 does not grant shell access.
 
