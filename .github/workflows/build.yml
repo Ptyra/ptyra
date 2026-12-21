@@ -9,6 +9,9 @@ jobs:
       matrix:
         os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    env:
+      # Ubuntu runner completion directories trigger an interactive compinit prompt.
+      skip_global_compinit: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y file libgirepository1.0-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libnotify-bin libsecret-tools gnome-keyring dbus-x11 xvfb xdotool lsof zsh fish elvish libfuse2 patchelf
-      - if: runner.os == 'macOS'
+      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install fish nushell elvish
       - run: |
           npm --prefix web ci

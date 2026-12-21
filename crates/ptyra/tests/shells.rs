@@ -68,7 +68,7 @@ fn click_to_move_works_only_at_the_prompt() {
     let attached = server.rpc("view.attach", "{}");
     let reply = json(&attached);
     let me = reply["result"]["id"].as_str().unwrap();
-    server.run("true");
+    server.run("PS1='test> '");
     // Typed text waits in the server's prompt editor. A right arrow, a no-op at the
     // end of the line, hands it to the shell, as any non-editable key does.
     server.rpc(
@@ -194,7 +194,11 @@ fn a_resize_at_the_prompt_leaves_one_prompt() {
         let server = Server::start(&format!("resize-{}", base(shell)), Path::new(shell), &env);
         let mut owner = server.grid();
         let mut other = server.grid();
-        server.run("true");
+        server.run(if shell.ends_with("zsh") {
+            "PS1='test> '"
+        } else {
+            "true"
+        });
         let before = server.blocks();
         // Typed text waits in the server's editor; a right arrow hands it to the shell.
         let attached = server.rpc("view.attach", "{}");

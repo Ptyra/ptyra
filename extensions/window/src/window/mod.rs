@@ -111,6 +111,7 @@ pub fn open() -> ExitCode {
     let mut drawn_look: Option<Look> = None;
     let mut sent_size = (0u16, 0u16);
     let mut secure = false;
+    let mut focused = false;
     let mut hover = (0u16, 0u16);
     let mut answers: Vec<(Value, String, String)> = Vec::new();
     let mut sidebar_key = String::new();
@@ -119,6 +120,11 @@ pub fn open() -> ExitCode {
             break;
         }
         pump(&app);
+        let active = ui.focused();
+        if active && !focused {
+            let _ = rpc.call("view.focus", &json!({"client": client}).to_string());
+        }
+        focused = active;
         if hotkey::take() {
             ui.toggle_quick(&app);
             drawn_look = None; // a newly shown panel has nothing drawn yet

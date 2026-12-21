@@ -209,7 +209,7 @@ fn the_bench_mode_prints_p50_and_p99() {
 /// The window reports the system appearance, and the server's colors follow it.
 #[test]
 fn the_window_follows_the_system_appearance() {
-    // The window attaches first, so it is the focused view whose appearance counts.
+    // The installer attached first. The key window must take focus from it.
     let server = Server::start("appearance", &[]);
     let mut window = server.window(&[]);
     let dark = Command::new("defaults")
