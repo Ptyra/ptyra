@@ -35,6 +35,29 @@ function PanelIcon({ position }: { position: "left" | "right" | "bottom" }) {
   );
 }
 
+const WORDMARK = "M77 1200V470H199V571Q214 519 253.0 489.5Q292 460 350 460Q403 460 443.5 486.0Q484 512 506.5 559.5Q529 607 529 670V819Q529 914 480.0 972.0Q431 1030 350 1030Q292 1030 252.5 1000.0Q213 970 198 916L202 1046V1200ZM303 922Q351 922 377.5 896.0Q404 870 404 816V674Q404 620 377.5 594.0Q351 568 303 568Q255 568 228.5 597.0Q202 626 202 679V811Q202 864 228.5 893.0Q255 922 303 922ZM955 1020Q878 1020 832.5 975.5Q787 931 787 855V583H635V470H787V315H913V470H1132V583H913V852Q913 876 926.5 891.5Q940 907 964 907H1127V1020ZM1365 1200 1443 990 1236 470H1368L1474 751Q1483 776 1492.0 805.5Q1501 835 1505 860Q1508 835 1516.5 805.5Q1525 776 1534 751L1632 470H1764L1496 1200ZM1897 1020V470H2019V577Q2029 523 2068.5 491.5Q2108 460 2171 460Q2255 460 2302.0 514.0Q2349 568 2349 665V717H2224V671Q2224 621 2198.0 594.5Q2172 568 2124 568Q2074 568 2048.0 598.0Q2022 628 2022 683V1020ZM2639 1030Q2555 1030 2506.5 982.5Q2458 935 2458 858Q2458 778 2513.0 730.5Q2568 683 2664 683H2798V644Q2798 561 2701 561Q2657 561 2631.0 578.0Q2605 595 2602 626H2482Q2486 552 2544.5 506.0Q2603 460 2702 460Q2807 460 2865.0 509.0Q2923 558 2923 647V1020H2801V917Q2794 970 2751.0 1000.0Q2708 1030 2639 1030ZM2679 928Q2734 928 2766.0 901.0Q2798 874 2798 829V764H2670Q2629 764 2605.0 787.0Q2581 810 2581 846Q2581 883 2606.5 905.5Q2632 928 2679 928Z";
+
+// The brand lockup (docs/brand/lockup-dark.svg): the mark without its tile, then the wordmark.
+function Mark() {
+  return (
+    <span className="brand" role="img" aria-label="ptyra" title="ptyra">
+      <svg className="mark" viewBox="8 8 84 84" aria-hidden="true">
+        <g fill="none" strokeWidth="9">
+          <rect x="12" y="12" width="34" height="34" rx="8" stroke="#24db86" />
+          <rect x="54" y="12" width="34" height="34" rx="8" stroke="#f5c84c" />
+          <rect x="12" y="54" width="34" height="34" rx="8" stroke="#a77bf3" />
+          <rect x="54" y="54" width="34" height="34" rx="8" stroke="#ff5263" />
+        </g>
+        <circle cx="29" cy="29" r="7" fill="#24db86" />
+      </svg>
+      <svg className="wordmark" viewBox="0 300 3510 910" aria-hidden="true">
+        <path d={WORDMARK} fill="currentColor" />
+        <rect x="3030" y="410" width="480" height="610" fill="#24db86" />
+      </svg>
+    </span>
+  );
+}
+
 export function TopBar({
   narrow,
   onRename,
@@ -71,6 +94,7 @@ export function TopBar({
   const tabs = tree.flatMap((node) => node.tabs).filter((tab) => tab.panes.length > 0);
   return (
     <header className="top">
+      <Mark />
       {tabs.map((tab) => {
         const active = tab.panes.some((pane) => pane.id === shown);
         const state = tabState(tab, asks);

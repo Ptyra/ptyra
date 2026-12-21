@@ -37,6 +37,29 @@ body,
   flex: none;
 }
 
+.top .brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  margin: 0 8px 0 2px;
+  color: #e8ecf4;
+}
+
+.top .brand .mark {
+  width: 18px;
+  height: 18px;
+}
+
+.top .brand .wordmark {
+  height: 13px;
+  width: auto;
+}
+
+html.light .top .brand {
+  color: #151c33;
+}
+
 .tab {
   padding: 4px 10px;
   border-radius: 5px;

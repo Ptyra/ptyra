@@ -112,12 +112,14 @@ export function Switcher({
   unseen,
   onShow,
   onClose,
+  paneColors,
 }: {
   tree: TreeNode[];
   asks: Ask[];
   unseen: Notification[];
   onShow: (pane: string) => void;
   onClose: () => void;
+  paneColors?: Map<string, string>;
 }) {
   const [filter, setFilter] = useState("");
   const [index, setIndex] = useState(0);
@@ -205,7 +207,10 @@ export function Switcher({
                     data-testid={`switcher-row-${row.pane}`}
                     onClick={() => show(row.pane)}
                   >
-                    <span className={row.dot ? `dot ${row.dot}` : "dot none"} />
+                    <span
+                      className={row.dot ? `dot ${row.dot}` : "dot none"}
+                      style={row.dot ? { backgroundColor: paneColors?.get(row.pane) } : undefined}
+                    />
                     <span className="switcher-name">{row.name}</span>
                     {row.name !== row.pane ? <span className="switcher-id">{row.pane}</span> : null}
                     {row.where ? <span className="switcher-where">{row.where}</span> : null}

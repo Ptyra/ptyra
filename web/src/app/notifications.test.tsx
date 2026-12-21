@@ -55,7 +55,7 @@ describe("web notification reactions", () => {
     await screen.findByTestId("tile-p1");
     expect(screen.getByText("Nothing needs you")).toBeVisible();
     source.emitNotification({ kind: "failed", pane: "p2", block: "b2", command: "false", exit: 1 });
-    await userEvent.click(await screen.findByText("Failed block · p2"));
+    await userEvent.click(await screen.findByText("Failed block · reviewer"));
     await screen.findByTestId("tile-p2");
     await screen.findByText("Nothing needs you");
     expect(screen.getByTestId("tab-tab-2")).toHaveAttribute("data-needs-you", "false");

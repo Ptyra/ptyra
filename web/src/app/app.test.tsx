@@ -174,6 +174,8 @@ describe("desktop app UI", () => {
     expect(tile.style.getPropertyValue("--accent")).toBe("#ff5263");
     const dot = screen.getByTestId("navigator").querySelector(".pane.on .dot");
     expect(dot).toHaveStyle({ backgroundColor: "#ff5263" });
+    // Needs you names the pane as the tree does, not by its id.
+    expect(screen.getByText(/^Ask · /)).toHaveTextContent(/^Ask · builder$/);
     await user.click(screen.getByRole("button", { name: "Yes" }));
     expect(source.calls.answer).toEqual([{ id: "ask-1", choice: "Yes" }]);
     await waitFor(() => expect(screen.queryByTestId("ask-banner")).toBeNull());

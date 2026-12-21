@@ -170,6 +170,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
     }
     return {
       id: pane.id,
+      title: pane.title,
       cwd: pane.cwd,
       occupant: pane.occupant,
       state: pane.state,

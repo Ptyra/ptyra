@@ -500,6 +500,7 @@ describe("tiled desktop UI", () => {
         source={tiled({
           panes: [
             { id: "p1", agent: { name: "claude", state: "blocked" } },
+            { id: "p4", title: "infra", agent: { name: "grok", state: "blocked" } },
             { id: "p2", agent: { name: "codex", state: "working" } },
             {
               id: "p3",
@@ -513,7 +514,8 @@ describe("tiled desktop UI", () => {
       />,
     );
     const row = await screen.findByTestId("needs-p1");
-    expect(row).toHaveTextContent("claude blocked · p1");
+    expect(row).toHaveTextContent(/^claude blocked$/);
+    expect(screen.getByTestId("needs-p4")).toHaveTextContent(/^grok blocked · infra$/);
     expect(screen.queryByTestId("needs-p2")).toBeNull();
     expect(screen.queryByTestId("needs-p3")).toBeNull();
     expect(screen.queryByText("Nothing needs you")).toBeNull();

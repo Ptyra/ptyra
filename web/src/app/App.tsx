@@ -680,6 +680,7 @@ export function App({
           unseen={unseen}
           onShow={showPane}
           onClose={() => setSwitcherOpen(false)}
+          paneColors={paneColors}
         />
       ) : null}
       {confirmClose ? (

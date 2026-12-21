@@ -21,9 +21,13 @@ export function Navigator({
   onShow: (pane: string) => void;
 }) {
   // A blocked occupant already has an open ask, counted under asks.
-  const blocked = tree
-    .flatMap((node) => node.tabs.flatMap((tab) => tab.panes))
-    .filter((pane) => !pane.occupant && pane.agent?.state === "blocked");
+  const panes = tree.flatMap((node) => node.tabs.flatMap((tab) => tab.panes));
+  const blocked = panes.filter((pane) => !pane.occupant && pane.agent?.state === "blocked");
+  // Needs you names a pane the way the tree above it does.
+  const name = (id: string) => {
+    const pane = panes.find((item) => item.id === id);
+    return pane ? pane.title ?? displayAgent(pane)?.name ?? id : id;
+  };
   return (
     <aside className="side tree" data-testid="navigator">
       <div className="h">
@@ -97,19 +101,19 @@ export function Navigator({
               onClick={() => onShow(pane.id)}
             >
               <span className="dot wait" style={{ backgroundColor: paneColors?.get(pane.id) }} />
-              {pane.agent?.name} blocked · {pane.id}
+              {pane.agent?.name} blocked{pane.title ? ` · ${pane.title}` : ""}
             </button>
           ))}
           {asks.map(ask => (
             <button key={ask.id} type="button" className="needs" onClick={() => onShow(ask.pane)}>
               <span className="dot wait" style={{ backgroundColor: paneColors?.get(ask.pane) }} />
-              Ask · {ask.pane}
+              Ask · {name(ask.pane)}
             </button>
           ))}
           {failures.map(pane => (
             <button key={pane} type="button" className="needs" onClick={() => onShow(pane)}>
               <span className="dot fail" style={{ backgroundColor: paneColors?.get(pane) }} />
-              Failed block · {pane}
+              Failed block · {name(pane)}
             </button>
           ))}
         </>

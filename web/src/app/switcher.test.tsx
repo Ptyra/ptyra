@@ -136,6 +136,27 @@ describe("web quick switcher", () => {
     expect(within(panes).queryByTestId("switcher-row-p4")).toBeNull();
   });
 
+  it("switcher_dot_matches_the_navigator_dot", async () => {
+    const user = userEvent.setup();
+    stubFocus(true);
+    const source = fourPanes({
+      asks: [{ id: "ask-3", pane: "p3", occupant: "codex", prompt: "Ship it?", choices: ["Yes"] }],
+    });
+    const { container } = render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await waitFor(() => expect(screen.getByTestId("tile-p1")).toBeVisible());
+    const navigatorDot = await waitFor(() => {
+      const ask = [...container.querySelectorAll("button.needs")].find((b) => b.textContent?.includes("Ask"));
+      expect(ask).toBeTruthy();
+      return ask!.querySelector<HTMLElement>(".dot")!;
+    });
+
+    await openWithCmdP(user);
+    const row = within(await screen.findByTestId("switcher")).getByTestId("switcher-row-p3");
+    const switcherDot = row.querySelector<HTMLElement>(".dot")!;
+    expect(navigatorDot.style.backgroundColor).not.toBe("");
+    expect(switcherDot.style.backgroundColor).toBe(navigatorDot.style.backgroundColor);
+  });
+
   it("switcher_filters_by_every_word", async () => {
     const user = userEvent.setup();
     stubFocus(true);
