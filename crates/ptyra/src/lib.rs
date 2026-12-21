@@ -23,8 +23,6 @@ mod pty;
 pub mod report;
 mod session;
 #[cfg(target_os = "macos")]
-pub mod shape;
-
 pub use bus::{Bus, ExtCmd};
 pub use chrome::{AskRow, Notice, TreePane, Workspace};
 pub use client::{Desk, HistoryRow, SearchHit};

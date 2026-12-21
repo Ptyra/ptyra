@@ -39,7 +39,7 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
     perms.set_mode(0o755);
     fs::set_permissions(&shell, perms).expect("chmod");
 
-    let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+    let server = Command::new(ext::ptyra_bin())
         .arg("serve")
         .env("SHELL", &shell)
         .env("PTYRA_SKIP_USER_RC", "1")
@@ -54,6 +54,7 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
         .expect("serve");
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+    ext::install(&socket, "telemetry");
 
     let mut session = open_session(&socket, "ada");
     wait_until(
@@ -101,7 +102,15 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
     session.call(8, "input.release", "{}");
     let hidden = session.call(9, "ask.open", r#"{"prompt":"hidden-ask?"}"#);
     assert!(hidden.contains("hidden-ask?"), "{hidden}");
+    wait_until(
+        || {
+            let text = export(&state);
+            text.contains("{\"kind\":\"submit\"}") && text.contains("{\"kind\":\"ask\"}")
+        },
+        "telemetry lines",
+    );
     let shown = export(&state);
+    assert_eq!(shown.lines().count(), 2, "{shown}");
     assert!(shown.contains("{\"kind\":\"submit\"}"), "{shown}");
     assert!(shown.contains("{\"kind\":\"ask\"}"), "{shown}");
     for line in shown.lines() {
@@ -223,11 +232,54 @@ impl Drop for Reap {
     }
 }
 
-#[path = "support/attach.rs"]
+#[path = "../../../crates/ptyra/tests/support/attach.rs"]
 mod attach;
 
-#[path = "support/view.rs"]
+#[path = "../../../crates/ptyra/tests/support/view.rs"]
 mod view;
 
-#[path = "support/temp.rs"]
+#[path = "../../../crates/ptyra/tests/support/temp.rs"]
 mod temp;
+
+#[path = "../../test-support/ext.rs"]
+mod ext;
+
+#[test]
+fn keeps_original_consent_and_log_only_with_an_account() {
+    for account in [false, true] {
+        let state = scratch("legacy");
+        let socket = state.join("s").to_str().unwrap().to_owned();
+        fs::write(state.join("telemetry"), "in").unwrap();
+        let old = "{\"kind\":\"submit\"}\n";
+        fs::write(state.join("telemetry.jsonl"), old).unwrap();
+        let mut cmd = Command::new(ext::ptyra_bin());
+        cmd.arg("serve")
+            .env("SHELL", "/bin/sh")
+            .env("PTYRA_GRID_DIR", temp::dir())
+            .env("PTYRA_SOCKET", &socket)
+            .env("PTYRA_STATE", &state)
+            .env_remove("PTYRA_ACCOUNT");
+        if account {
+            cmd.env("PTYRA_ACCOUNT", "ada");
+        }
+        let _server = Reap(cmd.spawn().unwrap());
+        wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+        ext::install(&socket, "telemetry");
+        if account {
+            let mut session = open_session(&socket, "ada");
+            assert!(session
+                .call(1, "ask.open", r#"{"prompt":"legacy?"}"#)
+                .contains("legacy?"));
+            wait_until(
+                || export(&state) == format!("{old}{{\"kind\":\"ask\"}}\n"),
+                "append ask",
+            );
+        } else {
+            assert!(
+                ext::rpc_account(&socket, "telemetry.opt", r#"{"in":true}"#, None)
+                    .contains("Rejected")
+            );
+            assert_eq!(export(&state), old);
+        }
+    }
+}

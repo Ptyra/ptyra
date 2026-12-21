@@ -1,0 +1,10 @@
+{
+  "name": "subagents",
+  "version": "0.1.0",
+  "description": "The subagent sidebar: register, report, and list names under an occupant.",
+  "kind": "service",
+  "run": ["./subagents"],
+  "methods": ["subagent.register", "subagent.report", "subagent.list"],
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

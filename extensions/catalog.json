@@ -47,6 +47,54 @@
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       }
+    },
+    {
+      "name": "tasks",
+      "version": "0.1.0",
+      "description": "The task board: create, list, and move tasks.",
+      "kind": "service",
+      "platforms": {
+        "macos-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.0/tasks-macos-aarch64.tar.gz",
+          "sha256": "f56beb62d6b741cf469e41f946971726a13a1b52311facf82c62be4222b5f5fb"
+        }
+      }
+    },
+    {
+      "name": "subagents",
+      "version": "0.1.0",
+      "description": "The subagent sidebar: register, report, and list names under an occupant.",
+      "kind": "service",
+      "platforms": {
+        "macos-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.0/subagents-macos-aarch64.tar.gz",
+          "sha256": "9290734cbea2b6aa7f3ffc9193b883863d40cf0aad7b541a83e6b1cff6525ef7"
+        }
+      }
+    },
+    {
+      "name": "telemetry",
+      "version": "0.1.0",
+      "description": "Account telemetry: opt in or out, and record submit and ask.",
+      "kind": "service",
+      "platforms": {
+        "macos-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.0/telemetry-macos-aarch64.tar.gz",
+          "sha256": "6039288d2099acde10337b1a27f4c75438386388b1cee3873082d8e19fdcc6e5"
+        }
+      }
+    },
+    {
+      "name": "window",
+      "version": "0.1.0",
+      "description": "The native macOS window.",
+      "kind": "view",
+      "platforms": {
+        "macos-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.0/window-macos-aarch64.tar.gz",
+          "sha256": "7442aca33c4607484967a5c9124c879648e5eba9525d7a47170c0b6c88e5f7a7"
+        }
+      }
     }
   ]
 }

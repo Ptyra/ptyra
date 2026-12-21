@@ -44,9 +44,6 @@ use ptyra::integrate::ShellHooks;
 use ptyra::{bind_user_socket, Bus, Fault, Flushed, Grid, Live, PendingWait, PtyPane, Wait, Wake};
 
 mod durable;
-mod tasks;
-mod telemetry;
-mod window;
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
@@ -54,7 +51,7 @@ fn main() -> ExitCode {
         Some("dump") => dump(args.collect()),
         Some("serve") => serve(),
         Some("attach") => attach(),
-        Some("window") => window::open(),
+        Some("window") => extension_run("window", &args.collect::<Vec<_>>()),
         Some("report") => report_cli(args.collect()),
         Some("hooks") => hooks_cli(args.next().as_deref()),
         Some("extension") => extension_cli(args.collect()),
@@ -240,8 +237,6 @@ fn serve() -> ExitCode {
     let hooks = ShellHooks::install();
     let (grid_rows, _) = Live::layout(rows);
     let mut store = durable::Store::open(&state, &mut bus);
-    let mut telem = telemetry::Telemetry::open(&state, account.is_some());
-    let mut board = tasks::Board::open(&state);
     let mut panes: HashMap<String, PtyPane> = HashMap::new();
     // The server and every pane shell it starts, closed ones too: no view attaches
     // from their process trees or sessions (M39).
@@ -541,7 +536,7 @@ fn serve() -> ExitCode {
                 let hub = Arc::clone(&extensions);
                 let wake = Arc::clone(&wake);
                 thread::spawn(move || {
-                    let response = hub.lock().expect("extensions").forward(&owner, &line);
+                    let response = ExtHub::forward_shared(&hub, &owner, &line);
                     let _ = reply.send(response);
                     wake.wake();
                 });
@@ -580,14 +575,6 @@ fn serve() -> ExitCode {
                 });
                 continue;
             }
-            if let Some(response) = telem.opt_line(&line) {
-                let _ = reply.send(response);
-                continue;
-            }
-            if let Some(response) = board.handle(&line) {
-                let _ = reply.send(response);
-                continue;
-            }
             if let Some(response) = store.replay(&line) {
                 let _ = reply.send(response);
                 continue;
@@ -595,7 +582,6 @@ fn serve() -> ExitCode {
             match bus.start_wait(&line, alt, mouse) {
                 Some(Ok(Wait::Ready(response))) => {
                     store.remember(&line, &response);
-                    telem.note(&line, &response);
                     let write = bus.take_staged();
                     send_input(&mut store, &mut panes, &bus, &write);
                     let _ = reply.send(response);
@@ -623,7 +609,6 @@ fn serve() -> ExitCode {
                     });
                     hub.follow_views(&bus, &mut seq);
                     store.remember(&line, &response);
-                    telem.note(&line, &response);
                     send_input(&mut store, &mut panes, &bus, &write);
                     let _ = reply.send(response);
                 }
@@ -1908,7 +1893,7 @@ fn stored_account(root: &Path) -> Option<String> {
 
 struct ExtProc {
     child: std::process::Child,
-    write: UnixStream,
+    write: Arc<Mutex<UnixStream>>,
     pending: Arc<Mutex<HashMap<u64, Sender<String>>>>,
     backoff: Duration,
     restart_at: Option<Instant>,
@@ -1996,17 +1981,26 @@ impl ExtHub {
             thread::spawn(move || log_pipe(stderr, state, name));
         }
         let write = match parent.try_clone() {
-            Ok(write) => write,
+            Ok(write) => Arc::new(Mutex::new(write)),
             Err(_) => return,
         };
         let pending = Arc::new(Mutex::new(HashMap::new()));
         let reader_pending = Arc::clone(&pending);
+        let reply_writer = Arc::clone(&write);
         let tx = tx.clone();
         let wake = Arc::clone(&self.wake);
         let ext_name = name.to_string();
         let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
         thread::spawn(move || {
-            handle_ext_conn(parent, tx, wake, ext_name, conn, reader_pending);
+            handle_ext_conn(
+                parent,
+                tx,
+                wake,
+                ext_name,
+                conn,
+                reader_pending,
+                reply_writer,
+            );
         });
         self.running.insert(
             name.to_string(),
@@ -2084,7 +2078,7 @@ impl ExtHub {
         }
     }
 
-    fn forward(&mut self, owner: &str, line: &str) -> String {
+    fn forward_shared(hub: &Arc<Mutex<Self>>, owner: &str, line: &str) -> String {
         let value: serde_json::Value =
             serde_json::from_str(line).unwrap_or(serde_json::Value::Null);
         let id = value.get("id").cloned().unwrap_or(serde_json::Value::Null);
@@ -2093,19 +2087,26 @@ impl ExtHub {
             .get("params")
             .cloned()
             .unwrap_or(serde_json::json!({}));
-        let Some(proc) = self.running.get_mut(owner) else {
-            return ptyra_unavailable(&id);
+        let (pending, write, call_id) = {
+            let mut hub = hub.lock().expect("extensions");
+            let call_id = hub.next_call;
+            hub.next_call += 1;
+            let Some(proc) = hub.running.get_mut(owner) else {
+                return ptyra_unavailable(&id);
+            };
+            if proc.restart_at.is_some() {
+                return ptyra_unavailable(&id);
+            }
+            (Arc::clone(&proc.pending), Arc::clone(&proc.write), call_id)
         };
-        if proc.restart_at.is_some() {
-            return ptyra_unavailable(&id);
-        }
-        let call_id = self.next_call;
-        self.next_call += 1;
         let (tx, rx) = mpsc::channel();
-        proc.pending.lock().expect("pending").insert(call_id, tx);
+        pending.lock().expect("pending").insert(call_id, tx);
         let call = serde_json::json!({"extension_call":{"id": call_id, "method": method, "params": params}});
-        if writeln!(proc.write, "{call}").is_err() || proc.write.flush().is_err() {
-            proc.pending.lock().expect("pending").remove(&call_id);
+        // Calls and replies share fd 3. Keep each JSON line intact without
+        // holding the hub lock while the extension processes a request.
+        let sent = writeln!(write.lock().expect("extension writer"), "{call}");
+        if sent.is_err() {
+            pending.lock().expect("pending").remove(&call_id);
             return ptyra_unavailable(&id);
         }
         match rx.recv_timeout(Duration::from_secs(5)) {
@@ -2123,7 +2124,7 @@ impl ExtHub {
                 }
             }
             Err(_) => {
-                proc.pending.lock().expect("pending").remove(&call_id);
+                pending.lock().expect("pending").remove(&call_id);
                 ptyra_unavailable(&id)
             }
         }
@@ -2152,11 +2153,8 @@ fn handle_ext_conn(
     name: String,
     conn_id: u64,
     pending: Arc<Mutex<HashMap<u64, Sender<String>>>>,
+    write: Arc<Mutex<UnixStream>>,
 ) {
-    let mut write = match conn.try_clone() {
-        Ok(write) => write,
-        Err(_) => return,
-    };
     let origin = CallOrigin {
         fd3: Some(name),
         conn: conn_id,
@@ -2189,11 +2187,9 @@ fn handle_ext_conn(
                 let Ok(response) = reply_rx.recv_timeout(Duration::from_secs(65)) else {
                     return;
                 };
-                if write.write_all(response.as_bytes()).is_err() || write.write_all(b"\n").is_err()
-                {
+                if writeln!(write.lock().expect("extension writer"), "{response}").is_err() {
                     return;
                 }
-                let _ = write.flush();
             }
         }
     }
@@ -2227,7 +2223,17 @@ fn extension_cli(args: Vec<String>) -> ExitCode {
     }
     let from = if cmd == "install" && args.clone().next().as_deref() == Some("--from") {
         let _ = args.next();
-        args.next()
+        let Some(path) = args.next() else {
+            eprintln!("usage: ptyra extension install --from <directory>");
+            return ExitCode::from(2);
+        };
+        match fs::canonicalize(path) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                eprintln!("ptyra: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
     } else {
         None
     };
@@ -2245,7 +2251,7 @@ fn extension_cli(args: Vec<String>) -> ExitCode {
     let method = format!("extension.{cmd}");
     let mut params = serde_json::json!({"name": name});
     if let Some(from) = from {
-        params["from"] = from.into();
+        params["from"] = serde_json::json!(from);
     }
     match rpc_view(&method, &params.to_string()) {
         Ok(reply) if reply.contains("\"error\"") => {
@@ -2264,30 +2270,56 @@ fn extension_cli(args: Vec<String>) -> ExitCode {
 }
 
 fn extension_run(name: &str, extra: &[String]) -> ExitCode {
-    let state = durable::dir();
+    if !ptyra::extensions::valid_name(name) {
+        eprintln!("ptyra: invalid extension name");
+        return ExitCode::FAILURE;
+    }
+    let socket = control_path_cli();
+    let state = fs::canonicalize(format!("{}.pid", socket.display()))
+        .ok()
+        .and_then(|pid| pid.parent().map(Path::to_owned))
+        .unwrap_or_else(durable::dir);
     let dir = ptyra::extensions::installed_dir(&state, name);
     let Ok(manifest) = ptyra::extensions::read_manifest(&dir) else {
-        eprintln!("ptyra: {name} is not installed");
+        eprintln!(
+            "ptyra: the {name} extension is not installed. Run `ptyra extension install {name}`."
+        );
         return ExitCode::FAILURE;
     };
     if manifest.kind != "view" {
         eprintln!("ptyra: {name} is a service extension and is started by the server");
         return ExitCode::FAILURE;
     }
-    let listed = rpc_plain("extension.list", "{}").unwrap_or_default();
-    if listed.contains(&format!("\"name\":\"{name}\"")) && listed.contains("\"enabled\":false") {
+    if extension_disabled(name) {
         eprintln!("ptyra: {name} is disabled");
         return ExitCode::FAILURE;
     }
-    let mut command = Command::new(&manifest.run[0]);
-    command
+    let error = Command::new(dir.join(&manifest.run[0]))
         .args(&manifest.run[1..])
         .args(extra)
-        .current_dir(&dir);
-    match command.status() {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        _ => ExitCode::FAILURE,
-    }
+        .env("PTYRA_SOCKET", socket)
+        .current_dir(&dir)
+        .exec();
+    eprintln!("ptyra: {error}");
+    ExitCode::FAILURE
+}
+
+fn extension_disabled(name: &str) -> bool {
+    let Ok(reply) = rpc_plain("extension.list", "{}") else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&reply) else {
+        return false;
+    };
+    value["result"]["extensions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|row| {
+            row.get("name").and_then(|item| item.as_str()) == Some(name)
+                && row.get("installed").and_then(|item| item.as_bool()) == Some(true)
+                && row.get("enabled").and_then(|item| item.as_bool()) == Some(false)
+        })
 }
 
 fn rpc_plain(method: &str, params: &str) -> io::Result<String> {

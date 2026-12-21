@@ -4,6 +4,19 @@
 
 An extension is a separate program. It talks to the server only through the command bus. The desktop app and the browser terminal both have an Extensions page, opened from the puzzle-piece button beside Settings.
 
+## Optional features
+
+Install the extension that provides the commands you use. From a source checkout, run `target/release/ptyra extension install --from extensions/tasks` outside Ptyra. Substitute the directory name from the table for `tasks`.
+
+| Directory | What it provides |
+| --- | --- |
+| `tasks` | The task board and `task.create`, `task.list`, and `task.move` |
+| `subagents` | The sidebar and `subagent.register`, `subagent.report`, and `subagent.list` |
+| `telemetry` | `telemetry.opt` for a stored account. Only opted-in submit and ask events are recorded. |
+| `window` | The native macOS view opened with `ptyra window` |
+
+Existing boards, telemetry consent and telemetry logs stay in the server state directory. Installing the corresponding extension reuses them. While a service is unavailable its methods return `Unavailable`.
+
 ## Use the Extensions page
 
 Each row shows the name, version, description, kind, and state: `not installed`, `disabled`, `starting`, `running`, `crashed`, or `update available`. The buttons that apply are Install, Uninstall, Enable, Disable, Reload, and Update. A change takes effect at once. You do not restart the server or the app.

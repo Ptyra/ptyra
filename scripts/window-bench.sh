@@ -8,4 +8,5 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo build --release -q -p ptyra
-exec target/release/ptyra window --bench "${1:-1000}"
+cargo build --release -q --manifest-path extensions/window/Cargo.toml
+exec extensions/window/target/release/ptyra-window --bench "${1:-1000}"

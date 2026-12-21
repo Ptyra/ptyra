@@ -32,7 +32,7 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
     perms.set_mode(0o755);
     fs::set_permissions(&shell, perms).expect("chmod");
 
-    let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+    let server = Command::new(ext::ptyra_bin())
         .arg("serve")
         .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
@@ -47,6 +47,7 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
     let server_pid = server.id();
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+    ext::install(&socket, "window");
 
     let listed = rpc(&socket, 1, "pane.list", "{}");
     let primary = field(&listed, "id");
@@ -81,10 +82,11 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
         &format!(r#"{{"target":"live","pane":"{primary}"}}"#),
     ));
 
-    let mut window = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+    let mut window = Command::new(ext::ptyra_bin())
         .arg("window")
         .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", &socket)
+        .env_remove("PTYRA_STATE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -255,7 +257,7 @@ fn wait_value(mut probe: impl FnMut() -> String, needle: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(15) {
         if ready() {
             return;
         }
@@ -290,11 +292,14 @@ impl Drop for Reap {
     }
 }
 
-#[path = "support/view.rs"]
+#[path = "../../../crates/ptyra/tests/support/view.rs"]
 mod view;
 
-#[path = "support/attach.rs"]
+#[path = "../../../crates/ptyra/tests/support/attach.rs"]
 mod attach;
 
-#[path = "support/temp.rs"]
+#[path = "../../../crates/ptyra/tests/support/temp.rs"]
 mod temp;
+
+#[path = "../../test-support/ext.rs"]
+mod ext;

@@ -22,6 +22,7 @@ fn the_server_stores_tasks_and_does_not_invent_them() {
     let shell = script(&commands);
     let mut server = spawn(&shell, &socket, &state);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+    ext::install(&socket, "tasks");
     wait_until(
         || rpc(&socket, 1, "pane.read", r#"{"target":"live"}"#).contains("decoy-screen"),
         "decoy on screen",
@@ -79,6 +80,10 @@ fn the_server_stores_tasks_and_does_not_invent_them() {
     let server = spawn(&shell, &socket, &state);
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket again");
+    wait_until(
+        || rpc(&socket, 11, "extension.list", "{}").contains("\"state\":\"running\""),
+        "tasks after restart",
+    );
     let kept = rpc(&socket, 10, "task.list", "{}");
     assert!(kept.contains("\"id\":\"t1\""), "{kept}");
     assert!(kept.contains("\"column\":\"done\""), "{kept}");
@@ -114,7 +119,7 @@ fn script(commands: &std::path::Path) -> PathBuf {
 }
 
 fn spawn(shell: &std::path::Path, socket: &str, state: &std::path::Path) -> std::process::Child {
-    Command::new(env!("CARGO_BIN_EXE_ptyra"))
+    Command::new(ext::ptyra_bin())
         .arg("serve")
         .env("SHELL", shell)
         .env("PTYRA_SKIP_USER_RC", "1")
@@ -216,5 +221,32 @@ impl Drop for Reap {
     }
 }
 
-#[path = "support/temp.rs"]
+#[path = "../../../crates/ptyra/tests/support/temp.rs"]
 mod temp;
+
+#[path = "../../test-support/ext.rs"]
+mod ext;
+
+#[test]
+fn reads_original_board_without_rewriting_it() {
+    let dir = scratch("legacy");
+    let socket = dir.join("s").to_str().unwrap().to_owned();
+    let path = dir.join("tasks.json");
+    let board = r#"[{"id":"t1","title":"Legacy","pane":null,"column":"open"}]"#;
+    fs::write(&path, board).unwrap();
+    let _server = Reap(spawn(&script(&dir.join("commands")), &socket, &dir));
+    wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+    ext::install(&socket, "tasks");
+    assert!(rpc(&socket, 1, "task.list", "{}").contains("Legacy"));
+    thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for id in 2..14 {
+                    let reply = rpc(&socket, id, "task.list", "{}");
+                    assert!(reply.contains("Legacy"), "{reply}");
+                }
+            });
+        }
+    });
+    assert_eq!(fs::read_to_string(path).unwrap(), board);
+}

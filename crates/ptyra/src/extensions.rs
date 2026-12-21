@@ -454,10 +454,22 @@ pub fn core_method(method: &str) -> bool {
             | "events"
             | "model"
             | "view"
-            | "task"
-            | "subagent"
-            | "telemetry"
             | "extension"
+    )
+}
+
+/// Method names a moved feature already used (M51). An extension may claim these
+/// without the `{name}.` prefix.
+pub fn moved_method(method: &str) -> bool {
+    matches!(
+        method,
+        "task.create"
+            | "task.list"
+            | "task.move"
+            | "subagent.register"
+            | "subagent.report"
+            | "subagent.list"
+            | "telemetry.opt"
     )
 }
 

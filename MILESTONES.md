@@ -57,7 +57,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M48 Resume agents after a restart | done | After a restart, a pane that held Claude Code, Codex, Grok, or OpenCode offers to resume it. |
 | M49 Attach from another device | done | The browser terminal is reachable over Tailscale and usable on a phone. |
 | M50 Extensions | done | The command bus is the extension interface, an Extensions page installs, enables, disables, reloads, and removes them live, and the browser terminal is an optional extension. |
-| M51 Moved to extensions | not started | The task board, subagent sidebar, telemetry, and native window become extensions instead of being deleted. |
+| M51 Moved to extensions | done | The task board, subagent sidebar, telemetry, and native window become extensions instead of being deleted. |
 | M52 Linux | not started | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
 | M53 Windows through WSL2 | not started | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
 | M54 GitHub | not started | A GitHub extension labels each pane with its pull request and asks when checks fail. |
@@ -1107,15 +1107,17 @@ Status: done 2026-12-20. Added 2026-12-20 by the user's decision, after M49, whi
 
 ## M51 Moved to extensions
 
-Status: not started. Added 2026-12-20 by the user's decision, after M50. PRD section 7, "Moved to extensions (M51)". Proof lines name the tests once they are written.
+Status: done. Added 2026-12-20 by the user's decision, after M50. Verified 2026-12-20. PRD section 7, "Moved to extensions (M51)".
 
-- [ ] `extensions/tasks` serves `task.create`, `task.list`, and `task.move` with the existing `tasks.json`, and the M25 tests pass against it.
-- [ ] `extensions/subagents` serves the `subagent.*` methods, drops names when their occupant exits, and the M26 tests pass against it.
-- [ ] `extensions/telemetry` serves `telemetry.opt`, writes only the fixed `submit` and `ask` lines after opt-in, still needs a stored account, and the M24 tests pass against it.
-- [ ] `ptyra window` runs from `extensions/window`, the M19 and M35 tests pass there, and `ptyra window` without it prints how to install it.
-- [ ] The server no longer contains the task, subagent, telemetry, or window code, and a call to a moved method without its extension returns `Unavailable`.
-- [ ] Data written before the move (`tasks.json`, `telemetry`, `telemetry.jsonl`) is read unchanged after it.
-- [ ] `cargo test --workspace` runs every extension's tests.
+- [x] `extensions/tasks` serves `task.create`, `task.list`, and `task.move` with the existing `tasks.json`, and the M25 tests pass against it.
+- [x] `extensions/subagents` serves the `subagent.*` methods, drops names when their occupant exits, and the M26 tests pass against it.
+- [x] `extensions/telemetry` serves `telemetry.opt`, writes only the fixed `submit` and `ask` lines after opt-in, still needs a stored account, and the M24 tests pass against it.
+- [x] `ptyra window` runs from `extensions/window`, the M19 and M35 tests pass there, and `ptyra window` without it prints how to install it.
+- [x] The server no longer contains the task, subagent, telemetry, or window code, and a call to a moved method without its extension returns `Unavailable`.
+- [x] Data written before the move (`tasks.json`, `telemetry`, `telemetry.jsonl`) is read unchanged after it.
+- [x] `cargo test --workspace` runs every extension's tests.
+
+Proof: `cargo test --workspace --offline --test moved --test image` passed. The workspace runner exercised all six extension crates, including the original M19, M24, M25, M26 and M35 tests. The migration tests `reads_original_board_without_rewriting_it` and `keeps_original_consent_and_log_only_with_an_account` used pre-existing state files. `moved_methods_are_unavailable_without_their_extension` checked the missing services and window installation hint. The M35 performance budget remains separate.
 
 ## M52 Linux
 

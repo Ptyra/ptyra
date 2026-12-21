@@ -171,10 +171,12 @@ PTYRA_SOCKET=/tmp/ptyra-12345.sock PTYRA_PANE=<pane id> cargo run -p ptyra -- at
 
 ## Native window
 
-On macOS, this opens a window on the same server. Closing the window leaves the server and the shell running.
+On macOS, install the optional window extension once from the repository root. Run both commands outside a Ptyra pane with the control socket printed by your server. Closing the window leaves the server and the shell running.
 
 ```sh
-PTYRA_SOCKET=/tmp/ptyra-12345.sock cargo run -p ptyra -- window
+export PTYRA_SOCKET=/tmp/ptyra-12345.sock
+cargo run -p ptyra -- extension install --from extensions/window
+cargo run -p ptyra -- window
 ```
 
 The window shows the same shell, with the same typing rules. History and open asks sit in the sidebar. Two buttons sit above them:

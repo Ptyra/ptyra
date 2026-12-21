@@ -27,17 +27,11 @@ struct Ask {
     choices: Vec<(String, String)>,
 }
 
-struct Subagent {
-    name: String,
-    reported: String,
-}
-
 struct Occupant {
     name: String,
     reported: String,
     reported_once: bool,
     child: Child,
-    subagents: Vec<Subagent>,
 }
 
 #[derive(Debug)]
@@ -870,39 +864,6 @@ impl Live {
                 }
             }
             "occupant.list" => (Ok(self.occupant_list()), Vec::new()),
-            "subagent.register" => {
-                let occupant = params
-                    .get("occupant")
-                    .and_then(|occupant| occupant.as_str())
-                    .unwrap_or("");
-                let name = params
-                    .get("name")
-                    .and_then(|name| name.as_str())
-                    .unwrap_or("");
-                match self.register_subagent(occupant, name) {
-                    Ok(row) => (Ok(row), Vec::new()),
-                    Err(message) => (Err(message), Vec::new()),
-                }
-            }
-            "subagent.report" => {
-                let occupant = params
-                    .get("occupant")
-                    .and_then(|occupant| occupant.as_str())
-                    .unwrap_or("");
-                let name = params
-                    .get("name")
-                    .and_then(|name| name.as_str())
-                    .unwrap_or("");
-                let state = params
-                    .get("state")
-                    .and_then(|state| state.as_str())
-                    .unwrap_or("");
-                match self.report_subagent(occupant, name, state) {
-                    Ok(row) => (Ok(row), Vec::new()),
-                    Err(message) => (Err(message), Vec::new()),
-                }
-            }
-            "subagent.list" => (Ok(self.subagent_list()), Vec::new()),
             "ask.list" => (Ok(self.asks_json()), Vec::new()),
             "ask.open" => {
                 let prompt = params
@@ -1239,7 +1200,6 @@ impl Live {
             reported: "unknown".to_string(),
             reported_once: false,
             child,
-            subagents: Vec::new(),
         });
         Ok(json!({"name": name, "state": "unknown"}))
     }
@@ -1302,68 +1262,6 @@ impl Live {
         } else {
             Some(occupant.reported.clone())
         }
-    }
-
-    fn register_subagent(&mut self, occupant: &str, name: &str) -> Result<Value, &'static str> {
-        self.reap();
-        if !valid_name(name) {
-            return Err("Rejected");
-        }
-        let Some(parent) = self
-            .occupants
-            .iter_mut()
-            .find(|parent| parent.name == occupant)
-        else {
-            return Err("Rejected");
-        };
-        if parent.subagents.iter().any(|sub| sub.name == name) {
-            return Err("Rejected");
-        }
-        parent.subagents.push(Subagent {
-            name: name.to_string(),
-            reported: "unknown".to_string(),
-        });
-        Ok(json!({"name": name, "occupant": occupant, "state": "unknown"}))
-    }
-
-    fn report_subagent(
-        &mut self,
-        occupant: &str,
-        name: &str,
-        state: &str,
-    ) -> Result<Value, &'static str> {
-        self.reap();
-        let reported = match state {
-            "working" | "idle" | "done" => state,
-            _ => "unknown",
-        };
-        let Some(parent) = self
-            .occupants
-            .iter_mut()
-            .find(|parent| parent.name == occupant)
-        else {
-            return Err("Rejected");
-        };
-        let Some(sub) = parent.subagents.iter_mut().find(|sub| sub.name == name) else {
-            return Err("Rejected");
-        };
-        sub.reported = reported.to_string();
-        Ok(json!({"name": name, "occupant": occupant, "state": sub.reported}))
-    }
-
-    fn subagent_list(&mut self) -> Value {
-        self.reap();
-        let mut rows = Vec::new();
-        for occupant in &self.occupants {
-            for sub in &occupant.subagents {
-                rows.push(json!({
-                    "name": sub.name,
-                    "occupant": occupant.name,
-                    "state": sub.reported,
-                }));
-            }
-        }
-        Value::Array(rows)
     }
 
     fn reap(&mut self) {

@@ -36,7 +36,7 @@ fn an_occupant_registers_a_subagent_beside_the_pane() {
     perms.set_mode(0o755);
     fs::set_permissions(&shell, perms).expect("chmod");
 
-    let server = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+    let server = Command::new(ext::ptyra_bin())
         .arg("serve")
         .env("PTYRA_STATE", temp::dir().join("state"))
         .env("SHELL", &shell)
@@ -50,6 +50,7 @@ fn an_occupant_registers_a_subagent_beside_the_pane() {
         .expect("serve");
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
+    ext::install(&socket, "subagents");
     wait_until(
         || rpc(&socket, 1, "view.frame", "{}").contains("\"status\":\"edit"),
         "prompt",
@@ -185,5 +186,8 @@ impl Drop for Reap {
     }
 }
 
-#[path = "support/temp.rs"]
+#[path = "../../../crates/ptyra/tests/support/temp.rs"]
 mod temp;
+
+#[path = "../../test-support/ext.rs"]
+mod ext;

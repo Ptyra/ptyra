@@ -1,0 +1,10 @@
+{
+  "name": "telemetry",
+  "version": "0.1.0",
+  "description": "Account telemetry: opt in or out, and record submit and ask.",
+  "kind": "service",
+  "run": ["./telemetry"],
+  "methods": ["telemetry.opt"],
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

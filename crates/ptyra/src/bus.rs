@@ -2099,13 +2099,23 @@ impl Bus {
             return;
         };
         match method {
-            "block.run" | "block.record" | "block.rerun" => self.push("blocks", result),
+            "block.run" | "block.record" | "block.rerun" => {
+                let mut body = result;
+                if let Some(object) = body.as_object_mut() {
+                    object.insert("method".into(), json!(method));
+                }
+                self.push("blocks", body);
+            }
             "ask.open" => {
                 let prompt = result["prompt"].as_str().unwrap_or_default();
                 self.note_ask(prompt);
                 let notice =
                     json!({"kind":"ask", "pane":pane, "ask":result["id"], "prompt":prompt});
-                self.push("asks", result);
+                let mut body = result;
+                if let Some(object) = body.as_object_mut() {
+                    object.insert("method".into(), json!(method));
+                }
+                self.push("asks", body);
                 self.push("notifications", notice);
             }
             "view.answer" => self.push("asks", result),
@@ -2259,7 +2269,7 @@ impl Bus {
                 return Err("Rejected");
             }
             let prefixed = method.starts_with(&format!("{name}."));
-            if !prefixed {
+            if !prefixed && !crate::extensions::moved_method(method) {
                 return Err("Rejected");
             }
             if self.claims.get(method).is_some_and(|owner| owner != name) {

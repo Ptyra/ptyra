@@ -53,13 +53,13 @@ const PALETTE_ROWS: [&str; 5] = [
 ];
 
 pub fn open() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(2).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--bench") {
         let frames = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(1000);
         return render::bench(frames);
     }
-    let socket = super::control_path();
-    let mut rpc = match super::Rpc::connect(&socket) {
+    let socket = crate::control_path();
+    let mut rpc = match crate::Rpc::connect(&socket) {
         Ok(rpc) => rpc,
         Err(err) => {
             eprintln!("ptyra: no server at {}: {err}", socket.display());
@@ -342,7 +342,7 @@ fn answer_targets(frame: &Value) -> Vec<(Value, String, String)> {
     out
 }
 
-fn copy(rpc: &mut super::Rpc, client: &str, _mtm: MainThreadMarker) {
+fn copy(rpc: &mut crate::Rpc, client: &str, _mtm: MainThreadMarker) {
     let reply = rpc
         .call("view.copy", &json!({ "client": client }).to_string())
         .ok()
@@ -408,11 +408,11 @@ fn colored_label(mtm: MainThreadMarker, text: &str, color: &NSColor) -> Retained
 }
 
 fn history_color(line: &str) -> Retained<NSColor> {
-    match super::history_tone(line) {
-        super::HistoryTone::Failed => NSColor::systemRedColor(),
-        super::HistoryTone::Running => NSColor::systemCyanColor(),
-        super::HistoryTone::Ok => NSColor::systemGreenColor(),
-        super::HistoryTone::Dim => NSColor::secondaryLabelColor(),
+    match crate::history_tone(line) {
+        crate::HistoryTone::Failed => NSColor::systemRedColor(),
+        crate::HistoryTone::Running => NSColor::systemCyanColor(),
+        crate::HistoryTone::Ok => NSColor::systemGreenColor(),
+        crate::HistoryTone::Dim => NSColor::secondaryLabelColor(),
     }
 }
 
@@ -800,7 +800,7 @@ impl Ui {
     fn on_tag(
         &self,
         code: isize,
-        rpc: &mut super::Rpc,
+        rpc: &mut crate::Rpc,
         client: &str,
         frame: &Value,
         answers: &[(Value, String, String)],
@@ -1222,7 +1222,7 @@ fn client_id(attached: &str) -> String {
         .unwrap_or_default()
 }
 
-fn image_bytes(rpc: &mut super::Rpc, client: &str, image: &Value) -> Option<Vec<u8>> {
+fn image_bytes(rpc: &mut crate::Rpc, client: &str, image: &Value) -> Option<Vec<u8>> {
     let params = json!({"client": client, "pane": image["pane"], "id": image["id"]});
     let reply = rpc.call("view.image", &params.to_string()).ok()?;
     let value: Value = serde_json::from_str(&reply).ok()?;

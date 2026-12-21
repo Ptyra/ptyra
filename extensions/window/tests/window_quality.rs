@@ -15,7 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ptyra::shape::{FontSpec, Shaper};
+use ptyra_window::{FontSpec, Shaper};
 use serde_json::{json, Value};
 
 // ---------------------------------------------------------------- server
@@ -27,6 +27,7 @@ fn the_frame_has_the_cursor_and_colors_that_follow_appearance() {
     let server = Server::start("colors", &[]);
     let attached = server.rpc("view.attach", r#"{"appearance":"dark"}"#);
     let client = json(&attached)["result"]["id"].as_str().unwrap().to_owned();
+    server.rpc("view.focus", &view::params(&attached, "{}"));
     server.run("true");
     let frame = server.frame(&client);
     assert_eq!(
@@ -134,7 +135,7 @@ fn shaping_applies_ligatures_and_features() {
     let cells = ["=", "=", ">", " ", "a"];
     let shaped_on = on.shape(&cells, false, false);
     let shaped_off = off.shape(&cells, false, false);
-    let ids = |glyphs: &[ptyra::shape::Glyph]| -> Vec<u16> {
+    let ids = |glyphs: &[ptyra_window::Glyph]| -> Vec<u16> {
         glyphs.iter().map(|glyph| glyph.id).collect()
     };
     assert_ne!(ids(&shaped_on), ids(&shaped_off), "calt made no ligature");
@@ -185,8 +186,11 @@ fn shaping_applies_variable_axes() {
 fn the_bench_mode_prints_p50_and_p99() {
     // The bench opens a window, which would take the front from a test that types.
     let _focus = FOCUS.lock().unwrap_or_else(|e| e.into_inner());
-    let out = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+    let server = Server::start("bench", &[]);
+    let out = Command::new(ext::ptyra_bin())
         .args(["window", "--bench", "30"])
+        .env("PTYRA_STATE", &server.state)
+        .env("PTYRA_SOCKET", &server.socket)
         .output()
         .expect("bench");
     let text = String::from_utf8_lossy(&out.stdout);
@@ -462,6 +466,7 @@ impl Drop for Window {
 struct Server {
     child: Child,
     socket: String,
+    state: PathBuf,
 }
 
 impl Server {
@@ -473,7 +478,7 @@ impl Server {
             std::process::id()
         );
         let _ = fs::remove_file(&socket);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ptyra"));
+        let mut command = Command::new(ext::ptyra_bin());
         command
             .arg("serve")
             .env("SHELL", "/bin/zsh")
@@ -493,16 +498,23 @@ impl Server {
             .read_line(&mut first)
             .unwrap();
         wait_until(|| Path::new(&socket).exists(), "control socket", 15);
-        Self { child, socket }
+        let server = Self {
+            child,
+            socket,
+            state,
+        };
+        ext::install(&server.socket, "window");
+        server
     }
 
     fn window(&self, args: &[&str]) -> Window {
         let focus = FOCUS.lock().unwrap_or_else(|e| e.into_inner());
-        let child = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+        let child = Command::new(ext::ptyra_bin())
             .arg("window")
             .args(args)
             .env("PTYRA_GRID_DIR", temp::dir())
             .env("PTYRA_SOCKET", &self.socket)
+            .env("PTYRA_STATE", &self.state)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -768,11 +780,14 @@ mod keys {
     }
 }
 
-#[path = "support/view.rs"]
+#[path = "../../../crates/ptyra/tests/support/view.rs"]
 mod view;
 
-#[path = "support/attach.rs"]
+#[path = "../../../crates/ptyra/tests/support/attach.rs"]
 mod attach;
 
-#[path = "support/temp.rs"]
+#[path = "../../../crates/ptyra/tests/support/temp.rs"]
 mod temp;
+
+#[path = "../../test-support/ext.rs"]
+mod ext;

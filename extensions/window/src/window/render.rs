@@ -1,6 +1,6 @@
 //! The window's Metal renderer (M35). One instanced draw of quads per frame: cell
 //! backgrounds, then glyphs from an atlas, then underlines and strikes, then the
-//! cursor. Glyphs come from `ptyra::shape` and are rasterized once into the atlas.
+//! cursor. Glyphs come from `ptyra_window` and are rasterized once into the atlas.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -20,7 +20,7 @@ use objc2_metal::{
     MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 use ptyra::frame::{Color, WireCell};
-use ptyra::shape::{FontSpec, Glyph, Shaper};
+use ptyra_window::{FontSpec, Glyph, Shaper};
 
 const SHADER: &str = r"
 #include <metal_stdlib>

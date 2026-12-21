@@ -1,0 +1,10 @@
+{
+  "name": "tasks",
+  "version": "0.1.0",
+  "description": "The task board: create, list, and move tasks.",
+  "kind": "service",
+  "run": ["./tasks"],
+  "methods": ["task.create", "task.list", "task.move"],
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

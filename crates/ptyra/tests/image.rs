@@ -250,7 +250,8 @@ fn a_server_sends_images_only_to_clients_that_accept_them() {
     assert!(index.search(&base64(&PNG)[..12]).is_empty());
 
     // The window draws the image, and a Kitty host terminal gets it from the terminal view.
-    let window = window_output(&socket, "image 2x3");
+    install_window(&socket);
+    let window = window_output(&socket, &state, "image 2x3");
     assert!(window.contains("image 2x3"), "{window}");
     let kitty_host = attach_output(&socket, Some("ghostty"), "\x1b_G");
     assert!(kitty_host.contains("\x1b_G"), "{kitty_host:?}");
@@ -358,11 +359,40 @@ fn retry_run(socket: &str, pane: Option<&str>, command: &str) -> String {
     ran
 }
 
-fn window_output(socket: &str, needle: &str) -> String {
+fn install_window(socket: &str) {
+    let from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/window");
+    let status = Command::new("cargo")
+        .args(["build", "--offline", "--manifest-path"])
+        .arg(from.join("Cargo.toml"))
+        .status()
+        .expect("build window");
+    assert!(status.success());
+    let package = temp::dir().join("window");
+    fs::create_dir_all(&package).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(from.join("extension.json")).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("build");
+    fs::write(package.join("extension.json"), manifest.to_string()).unwrap();
+    fs::copy(
+        from.join("target/debug/ptyra-window"),
+        package.join("ptyra-window"),
+    )
+    .unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+        .current_dir(temp::dir())
+        .env("PTYRA_SOCKET", socket)
+        .args(["extension", "install", "--from", "window"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn window_output(socket: &str, state: &Path, needle: &str) -> String {
     let mut window = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("window")
         .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", socket)
+        .env("PTYRA_STATE", state)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

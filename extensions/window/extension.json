@@ -1,0 +1,10 @@
+{
+  "name": "window",
+  "version": "0.1.0",
+  "description": "The native macOS window.",
+  "kind": "view",
+  "run": ["./ptyra-window"],
+  "methods": [],
+  "platforms": ["macos-aarch64", "macos-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}
