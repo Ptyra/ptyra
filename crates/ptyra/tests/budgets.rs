@@ -497,14 +497,12 @@ fn echo_latency(samples: usize, check: bool) -> f64 {
             let frame = decode_all(&raw).unwrap().pop().unwrap();
             let (seq, found) = match frame {
                 ServerFrame::Snapshot(s) => {
-                    if check && echo {
-                        panic!("expected a diff")
-                    }
+                    // Resize snapshots can still be queued when the first key is sent.
+                    let has_echo = s.rows.iter().flatten().any(|c| c.text == "Z");
+                    assert!(!(check && echo && has_echo), "expected an echo diff");
                     (
                         s.seq,
-                        s.rows.len() == 60
-                            && s.rows[0].len() == 200
-                            && s.rows.iter().flatten().any(|c| c.text == "Z") == echo,
+                        s.rows.len() == 60 && s.rows[0].len() == 200 && has_echo == echo,
                     )
                 }
                 ServerFrame::GridDiff(d) => {
