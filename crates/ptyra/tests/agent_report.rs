@@ -717,6 +717,15 @@ fn rpc(socket: &str, method: &str, params: &str) -> String {
     .expect("write");
     let mut line = String::new();
     let _ = BufReader::new(stream).read_line(&mut line);
+    if method == "block.run" && !line.contains("\"result\"") {
+        static DIAGNOSED: std::sync::Once = std::sync::Once::new();
+        DIAGNOSED.call_once(|| {
+            eprintln!(
+                "block.run: {line} panes: {}",
+                rpc(socket, "pane.list", "{}")
+            );
+        });
+    }
     line
 }
 

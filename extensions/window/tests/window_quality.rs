@@ -211,14 +211,18 @@ fn the_bench_mode_prints_p50_and_p99() {
 fn the_window_follows_the_system_appearance() {
     // The window attaches first, so it is the focused view whose appearance counts.
     let server = Server::start("appearance", &[]);
-    let _window = server.window(&[]);
+    let mut window = server.window(&[]);
     let dark = Command::new("defaults")
         .args(["read", "-g", "AppleInterfaceStyle"])
         .output()
         .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("Dark"));
     let bg = if dark { "#1c1c1c" } else { "#f7f7f7" };
     wait_until(
-        || server.frame("")["colors"]["bg"] == json!(bg),
+        || {
+            assert_eq!(window.child.try_wait().unwrap(), None, "window exited");
+            let frame = server.frame("");
+            frame["colors"]["bg"] == json!(bg)
+        },
         &format!("colors follow the system ({bg})"),
         20,
     );
