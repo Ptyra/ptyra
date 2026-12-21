@@ -181,10 +181,15 @@ fn new_panes_start_in_the_source_panes_directory() {
 /// hard case: it redraws only the last line, so the emulator clears the rest.
 #[test]
 fn a_resize_at_the_prompt_leaves_one_prompt() {
-    let two_lines = "m34-top-line\\n\\$ ";
+    // Ubuntu's system bashrc replaces inherited PS1 before the interactive rc file.
+    let home = scratch("bash-resize");
+    fs::write(home.join(".bashrc"), r"PS1='m34-top-line\n\$ '").unwrap();
     for (shell, env) in [
         ("/bin/zsh", vec![]),
-        ("/bin/bash", vec![("PS1", two_lines)]),
+        (
+            "/bin/bash",
+            vec![("HOME", home.to_str().unwrap()), ("PTYRA_SKIP_USER_RC", "")],
+        ),
     ] {
         let server = Server::start(&format!("resize-{}", base(shell)), Path::new(shell), &env);
         let mut owner = server.grid();

@@ -842,12 +842,9 @@ fn set_split_menu(right: bool, down: bool, state: State<AppState>) -> Result<(),
 
 #[tauri::command]
 fn bounce(app: AppHandle) {
-    #[cfg(target_os = "macos")]
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = app;
 }
 
 #[tauri::command]
@@ -864,8 +861,15 @@ fn set_badge(app: AppHandle, count: u32) {
 fn notify(title: String, body: String, pane: String) {
     #[cfg(target_os = "macos")]
     notify::post(&title, &body, &pane);
-    #[cfg(not(target_os = "macos"))]
-    let _ = (title, body, pane);
+    #[cfg(target_os = "linux")]
+    {
+        let _ = pane;
+        thread::spawn(move || {
+            let _ = std::process::Command::new("notify-send")
+                .args(["--app-name=Ptyra", "--", &title, &body])
+                .status();
+        });
+    }
 }
 
 #[tauri::command]

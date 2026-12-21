@@ -13,6 +13,7 @@ use crate::Screen;
 /// Marks this thread as doing what the user is waiting on, so the scheduler does not
 /// put it behind background work (M36). A foreground app's main thread already is.
 pub fn interactive() {
+    #[cfg(target_os = "macos")]
     unsafe {
         libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
     }
@@ -226,8 +227,13 @@ impl PtyPane {
         self.exit_rx.try_recv().is_ok()
     }
 
+    /// A descendant can keep the slave open after the shell exits.
+    pub fn wait_child(&self, timeout: Duration) -> Option<ExitStatus> {
+        self.exit_rx.recv_timeout(timeout).ok().and_then(Result::ok)
+    }
+
     pub fn wait_timeout(&mut self, timeout: Duration) -> Option<ExitStatus> {
-        let status = self.exit_rx.recv_timeout(timeout).ok().and_then(Result::ok);
+        let status = self.wait_child(timeout);
         if status.is_some() {
             if let Some(handle) = self.reader.take() {
                 let _ = handle.join();

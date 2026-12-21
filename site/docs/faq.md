@@ -8,7 +8,7 @@ ptyra is a local terminal for running coding agents side by side. Claude Code, C
 
 ## Which platforms does ptyra run on?
 
-macOS on Apple silicon, today. The server and the desktop app already contain Linux code paths, such as Secret Service for keys and XDG directories for state, but there is no Linux release yet. Windows is not supported. The server is built on Unix terminals and Unix sockets, so the likely first route for Windows is Linux under WSL2.
+macOS is available now. Linux builds for x86_64 and ARM64 are in testing. See [installation instructions](./#install-on-linux). Windows support is planned through WSL2.
 
 ## Does ptyra send my terminal output to an AI model?
 

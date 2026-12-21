@@ -22,7 +22,7 @@ fn the_server_stores_tasks_and_does_not_invent_them() {
     let shell = script(&commands);
     let mut server = spawn(&shell, &socket, &state);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
-    ext::install(&socket, "tasks");
+    ext::install(&socket, "tasks", env!("CARGO_BIN_EXE_tasks"));
     wait_until(
         || rpc(&socket, 1, "pane.read", r#"{"target":"live"}"#).contains("decoy-screen"),
         "decoy on screen",
@@ -236,7 +236,7 @@ fn reads_original_board_without_rewriting_it() {
     fs::write(&path, board).unwrap();
     let _server = Reap(spawn(&script(&dir.join("commands")), &socket, &dir));
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
-    ext::install(&socket, "tasks");
+    ext::install(&socket, "tasks", env!("CARGO_BIN_EXE_tasks"));
     assert!(rpc(&socket, 1, "task.list", "{}").contains("Legacy"));
     thread::scope(|scope| {
         for _ in 0..8 {

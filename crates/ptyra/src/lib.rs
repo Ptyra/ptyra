@@ -1,5 +1,19 @@
 //! Server library. The emulator is `libghostty-vt` (M33). See PRD section 15 for why.
 
+/// Directory shared by the desktop server, browser and CLI for local sockets.
+pub fn desktop_runtime_dir() -> std::path::PathBuf {
+    use std::{env, path::PathBuf};
+    #[cfg(target_os = "macos")]
+    let root =
+        PathBuf::from(env::var_os("HOME").expect("HOME")).join("Library/Application Support");
+    #[cfg(not(target_os = "macos"))]
+    let root = env::var_os("XDG_RUNTIME_DIR")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));
+    root.join("ptyra")
+}
+
 mod agents;
 pub mod blocks;
 mod bus;
@@ -22,7 +36,6 @@ mod model;
 mod pty;
 pub mod report;
 mod session;
-#[cfg(target_os = "macos")]
 pub use bus::{Bus, ExtCmd};
 pub use chrome::{AskRow, Notice, TreePane, Workspace};
 pub use client::{Desk, HistoryRow, SearchHit};

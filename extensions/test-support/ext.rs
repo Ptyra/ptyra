@@ -12,7 +12,7 @@ pub fn ptyra_bin() -> PathBuf {
         })
 }
 
-pub fn install(socket: &str, name: &str) {
+pub fn install(socket: &str, name: &str, executable: &str) {
     // Install the binary Cargo built for this test, even with a stale release build.
     let from = crate::temp::dir().join(format!("package-{name}"));
     fs::create_dir_all(&from).unwrap();
@@ -23,12 +23,7 @@ pub fn install(socket: &str, name: &str) {
     .unwrap();
     manifest.as_object_mut().unwrap().remove("build");
     let bin = manifest["run"][0].as_str().unwrap();
-    let target = std::env::current_exe().unwrap();
-    fs::copy(
-        target.parent().unwrap().parent().unwrap().join(bin),
-        from.join(bin),
-    )
-    .unwrap();
+    fs::copy(executable, from.join(bin)).unwrap();
     fs::write(from.join("extension.json"), manifest.to_string()).unwrap();
     let account = account_of(socket);
     let attached = rpc_account(

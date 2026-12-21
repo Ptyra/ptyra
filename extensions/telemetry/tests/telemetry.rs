@@ -54,7 +54,7 @@ fn telemetry_stays_off_until_the_account_opts_in_and_skips_pane_text() {
         .expect("serve");
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
-    ext::install(&socket, "telemetry");
+    ext::install(&socket, "telemetry", env!("CARGO_BIN_EXE_telemetry"));
 
     let mut session = open_session(&socket, "ada");
     wait_until(
@@ -264,7 +264,7 @@ fn keeps_original_consent_and_log_only_with_an_account() {
         }
         let _server = Reap(cmd.spawn().unwrap());
         wait_until(|| std::path::Path::new(&socket).exists(), "socket");
-        ext::install(&socket, "telemetry");
+        ext::install(&socket, "telemetry", env!("CARGO_BIN_EXE_telemetry"));
         if account {
             let mut session = open_session(&socket, "ada");
             assert!(session

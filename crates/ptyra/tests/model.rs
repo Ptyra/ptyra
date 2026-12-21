@@ -493,9 +493,7 @@ fn read_http(stream: &mut std::net::TcpStream) -> String {
     let mut buf = Vec::new();
     let mut byte = [0u8; 1];
     loop {
-        if stream.read(&mut byte).ok() != Some(1) {
-            break;
-        }
+        stream.read_exact(&mut byte).expect("HTTP request header");
         buf.push(byte[0]);
         if buf.ends_with(b"\r\n\r\n") || buf.len() > 65536 {
             break;
@@ -510,13 +508,7 @@ fn read_http(stream: &mut std::net::TcpStream) -> String {
         }
     }
     let mut body = vec![0u8; length];
-    let mut got = 0;
-    while got < length {
-        match stream.read(&mut body[got..]) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => got += n,
-        }
-    }
+    stream.read_exact(&mut body).expect("HTTP request body");
     // One body answers both the Responses call and a Chat Completions call.
     let reply = r#"{"output":[{"type":"message","content":[{"type":"output_text","text":"model-reply-token"}]}],"choices":[{"message":{"content":"model-reply-token"}}]}"#;
     let response = format!(
@@ -524,7 +516,7 @@ fn read_http(stream: &mut std::net::TcpStream) -> String {
         reply.len()
     );
     let _ = stream.write_all(response.as_bytes());
-    format!("{header}{}", String::from_utf8_lossy(&body[..got]))
+    format!("{header}{}", String::from_utf8_lossy(&body))
 }
 
 fn rpc(socket: &str, id: u64, method: &str, params: &str) -> String {

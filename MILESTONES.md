@@ -58,7 +58,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M49 Attach from another device | done | The browser terminal is reachable over Tailscale and usable on a phone. |
 | M50 Extensions | done | The command bus is the extension interface, an Extensions page installs, enables, disables, reloads, and removes them live, and the browser terminal is an optional extension. |
 | M51 Moved to extensions | done | The task board, subagent sidebar, telemetry, and native window become extensions instead of being deleted. |
-| M52 Linux | not started | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
+| M52 Linux | in progress | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
 | M53 Windows through WSL2 | not started | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
 | M54 GitHub | not started | A GitHub extension labels each pane with its pull request and asks when checks fail. |
 
@@ -1121,16 +1121,27 @@ Proof: `cargo test --workspace --offline --test moved --test image` passed. The 
 
 ## M52 Linux
 
-Status: not started. Added 2026-12-20 by the user's decision, after M51. PRD section 7, "Linux (M52)". Proof lines name the tests once they are written.
+Status: in progress. Started 2026-12-20 after M51. PRD section 7, "Linux (M52)".
 
-- [ ] `cargo build --workspace` and `cargo test --workspace` pass on Ubuntu 22.04 x86_64 and arm64, with macOS-only code built only on macOS.
-- [ ] Every M39 attach refusal test passes on Linux, using `SO_PEERCRED` and `/proc` ancestry.
-- [ ] Shell integration tests pass on Linux for zsh, bash, fish, nushell, and elvish where installed.
-- [ ] The desktop app on Linux passes its tests, keeps provider keys in the Secret Service, posts notifications, and sets the urgency hint for an unseen entry while the window is not active.
-- [ ] `npm --prefix apps/desktop run package` on Linux builds an AppImage and a `.deb` that install and start.
+- [x] `cargo build --workspace` and `cargo test --workspace` pass on Ubuntu 22.04 x86_64 and arm64, with macOS-only code built only on macOS.
+- [x] Every M39 attach refusal test passes on Linux, using `SO_PEERCRED` and `/proc` ancestry.
+- [x] Shell integration tests pass on Linux for zsh, bash, fish, nushell, and elvish where installed.
+- [x] The desktop app on Linux passes its tests, keeps provider keys in the Secret Service, posts notifications, and sets the urgency hint for an unseen entry while the window is not active.
+- [x] `npm --prefix apps/desktop run package` on Linux builds an AppImage and a `.deb` that install and start.
 - [ ] A GitHub Actions workflow runs the Rust and web tests on macOS and Linux on every push, and on a version tag attaches the `.dmg`, the Linux packages, the extension archives, and their SHA-256 sums to the release.
-- [ ] The website offers the download for the visitor's system, and the docs cover installing on Linux.
+- [x] The website offers the download for the visitor's system, and the docs cover installing on Linux.
 - [ ] On a real Linux desktop, the installed `.deb` runs four panes, an agent report colors a border, and an ask is answered from its button, recorded here.
+
+Verified on Ubuntu 22.04 x86_64 under emulation, 2026-12-21:
+
+- The locked workspace build and all 331 Rust tests passed under Xvfb with a private D-Bus session. The emulator library was cross-compiled for Linux x86_64. Native x86_64 CI remains unverified.
+
+Verified on Ubuntu 22.04 arm64 (glibc 2.35), 2026-12-21:
+
+- The locked workspace build and full workspace tests passed under Xvfb and a private D-Bus session. The peer, approval and tty_view suites covered M39. The shells suite ran zsh, bash, fish and Elvish 0.17. Nushell was absent.
+- Secret Service stored, retrieved and cleared a test key. The web suite passed all 101 tests with two workers. The browser loopback test passed. The Tailscale check skipped because the container was offline from the tailnet.
+- The desktop package command produced an arm64 Debian package and an aarch64 AppImage. Both opened windows and answered `ptyra extension list` as an unprivileged user. With the installed Debian app under Openbox on Xvfb, four panes appeared. A Codex test report turned the pane border red. Dunst showed an ask and a blocked notification, and `xprop` showed the inactive window's urgency bit. Clicking Allow recorded the answer and cleared the ask. This was a virtual display. The real desktop check remains open.
+- The site built and the Linux, Mac and Android download paths were checked. The workflow passed actionlint. The archive builder produced all six macOS arm64 archives with matching SHA-256 sums. A hosted workflow run and release verification remain open.
 
 ## M53 Windows through WSL2
 

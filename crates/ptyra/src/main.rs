@@ -299,17 +299,9 @@ fn serve() -> ExitCode {
                 pane.hangup();
             }
             extensions.lock().expect("extensions").stop_all();
-            let started = Instant::now();
-            while started.elapsed() < Duration::from_secs(2) {
-                let mut pending = false;
-                for pane in panes.values_mut() {
-                    if pane.wait_timeout(Duration::from_millis(20)).is_none() {
-                        pending = true;
-                    }
-                }
-                if !pending {
-                    break;
-                }
+            let deadline = Instant::now() + Duration::from_secs(2);
+            for pane in panes.values() {
+                pane.wait_child(deadline.saturating_duration_since(Instant::now()));
             }
             break;
         }
@@ -986,6 +978,10 @@ fn read_client_line(conn: &mut UnixStream) -> Option<String> {
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
+#[cfg(target_os = "linux")]
+use peer::uid as peer_uid;
+
+#[cfg(target_os = "macos")]
 fn peer_uid(stream: &UnixStream) -> Option<u32> {
     let mut uid: libc::uid_t = 0;
     let mut gid: libc::gid_t = 0;
@@ -2342,9 +2338,7 @@ fn control_path_cli() -> PathBuf {
             return PathBuf::from(path);
         }
     }
-    // Desktop app location.
-    let home = env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(home).join("Library/Application Support/ptyra/ptyra.sock")
+    ptyra::desktop_runtime_dir().join("ptyra.sock")
 }
 
 mod peer;

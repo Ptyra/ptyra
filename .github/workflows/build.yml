@@ -1,0 +1,81 @@
+name: Build and test
+on: [push]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y file libgirepository1.0-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libnotify-bin libsecret-tools gnome-keyring dbus-x11 xvfb xdotool lsof zsh fish elvish libfuse2 patchelf
+      - if: runner.os == 'macOS'
+        run: brew install fish nushell elvish
+      - run: |
+          npm --prefix web ci
+          npm --prefix apps/desktop ci
+          npm --prefix web run build
+          scripts/libghostty-vt.sh
+          npm --prefix apps/desktop run prepare-sidecar
+          cargo build --workspace --locked
+          cargo build --locked --manifest-path extensions/browser/Cargo.toml
+      - run: PATH="$PWD/target/debug:$PATH" npm --prefix web test -- --maxWorkers=2
+      - if: runner.os == 'macOS'
+        run: cargo test --workspace --locked -- --test-threads=2
+      - if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a dbus-run-session -- bash -ec '
+            export XDG_RUNTIME_DIR=$(mktemp -d)
+            echo test | gnome-keyring-daemon --unlock --components=secrets
+            cargo test --workspace --locked -- --test-threads=2
+          '
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 scripts/release-extensions.py
+          npm --prefix apps/desktop run package
+          cd target/release/bundle
+          arch=$(uname -m)
+          if [ "$RUNNER_OS" = Linux ]; then
+            cp deb/*.deb "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.deb"
+            cp appimage/*.AppImage "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.AppImage"
+          else
+            cp dmg/*.dmg "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.dmg"
+          fi
+      - if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          sudo apt-get install -y ./release/*.deb
+          xvfb-run -a dbus-run-session -- bash scripts/linux-smoke.sh ptyra-desktop
+          xvfb-run -a dbus-run-session -- bash scripts/linux-smoke.sh release/*.AppImage
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: packages-${{ matrix.os }}
+          path: release/
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: release
+      - run: |
+          cd release
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes *
+        env:
+          GH_TOKEN: ${{ github.token }}

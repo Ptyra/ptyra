@@ -301,9 +301,13 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn a_saved_key_comes_back_from_the_keychain_until_forgotten() {
+    fn a_saved_key_comes_back_from_the_credential_store_until_forgotten() {
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            eprintln!("skip: no desktop session bus for Secret Service");
+            return;
+        }
         let name = format!("ptyra-test-{}", std::process::id());
         let base = "http://localhost:1/v1".to_string();
         let store = |key: &str| {

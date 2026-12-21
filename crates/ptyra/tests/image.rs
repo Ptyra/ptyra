@@ -250,9 +250,12 @@ fn a_server_sends_images_only_to_clients_that_accept_them() {
     assert!(index.search(&base64(&PNG)[..12]).is_empty());
 
     // The window draws the image, and a Kitty host terminal gets it from the terminal view.
-    install_window(&socket);
-    let window = window_output(&socket, &state, "image 2x3");
-    assert!(window.contains("image 2x3"), "{window}");
+    #[cfg(target_os = "macos")]
+    {
+        install_window(&socket);
+        let window = window_output(&socket, &state, "image 2x3");
+        assert!(window.contains("image 2x3"), "{window}");
+    }
     let kitty_host = attach_output(&socket, Some("ghostty"), "\x1b_G");
     assert!(kitty_host.contains("\x1b_G"), "{kitty_host:?}");
     let plain_host = attach_output(&socket, None, "after");
@@ -359,10 +362,11 @@ fn retry_run(socket: &str, pane: Option<&str>, command: &str) -> String {
     ran
 }
 
+#[cfg(target_os = "macos")]
 fn install_window(socket: &str) {
     let from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/window");
     let status = Command::new("cargo")
-        .args(["build", "--offline", "--manifest-path"])
+        .args(["build", "--locked", "--manifest-path"])
         .arg(from.join("Cargo.toml"))
         .status()
         .expect("build window");
@@ -387,6 +391,7 @@ fn install_window(socket: &str) {
     assert!(status.success());
 }
 
+#[cfg(target_os = "macos")]
 fn window_output(socket: &str, state: &Path, needle: &str) -> String {
     let mut window = Command::new(env!("CARGO_BIN_EXE_ptyra"))
         .arg("window")

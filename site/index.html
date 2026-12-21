@@ -17,7 +17,7 @@
 <meta property="og:url" content="%SITE%/">
 <meta property="og:image" content="%SITE%/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "ptyra", "url": "%SITE%/", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS", "description": "A local terminal for running Claude Code, Codex, Grok and OpenCode side by side. Each pane shows whether it is free, busy, done or needs you, from reports the agents send themselves.", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/Ptyra/ptyra/releases/latest", "codeRepository": "https://github.com/Ptyra/ptyra", "image": "%SITE%/og.png", "featureList": ["Pane borders that show free, busy, done and needs you", "Agent state from Claude Code, Codex, OpenCode and Grok hooks", "Questions only a person can answer", "Shells that keep running after the window closes", "A Git worktree per pane", "Chat beside each pane that keeps context across models", "JSON-RPC control socket for scripts and agents"]}, {"@type": "WebSite", "name": "ptyra", "url": "%SITE%/"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "ptyra", "url": "%SITE%/", "applicationCategory": "DeveloperApplication", "operatingSystem": ["macOS", "Linux"], "description": "A local terminal for running Claude Code, Codex, Grok and OpenCode side by side. Each pane shows whether it is free, busy, done or needs you, from reports the agents send themselves.", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/Ptyra/ptyra/releases/latest", "codeRepository": "https://github.com/Ptyra/ptyra", "image": "%SITE%/og.png", "featureList": ["Pane borders that show free, busy, done and needs you", "Agent state from Claude Code, Codex, OpenCode and Grok hooks", "Questions only a person can answer", "Shells that keep running after the window closes", "A Git worktree per pane", "Chat beside each pane that keeps context across models", "JSON-RPC control socket for scripts and agents"]}, {"@type": "WebSite", "name": "ptyra", "url": "%SITE%/"}]}</script>
 <style>
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-400.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-700.woff2) format("woff2");font-weight:700;font-display:swap}
@@ -122,7 +122,17 @@ footer img{height:26px;display:block}
     <h1>Every agent in one terminal.</h1>
     <p class="lede">Each pane tells you when it needs you. ptyra runs Claude Code, Codex, Grok and OpenCode side by side on your machine. Close the window and they keep working. Come back and see at a glance who is busy, who is done, and who is waiting.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/Ptyra/ptyra/releases/latest">Download for Mac</a>
+      <a id="download" class="btn primary" href="https://github.com/Ptyra/ptyra/releases/latest">Downloads</a>
+      <script>
+        const download = document.getElementById("download");
+        const ua = navigator.userAgent;
+        if (/Linux/.test(ua) && !/Android/.test(ua)) {
+          download.textContent = "Download for Linux";
+          download.href = "docs/#install-on-linux";
+        } else if (/Macintosh/.test(ua) && navigator.maxTouchPoints < 2) {
+          download.textContent = "Download for Mac";
+        }
+      </script>
       <a class="btn quiet" href="docs/">Read the docs</a>
     </div>
   </div>
@@ -182,8 +192,9 @@ Plan ready: 2 changes</p>
 
 <section id="install">
   <h2>Install</h2>
+  <p>On Linux, <a href="docs/#install-on-linux">choose a .deb or AppImage</a>. On macOS, follow these steps.</p>
   <ol class="steps">
-    <li><strong>Download the app</strong><span class="sub">Get the latest <code>.dmg</code> from <a href="https://github.com/Ptyra/ptyra/releases/latest">Releases</a> and drag ptyra to Applications. It runs on Macs with Apple silicon.</span></li>
+    <li><strong>Download the app</strong><span class="sub">Get the latest <code>.dmg</code> from <a href="https://github.com/Ptyra/ptyra/releases/latest">Releases</a> and drag ptyra to Applications. Choose arm64 for Apple silicon or x86_64 for Intel.</span></li>
     <li><strong>Open it the first time</strong><span class="sub">The app is not notarized by Apple yet. If macOS blocks it, open System Settings, then Privacy &amp; Security, and choose Open Anyway.</span></li>
     <li><strong>Put the command on your PATH</strong><span class="sub">This lets you run <code>ptyra</code> in any terminal. The OpenCode plugin needs it too.</span><pre><span class="p">$ </span>sudo ln -s /Applications/ptyra.app/Contents/MacOS/ptyra /usr/local/bin/ptyra</pre></li>
   </ol>

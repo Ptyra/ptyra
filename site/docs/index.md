@@ -11,7 +11,7 @@ ptyra is a terminal for working with coding agents. You run Claude Code, Codex, 
 ### Download the Mac app
 
 1. Download the latest `.dmg` from [Releases](https://github.com/Ptyra/ptyra/releases/latest).
-2. Open it and drag **ptyra** to **Applications**. The app runs on Macs with Apple silicon.
+2. Open it and drag **ptyra** to **Applications**. Choose arm64 for Apple silicon or x86_64 for Intel.
 3. Open ptyra. The app is not notarized by Apple yet, so macOS may block the first launch. Open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
 
 The app includes the `ptyra` command. To use it in a terminal, link it onto your PATH:
@@ -25,7 +25,33 @@ ptyra --help
 usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]
 ```
 
+### Install on Linux
+
+Linux packages are in testing. On Ubuntu 22.04 or newer, run `uname -m` and choose the matching file from [Releases](https://github.com/Ptyra/ptyra/releases/latest). Use `x86_64` for Intel or AMD and `aarch64` for ARM64. If a release has no Linux assets, use the source instructions below.
+
+For the Debian package, run this from your download directory and open Ptyra from the application menu.
+
+```sh
+sudo apt install "./ptyra-linux-$(uname -m).deb"
+```
+
+For the standalone AppImage on Ubuntu 22.04, use these commands.
+
+```sh
+sudo apt install libfuse2 libnotify-bin libsecret-tools
+chmod +x "ptyra-linux-$(uname -m).AppImage"
+"./ptyra-linux-$(uname -m).AppImage"
+```
+
+Use a desktop session with a notification service and an unlocked Secret Service keyring. The server keeps its state under `$XDG_STATE_HOME/ptyra`, which defaults to `~/.local/state/ptyra`.
+
 ### Build from source
+
+On Ubuntu 22.04, install the native dependencies first.
+
+```sh
+sudo apt install file libgirepository1.0-dev build-essential pkg-config curl git xz-utils libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libnotify-bin libsecret-tools patchelf
+```
 
 You need Rust, Node.js and a C toolchain (Xcode Command Line Tools on a Mac). The first script downloads a pinned Zig compiler and Ghostty source, checks their SHA-256 sums, and builds the terminal emulator ptyra links.
 
@@ -42,8 +68,11 @@ To build the desktop app and its disk image:
 npm --prefix web ci
 npm --prefix apps/desktop ci
 npm --prefix apps/desktop run package
+# macOS only
 open target/release/bundle/macos/ptyra.app
 ```
+
+Linux packages are written under `target/release/bundle/deb` and `target/release/bundle/appimage`.
 
 ## Your first five minutes
 

@@ -50,9 +50,14 @@ fn workspace_runs_every_extension_test() {
         "telemetry",
         "window",
     ] {
-        let manifest = root.join(format!("extensions/{name}/Cargo.toml"));
+        let dir = root.join("extensions").join(name);
+        let extension = ptyra::extensions::read_manifest(&dir).unwrap();
+        if !extension.platforms.contains(&ptyra::extensions::platform()) {
+            continue;
+        }
+        let manifest = dir.join("Cargo.toml");
         let status = Command::new("cargo")
-            .args(["test", "--offline", "--manifest-path"])
+            .args(["test", "--locked", "--manifest-path"])
             .arg(&manifest)
             .env("PTYRA_TEST_SERVER", env!("CARGO_BIN_EXE_ptyra"))
             .args(["--", "--test-threads=1"])

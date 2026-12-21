@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf};
+use std::path::PathBuf;
 #[derive(Clone)]
 pub struct Location {
     pub control: PathBuf,
@@ -7,23 +7,17 @@ pub struct Location {
 }
 
 pub fn location() -> Location {
-    let home = PathBuf::from(env::var_os("HOME").expect("HOME"));
+    let grid_dir = ptyra::desktop_runtime_dir();
     #[cfg(target_os = "macos")]
-    let (grid_dir, state) = {
-        let root = home.join("Library/Application Support/ptyra");
-        (root.clone(), root)
-    };
+    let state = grid_dir.clone();
     #[cfg(not(target_os = "macos"))]
-    let (grid_dir, state) = (
-        env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })))
-            .join("ptyra"),
-        env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".local/state"))
-            .join("ptyra"),
-    );
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".local/state")
+        })
+        .join("ptyra");
     Location {
         control: grid_dir.join("ptyra.sock"),
         grid_dir,

@@ -28,7 +28,12 @@ pub fn peer(conn: &UnixStream) -> Option<Peer> {
     })
 }
 
-fn pid(conn: &UnixStream) -> Option<i32> {
+#[cfg(target_os = "macos")]
+type Credentials = i32;
+#[cfg(target_os = "linux")]
+type Credentials = libc::ucred;
+
+fn credentials(conn: &UnixStream) -> Option<Credentials> {
     #[cfg(target_os = "macos")]
     let (level, key, mut info) = (libc::SOL_LOCAL, libc::LOCAL_PEERPID, 0i32);
     #[cfg(target_os = "linux")]
@@ -50,11 +55,22 @@ fn pid(conn: &UnixStream) -> Option<i32> {
     {
         return None;
     }
+    Some(info)
+}
+
+#[cfg(target_os = "linux")]
+pub fn uid(conn: &UnixStream) -> Option<u32> {
+    Some(credentials(conn)?.uid)
+}
+
+fn pid(conn: &UnixStream) -> Option<i32> {
+    let info = credentials(conn)?;
     #[cfg(target_os = "linux")]
     let info = info.pid;
     (info > 0).then_some(info)
 }
 
+#[cfg(target_os = "macos")]
 fn sid(pid: i32) -> Option<i32> {
     let sid = unsafe { libc::getsid(pid) };
     (sid > 0).then_some(sid)
@@ -350,6 +366,14 @@ mod tests {
             },
             &[200]
         ));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn socket_credentials_match_the_connecting_process() {
+        let (conn, _other) = UnixStream::pair().unwrap();
+        assert_eq!(uid(&conn), Some(unsafe { libc::geteuid() }));
+        assert_eq!(pid(&conn), Some(std::process::id() as i32));
     }
 
     #[test]

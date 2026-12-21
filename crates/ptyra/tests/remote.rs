@@ -30,7 +30,7 @@ fn run_bootstrap(shell: &str, home: &Path, tmp: &Path, skip_rc: bool) -> (String
         if text.contains("\x1b]133;B") || text.contains("raw-ready") {
             break;
         }
-        if shell.ends_with("/sh") && text.contains('$') {
+        if shell.ends_with("/sh") && (text.ends_with("$ ") || text.ends_with("# ")) {
             pane.write_all(b"echo raw-ready\n");
         }
         thread::sleep(Duration::from_millis(50));

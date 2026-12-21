@@ -50,7 +50,7 @@ fn an_occupant_registers_a_subagent_beside_the_pane() {
         .expect("serve");
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
-    ext::install(&socket, "subagents");
+    ext::install(&socket, "subagents", env!("CARGO_BIN_EXE_subagents"));
     wait_until(
         || rpc(&socket, 1, "view.frame", "{}").contains("\"status\":\"edit"),
         "prompt",

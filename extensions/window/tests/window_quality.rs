@@ -503,7 +503,7 @@ impl Server {
             socket,
             state,
         };
-        ext::install(&server.socket, "window");
+        ext::install(&server.socket, "window", env!("CARGO_BIN_EXE_ptyra-window"));
         server
     }
 

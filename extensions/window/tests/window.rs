@@ -47,7 +47,7 @@ fn a_window_shows_the_same_session_and_closing_it_leaves_the_shell() {
     let server_pid = server.id();
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
-    ext::install(&socket, "window");
+    ext::install(&socket, "window", env!("CARGO_BIN_EXE_ptyra-window"));
 
     let listed = rpc(&socket, 1, "pane.list", "{}");
     let primary = field(&listed, "id");

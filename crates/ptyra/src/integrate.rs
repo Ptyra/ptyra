@@ -196,7 +196,7 @@ set edit:after-command = [$@edit:after-command {|info|
   var ec = 0
   if (not-eq $info[error] $nil) {
     set ec = 1
-    try { set ec = $info[error][reason][exit-status] } catch { }
+    if (has-key $info[error][reason] exit-status) { set ec = $info[error][reason][exit-status] }
   }
   printf "\e]133;D;%s\a" $ec
 }]

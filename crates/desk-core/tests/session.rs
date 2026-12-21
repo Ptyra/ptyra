@@ -32,18 +32,27 @@ impl Server {
     fn start(&self) -> Start {
         static BIN: OnceLock<PathBuf> = OnceLock::new();
         let bin = BIN.get_or_init(|| {
-            assert!(std::process::Command::new("cargo")
-                .args(["build", "-p", "ptyra"])
-                .status()
+            let build = std::process::Command::new("cargo")
+                .args([
+                    "build",
+                    "-p",
+                    "ptyra",
+                    "--bin",
+                    "ptyra",
+                    "--message-format=json",
+                ])
+                .stderr(std::process::Stdio::inherit())
+                .output()
+                .unwrap();
+            assert!(build.status.success());
+            let bin = String::from_utf8(build.stdout)
                 .unwrap()
-                .success());
-            let bin = std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("ptyra");
+                .lines()
+                .find_map(|line| {
+                    let message: serde_json::Value = serde_json::from_str(line).ok()?;
+                    message["executable"].as_str().map(PathBuf::from)
+                })
+                .expect("Cargo did not report the ptyra binary");
             // Keep macOS first-launch checks outside the server startup deadline.
             #[cfg(target_os = "macos")]
             assert!(std::process::Command::new(&bin)
