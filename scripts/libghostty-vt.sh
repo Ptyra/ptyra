@@ -20,7 +20,16 @@ OUT="$ROOT/vendor/libghostty-vt"
 WORK="$OUT/work"
 INSTALL="$OUT/install"
 
-if [ -f "$INSTALL/VERSION" ] && [ "$(cat "$INSTALL/VERSION")" = "$VERSION" ]; then
+# Hosted ARM runners support SVE. WSL and other Linux hosts may not.
+BUILD_ID=$VERSION
+set --
+if [ "$(uname -s)" = Linux ]; then
+  target="$(uname -m)-linux-gnu"
+  BUILD_ID="$VERSION-$target-baseline"
+  set -- "-Dtarget=$target" -Dcpu=baseline
+fi
+
+if [ -f "$INSTALL/VERSION" ] && [ "$(cat "$INSTALL/VERSION")" = "$BUILD_ID" ]; then
   echo "libghostty-vt $VERSION is already in $INSTALL"
   exit 0
 fi
@@ -90,7 +99,7 @@ echo 'pub fn build(_: *@import("std").Build) void {}' >"$WORK/shim/build.zig"
 (cd "$WORK/shim" && "$ZIG_BIN" build --fetch=needed --pkg-dir "$WORK/pkg" --cache-dir "$WORK/shim/.zig-cache")
 
 rm -rf "$INSTALL"
-(cd "$WORK/src" && "$ZIG_BIN" build --system "$WORK/pkg" \
+(cd "$WORK/src" && "$ZIG_BIN" build --system "$WORK/pkg" "$@" \
   -Demit-lib-vt -Demit-xcframework=false -Doptimize=ReleaseFast --prefix "$INSTALL")
-echo "$VERSION" >"$INSTALL/VERSION"
+echo "$BUILD_ID" >"$INSTALL/VERSION"
 echo "libghostty-vt $VERSION is in $INSTALL"
