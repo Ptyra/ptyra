@@ -209,14 +209,18 @@ fn the_bench_mode_prints_p50_and_p99() {
 /// The window reports the system appearance, and the server's colors follow it.
 #[test]
 fn the_window_follows_the_system_appearance() {
-    // The installer attached first. The key window must take focus from it.
     let server = Server::start("appearance", &[]);
-    let mut window = server.window(&[]);
     let dark = Command::new("defaults")
         .args(["read", "-g", "AppleInterfaceStyle"])
         .output()
         .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("Dark"));
+    // Start with the opposite appearance so the default cannot pass the test.
+    let other = if dark { "light" } else { "dark" };
+    let attached = server.rpc("view.attach", &json!({"appearance": other}).to_string());
+    server.rpc("view.focus", &view::params(&attached, "{}"));
     let bg = if dark { "#1c1c1c" } else { "#f7f7f7" };
+    assert_ne!(server.frame("")["colors"]["bg"], json!(bg));
+    let mut window = server.window(&[]);
     wait_until(
         || {
             assert_eq!(window.child.try_wait().unwrap(), None, "window exited");

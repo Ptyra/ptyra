@@ -99,7 +99,7 @@ impl Rpc {
         let authenticated;
         let params = if matches!(
             method,
-            "view.input" | "view.answer" | "view.click" | "view.appearance"
+            "view.focus" | "view.input" | "view.answer" | "view.click" | "view.appearance"
         ) {
             let (client, token) = self
                 .view

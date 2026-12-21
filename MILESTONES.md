@@ -1134,14 +1134,14 @@ Status: in progress. Started 2026-12-20 after M51. PRD section 7, "Linux (M52)".
 
 Verified on Ubuntu 22.04 x86_64 under emulation, 2026-12-21:
 
-- The locked workspace build and all 331 Rust tests passed under Xvfb with a private D-Bus session. The emulator library was cross-compiled for Linux x86_64. Native x86_64 CI remains unverified.
+- The locked workspace build and all 331 Rust tests passed under Xvfb with a private D-Bus session. The emulator library was cross-compiled for Linux x86_64. The [hosted Linux jobs](https://github.com/Ptyra/ptyra/actions/runs/50835212560) also passed the Rust and web suites on native x86_64 and arm64.
 
 Verified on Ubuntu 22.04 arm64 (glibc 2.35), 2026-12-21:
 
 - The locked workspace build and full workspace tests passed under Xvfb and a private D-Bus session. The peer, approval and tty_view suites covered M39. The shells suite ran zsh, bash, fish and Elvish 0.17. Nushell was absent.
 - Secret Service stored, retrieved and cleared a test key. The web suite passed all 101 tests with two workers. The browser loopback test passed. The Tailscale check skipped because the container was offline from the tailnet.
 - The desktop package command produced an arm64 Debian package and an aarch64 AppImage. Both opened windows and answered `ptyra extension list` as an unprivileged user. With the installed Debian app under Openbox on Xvfb, four panes appeared. A Codex test report turned the pane border red. Dunst showed an ask and a blocked notification, and `xprop` showed the inactive window's urgency bit. Clicking Allow recorded the answer and cleared the ask. This was a virtual display. The real desktop check remains open.
-- The site built and the Linux, Mac and Android download paths were checked. The workflow passed actionlint. The archive builder produced all six macOS arm64 archives with matching SHA-256 sums. A hosted workflow run and release verification remain open.
+- The site built and the Linux, Mac and Android download paths were checked. The workflow passed actionlint. The archive builder produced all six macOS arm64 archives with matching SHA-256 sums. Tagged release verification remains open.
 
 ## M53 Windows through WSL2
 
