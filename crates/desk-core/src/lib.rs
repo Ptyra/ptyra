@@ -1,14 +1,23 @@
 mod chat;
 pub use chat::{chat_action, ChatAction};
+#[cfg(unix)]
 mod env;
+#[cfg(windows)]
+pub mod wsl;
+#[cfg(unix)]
+use ptyra::frame;
+#[cfg(windows)]
+#[path = "../../ptyra/src/frame.rs"]
+pub mod frame;
 mod location;
 mod notifications;
 mod server;
 mod session;
+use crate::frame::{Attrs, Buffer, WireCell};
+#[cfg(unix)]
 pub use env::login_env;
 pub use location::*;
 pub use notifications::Notifications;
-use ptyra::frame::{Attrs, Buffer, WireCell};
 use serde::{Deserialize, Serialize};
 pub use server::{find_or_start, Start};
 pub use session::Session;
@@ -186,9 +195,9 @@ pub enum Color {
     Indexed { index: u8 },
     Rgb { r: u8, g: u8, b: u8 },
 }
-impl From<ptyra::frame::Color> for Color {
-    fn from(c: ptyra::frame::Color) -> Self {
-        use ptyra::frame::Color::*;
+impl From<crate::frame::Color> for Color {
+    fn from(c: crate::frame::Color) -> Self {
+        use crate::frame::Color::*;
         match c {
             Default => Self::Default,
             Indexed(index) => Self::Indexed { index },

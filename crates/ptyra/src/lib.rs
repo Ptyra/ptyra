@@ -14,6 +14,22 @@ pub fn desktop_runtime_dir() -> std::path::PathBuf {
     root.join("ptyra")
 }
 
+pub fn desktop_state_dir() -> std::path::PathBuf {
+    #[cfg(not(target_os = "macos"))]
+    use std::path::PathBuf;
+    #[cfg(target_os = "macos")]
+    let state = desktop_runtime_dir();
+    #[cfg(not(target_os = "macos"))]
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".local/state")
+        })
+        .join("ptyra");
+    state
+}
+
 mod agents;
 pub mod blocks;
 mod bus;

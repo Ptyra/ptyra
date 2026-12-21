@@ -58,8 +58,8 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M49 Attach from another device | done | The browser terminal is reachable over Tailscale and usable on a phone. |
 | M50 Extensions | done | The command bus is the extension interface, an Extensions page installs, enables, disables, reloads, and removes them live, and the browser terminal is an optional extension. |
 | M51 Moved to extensions | done | The task board, subagent sidebar, telemetry, and native window become extensions instead of being deleted. |
-| M52 Linux | in progress | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
-| M53 Windows through WSL2 | not started | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
+| M52 Linux | done | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
+| M53 Windows through WSL2 | in progress | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
 | M54 GitHub | not started | A GitHub extension labels each pane with its pull request and asks when checks fail. |
 
 ## How to read this
@@ -1121,7 +1121,7 @@ Proof: `cargo test --workspace --offline --test moved --test image` passed. The 
 
 ## M52 Linux
 
-Status: in progress. Started 2026-12-20 after M51. PRD section 7, "Linux (M52)".
+Status: done by user sign-off on 2026-12-21. Started 2026-12-20 after M51. PRD section 7, "Linux (M52)".
 
 - [x] `cargo build --workspace` and `cargo test --workspace` pass on Ubuntu 22.04 x86_64 and arm64, with macOS-only code built only on macOS.
 - [x] Every M39 attach refusal test passes on Linux, using `SO_PEERCRED` and `/proc` ancestry.
@@ -1131,6 +1131,8 @@ Status: in progress. Started 2026-12-20 after M51. PRD section 7, "Linux (M52)".
 - [ ] A GitHub Actions workflow runs the Rust and web tests on macOS and Linux on every push, and on a version tag attaches the `.dmg`, the Linux packages, the extension archives, and their SHA-256 sums to the release.
 - [x] The website offers the download for the visitor's system, and the docs cover installing on Linux.
 - [ ] On a real Linux desktop, the installed `.deb` runs four panes, an agent report colors a border, and an ask is answered from its button, recorded here.
+
+Sign-off exceptions: the unchecked items above remain unverified in full. The [latest push](https://github.com/Ptyra/ptyra/actions/runs/50843959992) passed both Linux jobs and Intel Mac. GitHub could not allocate an Apple silicon runner after a retry. That job passed on the [previous push](https://github.com/Ptyra/ptyra/actions/runs/50839388683). No release tag was created. The desktop exercise used Openbox on Xvfb.
 
 Verified on Ubuntu 22.04 x86_64 under emulation, 2026-12-21:
 
@@ -1145,15 +1147,19 @@ Verified on Ubuntu 22.04 arm64 (glibc 2.35), 2026-12-21:
 
 ## M53 Windows through WSL2
 
-Status: not started. Added 2026-12-20 by the user's decision, after M52. PRD section 7, "Windows through WSL2 (M53)". Proof lines name the tests once they are written.
+Status: in progress. Started 2026-12-21 after M52. PRD section 7, "Windows through WSL2 (M53)".
 
-- [ ] `ptyra bridge` carries the desktop core's messages over stdin and stdout, finds or starts the server at its per-user location, attaches with the attach secret, and its tests pass on Linux.
+- [x] `ptyra bridge` carries the desktop core's messages over stdin and stdout, finds or starts the server at its per-user location, attaches with the attach secret, and its tests pass on Linux.
 - [ ] The Windows desktop app reaches the server only through `wsl.exe -d {distro} -- ptyra bridge`, holds no Unix socket, and opens no listening port.
 - [ ] On first launch the app lists WSL2 distributions, offers to install `ptyra` into one that lacks it, and shows `wsl --install` when WSL2 is missing.
 - [ ] Closing the app leaves the server and shells running inside WSL2, and reopening it shows the same panes.
 - [ ] Notifications are toast notifications, the taskbar button flashes for an unseen entry, and provider keys are kept in the Windows Credential Manager.
 - [ ] `npm --prefix apps/desktop run package` on Windows builds an `.msi`, and the release workflow attaches it.
 - [ ] On a real Windows 11 machine, the installed app runs four panes in WSL2, a worktree split works, and an ask is answered from its button, recorded here.
+
+Bridge proof, 2026-12-21: `cargo test --locked -p ptyra --test bridge --test approval --test tty_view --test launch` passed 23 tests on each of Ubuntu 22.04 arm64 in Docker and macOS arm64. The bridge test opens separate control and grid processes, attaches to an account-protected server without sending the attach secret over stdout, decodes a snapshot and reconnects to the same live shell. Windows and WSL2 remain untested.
+
+Windows client progress, 2026-12-21: the Tauri app passes `cargo check --target x86_64-pc-windows-msvc -p ptyra-desktop`. The Windows transport uses a separate WSL bridge for each control or grid connection. The WSL listing parser passed UTF-16LE and UTF-8 fixtures. All 103 web tests passed, including first-run setup, choosing a distribution and backing out before installation. The MSI workflow stages the Linux packages for tagged builds. Windows runtime checks remain open.
 
 ## M54 GitHub
 

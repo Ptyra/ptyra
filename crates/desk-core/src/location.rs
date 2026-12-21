@@ -6,18 +6,21 @@ pub struct Location {
     pub state: PathBuf,
 }
 
+#[cfg(windows)]
+pub fn location() -> Location {
+    let state =
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA")).join("Ptyra");
+    Location {
+        control: state.join("distribution"),
+        grid_dir: state.clone(),
+        state,
+    }
+}
+
+#[cfg(unix)]
 pub fn location() -> Location {
     let grid_dir = ptyra::desktop_runtime_dir();
-    #[cfg(target_os = "macos")]
-    let state = grid_dir.clone();
-    #[cfg(not(target_os = "macos"))]
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".local/state")
-        })
-        .join("ptyra");
+    let state = ptyra::desktop_state_dir();
     Location {
         control: grid_dir.join("ptyra.sock"),
         grid_dir,
@@ -60,7 +63,6 @@ impl Location {
         use std::{
             fs,
             io::{Error, ErrorKind, Write},
-            os::unix::fs::OpenOptionsExt,
         };
         let path = self.state.join("borders.json");
         let writing = save.is_some();
@@ -102,11 +104,10 @@ impl Location {
             let tmp = self
                 .state
                 .join(format!("borders.{}.tmp", std::process::id()));
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&tmp)?;
+            let mut options = fs::OpenOptions::new();
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut file = options.write(true).create_new(true).open(&tmp)?;
             if let Err(e) = file
                 .write_all(&serde_json::to_vec(&colors)?)
                 .and_then(|_| fs::rename(&tmp, path))

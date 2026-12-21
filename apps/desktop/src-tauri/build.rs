@@ -6,6 +6,7 @@ fn main() {
     );
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "wsl_setup",
             "open_tile",
             "close_tile",
             "send_keys",

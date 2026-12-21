@@ -43,6 +43,7 @@ use ptyra::frame::{self, GridDiff, RowSpan, ServerFrame, Snapshot};
 use ptyra::integrate::ShellHooks;
 use ptyra::{bind_user_socket, Bus, Fault, Flushed, Grid, Live, PendingWait, PtyPane, Wait, Wake};
 
+mod bridge;
 mod durable;
 
 fn main() -> ExitCode {
@@ -50,13 +51,20 @@ fn main() -> ExitCode {
     match args.next().as_deref() {
         Some("dump") => dump(args.collect()),
         Some("serve") => serve(),
+        Some("bridge") if args.next().is_none() => match bridge::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("ptyra bridge: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Some("attach") => attach(),
         Some("window") => extension_run("window", &args.collect::<Vec<_>>()),
         Some("report") => report_cli(args.collect()),
         Some("hooks") => hooks_cli(args.next().as_deref()),
         Some("extension") => extension_cli(args.collect()),
         Some(_) => {
-            eprintln!("usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]");
+            eprintln!("usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]");
             ExitCode::from(2)
         }
         None => {
@@ -67,7 +75,12 @@ fn main() -> ExitCode {
             }
             let socket = control_path();
             let (rows, cols) = window_size();
-            ensure_server(&socket, rows, cols);
+            ensure_server(
+                &socket,
+                rows,
+                cols,
+                Command::new(env::current_exe().expect("current exe")),
+            );
             eprintln!("control {}", socket.display());
             attach()
         }
@@ -1683,12 +1696,10 @@ fn linked(line: &str, row: usize, links: &[(usize, usize, usize, String)]) -> St
     out
 }
 
-fn ensure_server(socket: &Path, rows: u16, cols: u16) {
+fn ensure_server(socket: &Path, rows: u16, cols: u16, mut cmd: Command) {
     if UnixStream::connect(socket).is_ok() {
         return;
     }
-    let exe = env::current_exe().expect("current exe");
-    let mut cmd = Command::new(exe);
     cmd.arg("serve")
         .env("PTYRA_SOCKET", socket)
         .env("PTYRA_ROWS", rows.to_string())

@@ -1,6 +1,8 @@
 mod bench;
 #[cfg(target_os = "macos")]
 mod notify;
+#[cfg(any(windows, test))]
+mod wsl;
 
 use desk_core::{
     find_or_start, location, Block, Location, Notifications, Session, Start, Status, Update,
@@ -780,16 +782,28 @@ fn extension(action: String, name: String, state: State<AppState>) -> Result<(),
 
 #[tauri::command]
 fn open_extension(name: String, state: State<AppState>) -> Result<String, String> {
-    let dir = state.loc.state.join("extensions").join(&name);
-    let text = fs::read_to_string(dir.join("extension.json")).map_err(|e| e.to_string())?;
-    let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let run = manifest["run"]
-        .as_array()
-        .and_then(|items| items.first())
-        .and_then(|item| item.as_str())
-        .ok_or_else(|| "no run".to_string())?;
-    let mut child = std::process::Command::new(dir.join(run.trim_start_matches("./")))
-        .current_dir(&dir)
+    #[cfg(unix)]
+    let mut cmd = {
+        let dir = state.loc.state.join("extensions").join(&name);
+        let text = fs::read_to_string(dir.join("extension.json")).map_err(|e| e.to_string())?;
+        let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let run = manifest["run"]
+            .as_array()
+            .and_then(|items| items.first())
+            .and_then(|item| item.as_str())
+            .ok_or_else(|| "no run".to_string())?;
+        let mut cmd = std::process::Command::new(dir.join(run.trim_start_matches("./")));
+        cmd.current_dir(&dir);
+        cmd
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        let distro = fs::read_to_string(&state.loc.control).map_err(|e| e.to_string())?;
+        let mut cmd = desk_core::wsl::command().map_err(|e| e.to_string())?;
+        cmd.args(["-d", &distro, "--exec", "ptyra", "extension", "run", &name]);
+        cmd
+    };
+    let mut child = cmd
         .args(["--tailnet"])
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -861,6 +875,13 @@ fn set_badge(app: AppHandle, count: u32) {
 fn notify(title: String, body: String, pane: String) {
     #[cfg(target_os = "macos")]
     notify::post(&title, &body, &pane);
+    #[cfg(windows)]
+    {
+        let _ = pane;
+        if let Err(err) = wsl::toast(&title, &body) {
+            eprintln!("Ptyra notification failed: {err}");
+        }
+    }
     #[cfg(target_os = "linux")]
     {
         let _ = pane;
@@ -869,6 +890,48 @@ fn notify(title: String, body: String, pane: String) {
                 .args(["--app-name=Ptyra", "--", &title, &body])
                 .status();
         });
+    }
+}
+
+#[tauri::command]
+async fn wsl_setup(
+    app: AppHandle,
+    distro: Option<String>,
+    install: bool,
+) -> Result<Option<Vec<String>>, String> {
+    #[cfg(unix)]
+    {
+        let _ = (app, distro, install);
+        Ok(None)
+    }
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let names = wsl::list().map_err(|e| e.to_string())?;
+            let state = app.state::<AppState>();
+            if let Some(name) = distro {
+                if !names.contains(&name) {
+                    return Err("Choose an installed WSL2 distribution".to_owned());
+                }
+                if !wsl::installed(&name).map_err(|e| e.to_string())? {
+                    if !install {
+                        return Ok(Some(vec![name]));
+                    }
+                    wsl::install(&app, &name).map_err(|e| e.to_string())?;
+                }
+                fs::create_dir_all(&state.loc.state).map_err(|e| e.to_string())?;
+                fs::write(&state.loc.control, name).map_err(|e| e.to_string())?;
+            } else {
+                let saved = fs::read_to_string(&state.loc.control).unwrap_or_default();
+                if !names.contains(&saved) || !wsl::installed(&saved).map_err(|e| e.to_string())? {
+                    return Ok(Some(names));
+                }
+            }
+            attach_now(&app, &state);
+            Ok(None)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 }
 
@@ -943,11 +1006,15 @@ pub fn run() {
             }
             // Finding or starting the server can take seconds: the window opens first,
             // and a late UI reads the status through `snapshot`.
-            let handle = app.handle().clone();
-            thread::spawn(move || attach_now(&handle, &handle.state::<AppState>()));
+            #[cfg(unix)]
+            {
+                let handle = app.handle().clone();
+                thread::spawn(move || attach_now(&handle, &handle.state::<AppState>()));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            wsl_setup,
             open_tile,
             close_tile,
             scroll,

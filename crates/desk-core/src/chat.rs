@@ -5,7 +5,6 @@ use std::{
     fs::OpenOptions,
     io::Write,
     io::{Error, Result},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
 };
 
 const SERVICE: &str = "dev.ptyra.provider";
@@ -63,7 +62,7 @@ fn credential(account: &str, change: Option<&str>) -> Result<String> {
     Ok(text.strip_suffix('\n').unwrap_or(&text).into())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn credential(account: &str, change: Option<&str>) -> Result<String> {
     use std::{
         io::Write,
@@ -170,7 +169,26 @@ pub fn chat_action(action: ChatAction) -> Result<Value> {
     }
 }
 
+fn private_file() -> OpenOptions {
+    let options = OpenOptions::new();
+    #[cfg(unix)]
+    let options = {
+        let mut options = options;
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options
+    };
+    options
+}
+
 fn attach(name: &str, mime: &str, data: &str) -> Result<Value> {
+    #[cfg(windows)]
+    let bytes = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(Error::other)?
+    };
+    #[cfg(unix)]
     let bytes =
         ptyra::base64_decode(data.as_bytes()).ok_or_else(|| Error::other("Invalid attachment"))?;
     if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
@@ -195,10 +213,10 @@ fn attach(name: &str, mime: &str, data: &str) -> Result<Value> {
         safe
     };
     let dir = location().state.join("chat-files");
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)?;
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(&dir)?;
     let path = dir.join(format!(
         "{}-{}",
         std::time::SystemTime::now()
@@ -207,10 +225,9 @@ fn attach(name: &str, mime: &str, data: &str) -> Result<Value> {
             .unwrap_or(0),
         safe
     ));
-    OpenOptions::new()
+    private_file()
         .write(true)
         .create_new(true)
-        .mode(0o600)
         .open(&path)?
         .write_all(&bytes)?;
     Ok(json!({
@@ -222,11 +239,10 @@ fn attach(name: &str, mime: &str, data: &str) -> Result<Value> {
 
 fn history(root: &std::path::Path, pane: &str, append: Vec<Value>) -> Result<Value> {
     let path = root.join("chat.sqlite");
-    OpenOptions::new()
+    private_file()
         .write(true)
         .create(true)
         .truncate(false)
-        .mode(0o600)
         .open(&path)?;
     let db = rusqlite::Connection::open(path).map_err(Error::other)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS exchanges (id INTEGER PRIMARY KEY, pane TEXT NOT NULL, messages TEXT NOT NULL);
@@ -257,6 +273,7 @@ fn history(root: &std::path::Path, pane: &str, append: Vec<Value>) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
@@ -273,6 +290,7 @@ mod tests {
             json!([first, second])
         );
         let path = root.join("chat.sqlite");
+        #[cfg(unix)]
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
@@ -324,4 +342,53 @@ mod tests {
         store("").unwrap();
         assert!(supply_key(&mut json!({"saved": name, "base": base})).is_err());
     }
+}
+
+#[cfg(windows)]
+fn credential(account: &str, change: Option<&str>) -> Result<String> {
+    use windows_sys::Win32::Security::Credentials::*;
+    let mut name: Vec<u16> = format!("{SERVICE}/{account}")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // Win32 borrows the name and key only for the call. CredReadW owns its
+    // result until CredFree, so copy the blob before returning.
+    unsafe {
+        let ok = match change {
+            Some("") => CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0),
+            Some(key) => {
+                let entry = CREDENTIALW {
+                    Type: CRED_TYPE_GENERIC,
+                    TargetName: name.as_mut_ptr(),
+                    Persist: CRED_PERSIST_LOCAL_MACHINE,
+                    CredentialBlobSize: key.len().try_into().map_err(Error::other)?,
+                    CredentialBlob: key.as_ptr().cast_mut(),
+                    ..Default::default()
+                };
+                CredWriteW(&entry, 0)
+            }
+            None => {
+                let mut ptr = std::ptr::null_mut();
+                if CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr) == 0 {
+                    return Err(Error::last_os_error());
+                }
+                let entry = &*ptr;
+                let key = if entry.CredentialBlobSize == 0 {
+                    Vec::new()
+                } else {
+                    std::slice::from_raw_parts(
+                        entry.CredentialBlob,
+                        entry.CredentialBlobSize as usize,
+                    )
+                    .to_vec()
+                };
+                CredFree(ptr.cast());
+                return String::from_utf8(key).map_err(Error::other);
+            }
+        };
+        if ok == 0 {
+            return Err(Error::last_os_error());
+        }
+    }
+    Ok(String::new())
 }

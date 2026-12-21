@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { WslSetup, type Setup } from "./app/WslSetup.tsx";
 import { App } from "./app/App.tsx";
 import { DEFAULT_PANELS, type Panels } from "./app/state.ts";
 import { createBrowserSource } from "./browser-source.ts";
@@ -73,11 +74,23 @@ async function boot(): Promise<void> {
       // Normal launch: bench_mode is absent or the invoke is denied.
     }
   }
-  createRoot(root).render(
-    <StrictMode>
-      <Root />
-    </StrictMode>,
-  );
+  const view = createRoot(root);
+  const ready = () => view.render(<StrictMode><Root /></StrictMode>);
+  if (inTauri() && navigator.userAgent.includes("Windows")) {
+    const setup: Setup = (distro, install) => invoke("wsl_setup", { distro, install });
+    view.render(<div className="dialog-back" role="status">Connecting to WSL2…</div>);
+    try {
+      const names = await setup(null, false);
+      if (names !== null) {
+        view.render(<WslSetup initial={names} setup={setup} ready={ready} />);
+        return;
+      }
+    } catch (error) {
+      view.render(<WslSetup initial={[]} error={String(error)} setup={setup} ready={ready} />);
+      return;
+    }
+  }
+  ready();
 }
 
 void boot();

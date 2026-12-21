@@ -1,13 +1,23 @@
-use crate::{login_env, Location};
+#[cfg(unix)]
+use crate::login_env;
+#[cfg(windows)]
+pub(crate) use crate::wsl::Stream;
+use crate::Location;
 use serde_json::{json, Value};
+#[cfg(unix)]
+pub(crate) use std::os::unix::net::UnixStream as Stream;
+use std::time::Duration;
+#[cfg(unix)]
 use std::{
-    env, fs,
-    io::{self, BufRead, BufReader, Error, ErrorKind, Result, Write},
+    env, fs, io,
     os::unix::{fs::DirBuilderExt, net::UnixStream, process::CommandExt},
-    path::Path,
     process::{Command, Stdio},
     thread,
-    time::{Duration, Instant},
+    time::Instant,
+};
+use std::{
+    io::{BufRead, BufReader, Error, ErrorKind, Result, Write},
+    path::Path,
 };
 #[derive(Debug, PartialEq)]
 pub enum Start {
@@ -17,6 +27,7 @@ pub enum Start {
     Mismatch { server: u32, app: u32 },
 }
 pub(crate) const PROTO: u32 = 1;
+#[cfg(unix)]
 fn validate(path: &Path) -> Result<()> {
     let limit = if cfg!(target_os = "macos") { 104 } else { 108 };
     if path.as_os_str().len() >= limit {
@@ -31,15 +42,21 @@ fn validate(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn grid(loc: &Location, mut hello: Value) -> Result<(BufReader<UnixStream>, u32)> {
-    let pid = fs::read_to_string(loc.control.with_added_extension("pid"))?;
-    let pid = pid.trim().parse::<u32>().map_err(Error::other)?;
-    let path = loc.grid_dir.join(format!("ptyra-{pid}.grid.sock"));
-    validate(&path)?;
-    let mut socket = UnixStream::connect(path)?;
+pub(crate) fn grid(loc: &Location, mut hello: Value) -> Result<(BufReader<Stream>, u32)> {
+    #[cfg(unix)]
+    let mut socket = {
+        let pid = fs::read_to_string(loc.control.with_added_extension("pid"))?;
+        let pid = pid.trim().parse::<u32>().map_err(Error::other)?;
+        let path = loc.grid_dir.join(format!("ptyra-{pid}.grid.sock"));
+        validate(&path)?;
+        UnixStream::connect(path)?
+    };
+    #[cfg(windows)]
+    let mut socket = Stream::connect(&loc.control)?;
     socket.set_read_timeout(Some(Duration::from_secs(2)))?;
     hello["proto"] = PROTO.into();
     hello["caps"] = json!([]);
+    #[cfg(unix)]
     if let Ok(account) = fs::read_to_string(loc.state.join("account")) {
         hello["principal"] = account.trim().into()
     }
@@ -67,6 +84,15 @@ pub(crate) fn grid(loc: &Location, mut hello: Value) -> Result<(BufReader<UnixSt
     let proto = serde_json::from_value(welcome["proto"].clone())?;
     Ok((reader, proto))
 }
+#[cfg(windows)]
+pub fn find_or_start(loc: &Location, _: &Path) -> Result<Start> {
+    match grid(loc, json!({}))? {
+        (_, PROTO) => Ok(Start::Attached),
+        (_, server) => Ok(Start::Mismatch { server, app: PROTO }),
+    }
+}
+
+#[cfg(unix)]
 pub fn find_or_start(loc: &Location, ptyra: &Path) -> Result<Start> {
     validate(&loc.control)?;
     let start = match UnixStream::connect(&loc.control) {

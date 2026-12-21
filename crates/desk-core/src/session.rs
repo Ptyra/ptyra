@@ -1,11 +1,12 @@
+use crate::frame::{decode_all, ServerFrame, MAX_FRAME};
 use crate::*;
-use ptyra::frame::{decode_all, ServerFrame, MAX_FRAME};
 use serde_json::{json, Value};
+use server::Stream;
+#[cfg(unix)]
+use std::fs;
 use std::{
-    fs,
     io::{BufRead, BufReader, Read, Result, Write},
     net::Shutdown,
-    os::unix::net::UnixStream,
     sync::{
         mpsc::{self, Receiver, Sender},
         Arc, Mutex,
@@ -14,12 +15,15 @@ use std::{
     time::Duration,
 };
 
-pub(crate) struct Rpc(BufReader<UnixStream>);
+pub(crate) struct Rpc(BufReader<Stream>);
 impl Rpc {
     pub(crate) fn connect(loc: &Location) -> Result<Self> {
-        let stream = UnixStream::connect(&loc.control)?;
+        let stream = Stream::connect(&loc.control)?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        let mut rpc = Self(BufReader::new(stream));
+        let rpc = Self(BufReader::new(stream));
+        #[cfg(unix)]
+        let mut rpc = rpc;
+        #[cfg(unix)]
         if let Ok(account) = fs::read_to_string(loc.state.join("account")) {
             rpc.exchange(json!({"account":account.trim()}))?;
         }
@@ -80,8 +84,8 @@ pub struct Session {
     rpc: Mutex<Rpc>,
     client: String,
     token: String,
-    grid: Arc<Mutex<UnixStream>>,
-    frames: UnixStream,
+    grid: Arc<Mutex<Stream>>,
+    frames: Stream,
     rx: Mutex<Option<Receiver<Update>>>,
 }
 impl Drop for Session {
@@ -117,9 +121,15 @@ impl Session {
 
     pub fn attach(loc: &Location) -> Result<Self> {
         let mut rpc = Rpc::connect(loc)?;
+        #[cfg(unix)]
         let pid = fs::canonicalize(loc.control.with_added_extension("pid"))?;
+        #[cfg(unix)]
         let secret = fs::read_to_string(pid.with_file_name("view.secret"))?;
-        let reply = rpc.call("view.attach", json!({"secret":secret}))?;
+        #[cfg(unix)]
+        let params = json!({"secret":secret});
+        #[cfg(windows)]
+        let params = json!({});
+        let reply = rpc.call("view.attach", params)?;
         let client: String = serde_json::from_value(reply["id"].clone())?;
         let token: String = serde_json::from_value(reply["token"].clone())?;
         let (reader, proto) = server::grid(loc, json!({"view":client,"view_token":token}))?;
@@ -331,8 +341,8 @@ impl Display {
     }
 }
 fn read_grid(
-    mut reader: BufReader<UnixStream>,
-    writer: &Mutex<UnixStream>,
+    mut reader: BufReader<Stream>,
+    writer: &Mutex<Stream>,
     state: &Mutex<Display>,
     tx: &Sender<Update>,
 ) -> Result<()> {
