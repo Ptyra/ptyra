@@ -10,7 +10,7 @@ if (process.platform === "win32") {
     const file = `ptyra-linux-${arch}.deb`;
     if (existsSync(`src-tauri/binaries/${file}`)) {
       resources[`binaries/${file}`] = file;
-    } else if (process.env.GITHUB_REF_TYPE === "tag") {
+    } else if (process.env.GITHUB_ACTIONS === "true") {
       throw new Error(`Missing WSL package: ${file}`);
     }
   }
