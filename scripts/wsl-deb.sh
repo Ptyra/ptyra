@@ -7,6 +7,15 @@ cleanup() {
     local pidfile="$stage/run/ptyra/ptyra.sock.pid"
     if [[ -s "$pidfile" ]]; then
         kill -TERM "$(cat "$pidfile")" || true
+        # The detached server saves its layout before removing the pid file.
+        for _ in {1..100}; do
+            [[ -e "$pidfile" ]] || break
+            sleep 0.1
+        done
+        if [[ -e "$pidfile" ]]; then
+            echo "Ptyra did not shut down. Preserving $stage" >&2
+            exit 1
+        fi
     fi
     rm -rf "$stage"
 }

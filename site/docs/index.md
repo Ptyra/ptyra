@@ -22,8 +22,20 @@ ptyra --help
 ```
 
 ```text
-usage: ptyra [serve|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]
+usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]
 ```
+
+### Windows 11 with WSL2
+
+Windows support is in testing. Use an x64 Windows 11 PC with a WSL2 distribution such as Ubuntu 22.04 or newer. Open PowerShell and run `wsl --list --verbose`. Look for a **2** in the Version column. If WSL is missing, run `wsl --install` in an administrator PowerShell window. Restart if prompted, then open Ubuntu and finish creating your Linux user.
+
+1. Download the MSI from a [Windows desktop build](https://github.com/Ptyra/ptyra/actions/workflows/windows.yml) with a **packages-windows** artifact. Extract the archive and run the installer.
+2. Open Ptyra and choose your WSL2 distribution. If the list is empty after you finish setup, click **Refresh**.
+3. Click **Connect**. If the distribution needs Ptyra, review the selected distribution and click **Install Ptyra**. This runs apt as root in that distribution to install the bundled Linux package and its dependencies. The installer requires a Debian-based distribution with network access.
+
+Keep your Git checkout and agent tools inside that distribution. The Windows app sends commands and receives terminal frames over the standard input and output of `wsl.exe -d <distribution> -- ptyra bridge`. No listening port is required. Closing the window leaves your shells running. Stopping the distribution or running `wsl --shutdown` ends those processes.
+
+Windows stores provider keys in Credential Manager and desktop preferences and Chat history under `%LOCALAPPDATA%\Ptyra`. The shell layout, scrollback and command history stay in Linux under `$XDG_STATE_HOME/ptyra` or `~/.local/state/ptyra`.
 
 ### Install on Linux
 

@@ -8,7 +8,7 @@ ptyra is a local terminal for running coding agents side by side. Claude Code, C
 
 ## Which platforms does ptyra run on?
 
-macOS is available now. Linux builds for x86_64 and ARM64 are in testing. See [installation instructions](./#install-on-linux). Windows support is planned through WSL2.
+macOS is available now. Linux builds for x86_64 and ARM64 are in testing. See [installation instructions](./#install-on-linux). The [Windows 11 build](./#windows-11-with-wsl2) uses WSL2 and is in testing.
 
 ## Does ptyra send my terminal output to an AI model?
 
@@ -20,7 +20,7 @@ No, nothing is sent anywhere by default. If you set an account label, you can op
 
 ## Where are my API keys stored?
 
-Provider keys you add in Settings go in the macOS Keychain, or Secret Service on Linux. They are never written to a settings file, and never passed on a command line.
+Provider keys you add in Settings go in the macOS Keychain, Secret Service on Linux, or Windows Credential Manager. They are never written to a settings file, and never passed on a command line.
 
 ## How is ptyra different from tmux?
 
