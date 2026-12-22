@@ -25,8 +25,8 @@ const ECHO_P99_MS: f64 = 8.0;
 const RECORDED_ECHO_P99_MS: f64 = 7.26;
 const IDLE_PERCENT: f64 = 1.0;
 /// The recorded numbers in MILESTONES.md, the worst of three runs. More than 20%
-/// worse fails. Idle is read from `ps`, whose resolution over 10 s is 0.1% of a
-/// core, so one tick more is not counted as worse.
+/// worse fails. Idle was recorded at 0.1% resolution, so one tick more is not
+/// counted as worse.
 const RECORDED_SECONDS: f64 = 2.08;
 const RECORDED_KEY_P99_MS: f64 = 3.57;
 const RECORDED_IDLE_PERCENT: f64 = 0.2;
@@ -332,7 +332,8 @@ impl Server {
         (times[times.len() / 2], times[times.len() * 99 / 100])
     }
 
-    /// 10 panes at their prompts and one `ptyra attach` view, over 10 s.
+    /// 10 panes at their prompts and one `ptyra attach` view, over 60 s: `ps` counts
+    /// in 0.01 s, too coarse for a shorter sample.
     fn idle_percent(&self) -> f64 {
         for _ in 0..9 {
             let reply = self.connect().call("pane.create", "{}");
@@ -351,7 +352,7 @@ impl Server {
         let pid = self.child.id();
         let before = cpu_seconds(pid);
         let started = Instant::now();
-        std::thread::sleep(Duration::from_secs(10));
+        std::thread::sleep(Duration::from_secs(60));
         let used = cpu_seconds(pid) - before;
         drop(view);
         used / started.elapsed().as_secs_f64() * 100.0

@@ -494,17 +494,21 @@ fn serve() -> ExitCode {
             && ((frames_dirty && now_frames.duration_since(frames_checked) >= FRAME_PACE)
                 || frames.iter().any(|held| now_frames >= held.deadline))
         {
-            frames_dirty = false;
+            let rebuild = std::mem::take(&mut frames_dirty);
             frames_checked = now_frames;
-            frames.retain(|held| {
-                let (response, _) = bus.call(&held.line, alt, mouse);
-                if now_frames >= held.deadline
-                    || frame_version(&response).as_deref() != Some(held.after.as_str())
-                {
-                    let _ = held.reply.send(response);
-                    return false;
+            frames.retain_mut(|held| {
+                if rebuild {
+                    let (response, _) = bus.call(&held.line, alt, mouse);
+                    if frame_version(&response).as_deref() != Some(held.after.as_str()) {
+                        let _ = held.reply.send(response);
+                        return false;
+                    }
                 }
-                true
+                if now_frames < held.deadline {
+                    return true;
+                }
+                let _ = held.reply.send(std::mem::take(&mut held.response));
+                false
             });
         }
         touched.clear();
@@ -553,6 +557,7 @@ fn serve() -> ExitCode {
                     frames.push(HeldFrame {
                         line,
                         after,
+                        response,
                         reply,
                         deadline: Instant::now() + FRAME_HOLD,
                     });
@@ -659,6 +664,8 @@ const FRAME_PACE: Duration = Duration::from_millis(16);
 struct HeldFrame {
     line: String,
     after: String,
+    /// The frame built when the call arrived, sent at the deadline if nothing changed.
+    response: String,
     reply: Sender<String>,
     deadline: Instant,
 }

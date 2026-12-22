@@ -41,12 +41,12 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M32 Emulator re-spike | done | The emulator core is chosen again against a modern VT fixture set. |
 | M33 Modern VT | done | Synchronized output, grapheme clusters, color and mode reports, and the kitty keyboard protocol. |
 | M34 Shell integration parity | done | Every common shell gets blocks, prompt jumps, and click-to-move without an rc edit. |
-| M35 Native window quality | in progress | The window is GPU drawn, shapes fonts, follows light and dark, and has a quick terminal and a palette. |
+| M35 Native window quality | done | The window is GPU drawn, shapes fonts, follows light and dark, and has a quick terminal and a palette. |
 | M36 Performance budgets | done | Throughput, latency, and idle cost have numbers, and a regression fails a test. |
 | M37 Terminal view navigation | done | Scroll, find and answer asks in the terminal view. |
 | M38 View tokens | done | Require the attached view's token for PTY input. |
 | M39 Human answers | done | Only authenticated views answer asks. |
-| M40 Desktop app | in progress | A Tauri app finds or starts the server and shows one chosen pane. |
+| M40 Desktop app | done | A Tauri app finds or starts the server and shows one chosen pane. |
 | M41 Orca plugin | done | An Orca panel shows asks, agents, and block history, and answers asks only from their buttons. |
 | M42 Split panes | done | The desktop app tiles up to four panes, local or over ssh, and types only into the focused one. |
 | M43 Notifications | done | The desktop app tells the user about an opened ask, a failed block, or a finished agent they are not looking at. |
@@ -72,7 +72,7 @@ A check in a closed milestone covers only what that heading says. It does not co
 
 The complaint record in [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md) is mapped at the bottom of this file. M22 through M30 are the hold-outs that are now milestones. The items named in the last paragraph of that map stay out.
 
-M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 is in progress, open only on its p99 bench check until the user runs it on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done. M40 runs while M35 is open by the user's decision on 2026-12-18. M41 ran while M35 and M40 were open by the user's decision on 2026-12-19 and is done. M42 through M45 were asked for by the user on 2026-12-19 to run while M35 and M40 wait on their benches, one at a time in order.
+M17 and M22 were reopened and closed again on 2026-12-07 (see [Open regressions](#open-regressions)). M28 through M34 are done. M35 and M40 closed on 2026-12-22, when their benches met their budgets in every run on a quiet machine. M36 was started while M35 is open by the user's decision on 2026-12-08, the second exception to the order after M31, and is done. M37 ran while M35 was open by the user's decision on 2026-12-18 and is done. M38 ran while M35 was open by the user's decision on 2026-12-18 and is done. M39 ran while M35 was open by the user's decision on 2026-12-18 and is done. M40 ran while M35 was open by the user's decision on 2026-12-18 and is done. M41 ran while M35 and M40 were open by the user's decision on 2026-12-19 and is done. M42 through M45 were asked for by the user on 2026-12-19 to run while M35 and M40 wait on their benches, one at a time in order.
 
 M31 through M36 come from the [Ghostty comparison](#ghostty-comparison). Each one changes the PRD, so its PRD amendment lands before its first check. M31 is a privacy fix and was done ahead of M28 on 2026-12-07. That was the first exception to the order rule.
 
@@ -690,7 +690,7 @@ Notes: `tests/shells.rs` runs all five shells, 7 tests, 8 clean loops together w
 
 ## M35 Native window quality
 
-Status: in progress. Started 2026-12-08. PRD sections 1 and 7. Every check passes except the p99 budget, which is not met reliably on the reference machine while it is loaded (below).
+Status: done 2026-12-22. Started 2026-12-08. PRD sections 1 and 7. The last check, the p99 budget, passed on a quiet machine (below).
 
 Proof: a new `tests/window_quality.rs` for behavior, and a benchmark script whose numbers are recorded under this heading.
 
@@ -711,7 +711,7 @@ Tasks, in order:
 - [x] T11. Secure event input.
 - [x] T12. `--bench`, `scripts/window-bench.sh`, and the numbers here.
 
-- [ ] The window draws with Metal on macOS. A full 200x60 redraw is under 8 ms at p99 on the reference machine named here.
+- [x] The window draws with Metal on macOS. A full 200x60 redraw is under 8 ms at p99 on the reference machine named here.
 - [x] Fonts are shaped in the client: ligatures, font features, variable axes, and fallback for CJK and emoji. The server does not shape (PRD non-goal).
 - [x] The window follows system light and dark appearance, switching between a dark and a light server palette. Programs see the change through M33's mode 2031.
 - [x] A quick terminal: a global hotkey shows and hides a window attached to the same server. Only the human's hotkey shows it. No API call does.
@@ -723,6 +723,8 @@ Tasks, in order:
 Benchmark, 2026-12-08, `scripts/window-bench.sh` (1,000 frames, release build), MacBookPro17,1, Apple M1, macOS 26.6.2. The machine was loaded by other processes the whole time (load average 16 to 20 on 8 cores: VS Code's renderer near 80% CPU, Spotlight indexing). p50 was 3.29 to 3.38 ms in every run. p99 over 23 runs: 20 were 4.11 to 6.77 ms, and 3 were over budget (10.12, 8.83, 9.53 ms). The last 12 runs set the shaping threads and the bench thread to user-interactive QoS, as an app's main thread is, and had one of the three. The p99 check stays open until the script meets it on a machine without that background load.
 
 Benchmark, 2026-12-18, same script and machine, 10 runs. Load average 5 at the start and 9 to 10 during the runs (Chrome near 100% CPU across its processes, WindowServer near 45%). p50 was 3.78 to 4.30 ms. p99 was 7.50 ms in one run and 8.28 to 26.82 ms in the other nine. `window/render.rs` and the `--bench` path are unchanged since 2026-12-08, so this reads as load, not a regression. The check stays open.
+
+Benchmark, 2026-12-22, same script and machine, macOS 26.6.2, quiet: 5 runs, load average 1.7 to 2.8. p50 was 3.64 to 3.75 ms and p99 was 4.13 to 5.11 ms, under 8 ms in every run. The check passes.
 
 Other notes. The window is `objc2` now, and the `cocoa` dependency is gone. `view.frame` lists an ask's choices by label, and the window reads them that way. Opening a panel forces one redraw, since nothing on the grid changed. A key event posted without a pause between down and up does not reach the Carbon hotkey; `tests/window_quality.rs` posts with 20 ms between them, as a keyboard does.
 
@@ -787,6 +789,8 @@ Closing runs, 2026-12-08, after the rename to ptyra: three runs of `cargo test -
 
 The recorded values in the test stay 2.08 s, 3.57 ms, and 0.2%. The test fails a number that is over its budget or more than 20% worse than its recorded value, and every closing run passes. The faster key and idle samples stay off the pins: 3.57 ms is the worst of the shorter key test above, and the 6.34 ms run the same day is the noise those pins absorb.
 
+Idle, 2026-12-22, quiet machine: `ps` over 10 s was too coarse to see that idle had grown to 0.35 to 0.40% of a core, over the recorded 0.2%. The test now samples 60 s. A held `view.frame` whose frame did not change is answered at its deadline with the frame already built, not a second build, and idle is 0.18 to 0.22% in the next three runs. The recorded values are unchanged.
+
 ## M37 Terminal view navigation
 
 Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 1 and 7.
@@ -836,7 +840,7 @@ Status: done. Started and finished 2026-12-18 while M35 waits on its bench, by t
 
 ## M40 Desktop app
 
-Status: in progress. Started 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 4, 6, 7, 10, 11, 13 and 14. Design: [docs/superpowers/specs/2026-12-18-gui-client-design.md](docs/superpowers/specs/2026-12-18-gui-client-design.md). Plan: [docs/superpowers/plans/2026-12-18-m40-desktop-app.md](docs/superpowers/plans/2026-12-18-m40-desktop-app.md).
+Status: done 2026-12-22. Started 2026-12-18 while M35 waits on its bench, by the user's decision. PRD sections 4, 6, 7, 10, 11, 13 and 14. Design: [docs/superpowers/specs/2026-12-18-gui-client-design.md](docs/superpowers/specs/2026-12-18-gui-client-design.md). Plan: [docs/superpowers/plans/2026-12-18-m40-desktop-app.md](docs/superpowers/plans/2026-12-18-m40-desktop-app.md).
 
 - [x] The server keeps running after its first pane exits, and stops when the last pane closes.
   Proof: `server_outlives_first_pane` in tests/lifetime.rs.
@@ -850,14 +854,16 @@ Status: in progress. Started 2026-12-18 while M35 waits on its bench, by the use
   Proof: `serve_refuses_a_live_socket`, `serve_replaces_a_stale_socket`, `racing_starts_leave_one_server` in tests/lifetime.rs.
 - [x] The app finds or starts the server, shows one pane, answers asks only from the banner, keeps `unknown` unknown, reports a dead server, and closing it leaves shells running.
   Proof: crates/desk-core/tests/session.rs and the app UI tests in web/src/app.
-- [ ] A full 200x60 canvas repaint is under 8 ms at p99 through Tauri, on the reference machine.
+- [x] A full 200x60 canvas repaint is under 8 ms at p99 through Tauri, on the reference machine.
   Proof: `scripts/desk-bench.sh`, numbers recorded here.
-- [ ] A keystroke reaches the screen within 16.7 ms at p99 end to end, on the reference machine.
+- [x] A keystroke reaches the screen within 16.7 ms at p99 end to end, on the reference machine.
   Proof: `scripts/desk-bench.sh`, numbers recorded here.
 
 Bench record, 2026-12-19, MacBook Pro (MacBookPro17,1, Apple M1), release build, not a quiet machine: other programs (a browser, the Neural Engine compiler) held the load average between 8 and 46. 25 consecutive runs of `scripts/desk-bench.sh` all finished. Repaint p99: median 5 ms, range 3 to 11 ms, over 8 ms in 3 runs. Keys p99: median 10 ms, range 5 to 60 ms, over 16.7 ms in 4 runs. Keys p50 2 to 3 ms and repaint p50 1 ms in every run. The two bench checks stay open until a quiet-machine run.
 
-Packaging, 2026-12-20, by the user's request: `npm --prefix apps/desktop run package` writes `ptyra.app` and a `.dmg` for the host architecture under `target/release/bundle`, signed ad hoc and not notarized, with the MIT `LICENSE` and `THIRD_PARTY_NOTICES.md` in its resources. `codesign --verify --deep --strict` passes on the app inside the disk image. Packaging is not an acceptance check, and M40 stays in progress on its bench checks.
+Bench record, 2026-12-22, same machine, release build, quiet: 3 runs, load average 3.0 to 4.3. Keys p99 was 4, 6 and 6 ms, under 16.7 ms. Repaint p99 was 1, 2 and 2 ms, under 8 ms. Both checks pass.
+
+Packaging, 2026-12-20, by the user's request: `npm --prefix apps/desktop run package` writes `ptyra.app` and a `.dmg` for the host architecture under `target/release/bundle`, signed ad hoc and not notarized, with the MIT `LICENSE` and `THIRD_PARTY_NOTICES.md` in its resources. `codesign --verify --deep --strict` passes on the app inside the disk image. Packaging is not an acceptance check.
 
 ## M41 Orca plugin
 

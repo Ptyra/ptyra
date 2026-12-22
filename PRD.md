@@ -285,9 +285,9 @@ The PTY reader feeds the emulator, appends the output, and wakes the loop. It do
 
 - Throughput: 100 MB of text with colors and wide characters through one pane, from `block.run` to its finish marker, the best of three runs. The budget is 3 times Ghostty's time for the same file on the same machine.
 - Latency: `view.input` of one key, from the call to its reply, which the server sends after the PTY write. p99 of 1,000 keys, the best of three rounds. The budget is 5 ms.
-- Idle: a server with 10 panes at their prompts and one `ptyra attach` view, in percent of one core over 10 s. The budget is 1%.
+- Idle: a server with 10 panes at their prompts and one `ptyra attach` view, in percent of one core over 60 s. The budget is 1%.
 
-The recorded numbers are in MILESTONES.md under M36. A number more than 20% worse than its recorded value fails the test. Idle is read from `ps` at 0.1% resolution, so one step more is not counted as worse. The test first waits, up to 10 minutes, for the machine's load average to fall under 4 per core, and fails if it does not: a number measured on a machine busier than that says nothing about the server.
+The recorded numbers are in MILESTONES.md under M36. A number more than 20% worse than its recorded value fails the test. Idle was recorded at 0.1% resolution, so up to 0.1% more is not counted as worse. The test first waits, up to 10 minutes, for the machine's load average to fall under 4 per core, and fails if it does not: a number measured on a machine busier than that says nothing about the server.
 
 Then, with 4 busy processes per core added and a grid client that never reads, nothing stalls: the 100 MB print finishes within 600 s, and key p99 stays under 250 ms. These are ceilings against a stall, not budgets. Under that load the pane's program waits its turn for the CPU, and the server cannot raise it: a foreground role and thread QoS were both tried and are not inherited by a child (MILESTONES.md, M36).
 
