@@ -2,12 +2,15 @@ name: Windows desktop
 on:
   push:
     branches: ['**']
+    paths-ignore: ['**/*.md', 'docs/**', 'site/**', 'reports/**', 'research_notes/**']
+  workflow_dispatch:
   workflow_call:
 permissions:
   contents: read
 jobs:
   guest:
-    if: github.ref_type != 'tag'
+    # Skipped on a private push, which skips the Windows job too: see build.yml.
+    if: github.ref_type != 'tag' && (github.event_name != 'push' || !github.event.repository.private)
     strategy:
       matrix:
         os: [ubuntu-22.04, ubuntu-22.04-arm]

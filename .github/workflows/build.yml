@@ -1,5 +1,12 @@
 name: Build and test
-on: [push]
+on:
+  push:
+    # Path filters do not apply to tags, so a release always builds.
+    paths-ignore: ['**/*.md', 'docs/**', 'site/**', 'reports/**', 'research_notes/**']
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 permissions:
   contents: read
 jobs:
@@ -7,7 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15, macos-15-intel]
+        # Private repositories pay for minutes, macOS at ten times the Linux rate.
+        # A private push builds Linux only. Tags, manual runs, and a public repository build all.
+        os: ${{ fromJSON((github.event.repository.private && github.ref_type != 'tag' && github.event_name == 'push') && '["ubuntu-22.04"]' || '["ubuntu-22.04","ubuntu-22.04-arm","macos-15","macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     env:
       # Ubuntu runner completion directories trigger an interactive compinit prompt.
