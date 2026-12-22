@@ -567,7 +567,8 @@ fn serve() -> ExitCode {
                 continue;
             }
             // A call can change any pane. The next pass runs at once and syncs them all.
-            called = true;
+            // An event poll only reads. Clients send one often, so it must not cost a pass.
+            called |= !is_event_poll(&line);
             // A model call can take seconds. It runs beside the loop so panes keep painting.
             // So can an install, and `git worktree add` in a big repository.
             if let Some(job) = bus.worktree_job(&line).or_else(|| bus.install_job(&line)) {
@@ -677,6 +678,13 @@ fn frame_after(line: &str) -> Option<String> {
         return None;
     }
     value["params"]["after"].as_str().map(str::to_string)
+}
+
+/// `events.subscribe` with a cursor, which reads the log and changes nothing.
+fn is_event_poll(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|value| {
+        value["method"] == "events.subscribe" && value["params"]["since"].is_u64()
+    })
 }
 
 fn frame_version(response: &str) -> Option<String> {
@@ -2876,5 +2884,23 @@ mod color_tests {
         assert_eq!(status_sgr("edit  exit 0"), "30;42");
         assert_eq!(status_sgr("running ls"), "30;46");
         assert_eq!(status_sgr("raw"), "97;44");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_an_event_poll_with_a_cursor_is_a_read() {
+        let poll = |line| super::is_event_poll(line);
+        assert!(poll(
+            r#"{"method":"events.subscribe","params":{"filter":"notifications","since":0}}"#
+        ));
+        assert!(!poll(
+            r#"{"method":"events.subscribe","params":{"filter":"notifications"}}"#
+        ));
+        assert!(!poll(
+            r#"{"method":"block.run","params":{"command":"events.subscribe","since":1}}"#
+        ));
+        assert!(!poll("not json"));
     }
 }

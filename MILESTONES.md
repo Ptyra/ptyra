@@ -789,7 +789,7 @@ Closing runs, 2026-12-08, after the rename to ptyra: three runs of `cargo test -
 
 The recorded values in the test stay 2.08 s, 3.57 ms, and 0.2%. The test fails a number that is over its budget or more than 20% worse than its recorded value, and every closing run passes. The faster key and idle samples stay off the pins: 3.57 ms is the worst of the shorter key test above, and the 6.34 ms run the same day is the noise those pins absorb.
 
-Idle, 2026-12-22, quiet machine: `ps` over 10 s was too coarse to see that idle had grown to 0.35 to 0.40% of a core, over the recorded 0.2%. The test now samples 60 s. A held `view.frame` whose frame did not change is answered at its deadline with the frame already built, not a second build, and idle is 0.18 to 0.22% in the next three runs. The recorded values are unchanged.
+Idle, 2026-12-22, quiet machine: `ps` over 10 s was too coarse to see that idle had grown to 0.35 to 0.40% of a core, over the recorded 0.2%. The test now samples 60 s. A held `view.frame` whose frame did not change is answered at its deadline with the frame already built, not a second build, and idle is 0.18 to 0.22% in the next three runs. An `events.subscribe` poll with a cursor no longer marks every held frame for a rebuild: with a view and two polls a second, as the desktop app sends, idle went from 0.55 to 0.34%. The recorded values are unchanged.
 
 ## M37 Terminal view navigation
 
