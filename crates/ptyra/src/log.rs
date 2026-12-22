@@ -242,6 +242,7 @@ impl Log {
     }
 
     pub fn append(&mut self, stream: Stream, bytes: &[u8]) {
+        let chunks = self.out_next;
         let mut rest = bytes;
         while !rest.is_empty() {
             self.ensure_room(stream);
@@ -250,8 +251,10 @@ impl Log {
             self.write_at_end(stream, &rest[..n]);
             rest = &rest[n..];
         }
-        if let Some(max) = self.cap {
-            self.retain(max, None);
+        if self.out_next != chunks {
+            if let Some(max) = self.cap {
+                self.retain(max, None);
+            }
         }
     }
 

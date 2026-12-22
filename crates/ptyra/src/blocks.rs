@@ -43,6 +43,8 @@ pub struct Block {
     typed_closed: bool,
     from_submit: bool,
     out_start: Option<usize>,
+    /// Where `C` ended: the first byte of the command's own output.
+    ran_at: Option<usize>,
     out_end: Option<usize>,
 }
 
@@ -64,6 +66,42 @@ impl Block {
     }
 }
 
+/// The newest bytes of a stream, by their offset in the whole stream.
+#[derive(Default)]
+pub(crate) struct Tail {
+    start: usize,
+    bytes: Vec<u8>,
+}
+
+impl Tail {
+    /// At least this much of the end is kept, and at most twice this is held.
+    pub(crate) const KEEP: usize = 4 * 1024 * 1024;
+
+    pub(crate) fn push(&mut self, bytes: &[u8]) {
+        self.bytes.extend_from_slice(bytes);
+        if self.bytes.len() > 2 * Self::KEEP {
+            let drop = self.bytes.len() - Self::KEEP;
+            self.bytes.drain(..drop);
+            self.start += drop;
+        }
+    }
+
+    pub(crate) fn start(&self) -> usize {
+        self.start
+    }
+
+    pub(crate) fn end(&self) -> usize {
+        self.start + self.bytes.len()
+    }
+
+    /// The bytes kept between two offsets, and the offset of the first one.
+    pub(crate) fn slice(&self, from: usize, to: usize) -> (usize, &[u8]) {
+        let from = from.clamp(self.start, self.end());
+        let to = to.clamp(from, self.end());
+        (from, &self.bytes[from - self.start..to - self.start])
+    }
+}
+
 pub struct Machine {
     buf: Vec<u8>,
     blocks: Vec<Block>,
@@ -71,7 +109,7 @@ pub struct Machine {
     host: Option<String>,
     cwd: Option<String>,
     ids: BlockIds,
-    pane_log: Vec<u8>,
+    pane_log: Tail,
     nonce: Option<String>,
     /// The last `A` offered `click_events=1`: a click at the prompt may move the cursor.
     click_events: bool,
@@ -98,7 +136,7 @@ impl Machine {
             host: None,
             cwd: None,
             ids,
-            pane_log: Vec::new(),
+            pane_log: Tail::default(),
             nonce: None,
             click_events: false,
             now_ms: None,
@@ -133,19 +171,30 @@ impl Machine {
         self.nonce = Some(nonce.to_string());
     }
 
-    pub fn pane_log(&self) -> &[u8] {
+    pub(crate) fn pane_log(&self) -> &Tail {
         &self.pane_log
     }
 
-    /// Bytes from the block's start through D. Bytes fed after D are not included.
+    /// The offset just after the marker being dispatched: `buf` holds what follows it.
+    fn marker_end(&self) -> usize {
+        self.pane_log.end() - self.buf.len()
+    }
+
+    /// Where the newest command's own output begins, after its echoed command line.
+    pub(crate) fn command_output(&self) -> usize {
+        self.blocks
+            .iter()
+            .rev()
+            .find_map(|block| block.ran_at)
+            .unwrap_or(0)
+    }
+
+    /// Bytes from the block's start through D, without any the pane no longer keeps.
     pub fn output(&self, id: &str) -> Option<Vec<u8>> {
         let block = self.blocks.iter().find(|block| block.id == id)?;
         let start = block.out_start?;
-        let end = block.out_end.unwrap_or(self.pane_log.len());
-        if start > end || end > self.pane_log.len() {
-            return None;
-        }
-        Some(self.pane_log[start..end].to_vec())
+        let end = block.out_end.unwrap_or(self.pane_log.end());
+        Some(self.pane_log.slice(start, end).1.to_vec())
     }
 
     /// Prompt, input, and running blocks end. Finished blocks stay finished.
@@ -189,7 +238,7 @@ impl Machine {
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
-        self.pane_log.extend_from_slice(bytes);
+        self.pane_log.push(bytes);
         self.buf.extend_from_slice(bytes);
         loop {
             let Some(start) = self.buf.windows(2).position(|pair| pair == [0x1b, b']']) else {
@@ -260,17 +309,19 @@ impl Machine {
 
     fn on_c(&mut self) {
         let now = self.now_ms;
+        let at = self.marker_end();
         if let Some(block) = self.live_mut() {
             if block.state == "input" {
                 block.started_ms = now;
                 block.state = "running";
+                block.ran_at = Some(at);
                 block.typed_closed = true;
             }
         }
     }
 
     fn on_d(&mut self, exit_code: Option<i32>) {
-        let end = self.pane_log.len();
+        let end = self.marker_end();
         let now = self.now_ms;
         if let Some(block) = self.live_mut() {
             if matches!(block.state, "input" | "running") {
@@ -321,7 +372,8 @@ impl Machine {
             meta: None,
             typed_closed: false,
             from_submit: false,
-            out_start: Some(self.pane_log.len()),
+            out_start: Some(self.pane_log.end()),
+            ran_at: None,
             out_end: None,
         });
     }
@@ -431,6 +483,7 @@ impl Machine {
             typed_closed: true,
             from_submit: false,
             out_start: None,
+            ran_at: None,
             out_end: None,
         });
         id

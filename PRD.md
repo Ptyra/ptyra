@@ -246,7 +246,7 @@ It addresses occupants by name and panes by id. It never addresses "the focused 
 - `block`: one block's text. Logical lines, carriage-return rewrites collapsed, soft wrap removed.
 - `scrollback`: only if the caller passes an explicit offset. There is no implicit "what the human is looking at."
 
-`output` on a block read accepts `head`, `tail`, `range`, or `collapsed` (progress lines collapsed, then head and tail) and a `max_bytes`. The budget is bytes. The server does not count model tokens and does not summarize with a model.
+`output` on a block read accepts `head`, `tail`, `range`, or `collapsed` (progress lines collapsed, then head and tail) and a `max_bytes`. The budget is bytes. The server does not count model tokens and does not summarize with a model. A read decodes at most 256 KiB of a block: past that, its first and last 128 KiB. A block ends at its finish marker, so the next prompt is not part of its output.
 
 Background writes after OSC 133 D stay in the pane log and are absent from `block.get`. Callers learn that from the block record (`output` ends at D) and can read the pane log separately.
 
@@ -354,7 +354,7 @@ Welcome          { proto, server_version, connection_id, caps_accepted }   # JSO
 type 1 Snapshot  { pane, seq, buffer: primary|alt, rows, palette }
 type 2 GridDiff  { pane, seq, base_seq, buffer, rows: [{ y, cells }] }
 type 3 Image     { pane, seq, id, row, col, format, width, height, bytes }  # `images` cap only
-type 7 Scrollback  u64 raw_off, then the raw output bytes from that offset  # not CBOR
+type 7 Scrollback  u64 raw_off, then the raw output bytes from that offset  # not CBOR. raw_off is later than asked when older bytes are gone
 ```
 
 Types 1 to 3 are CBOR. `buffer` is mandatory on `Snapshot` and `GridDiff`. A diff that does not name primary versus alternate will paint vim over the shell.
@@ -369,7 +369,7 @@ Borrowed from mosh's state model, on a reliable ordered stream. Sequence numbers
 - `base_seq` is the last seq that client acked. At most one diff is in flight.
 - If the client lags, reconnects, or the pending diff is larger than a snapshot, the server sends `Snapshot` and drops the dirty frame.
 - The PTY thread updates the frame and a dirty bit. A per-client writer does a bounded try-send. A full queue sets `needs_snapshot`.
-- Memory is one grid per pane plus one dirty frame per client, plus a capped image side table when images exist. Image payloads are never stored in cells.
+- Memory is one grid per pane, the newest 4 to 8 MiB of its output for block reads and again for scrollback pulls, plus one dirty frame per client, plus a capped image side table when images exist. Image payloads are never stored in cells.
 
 Scrollback is pull. Clients request a range. The server never streams history to keep a slow client current.
 
@@ -392,7 +392,7 @@ Row diffs are run-length spans of identical style, including underline and link.
 
 The server owns the palette (OSC 4/10/11) and sends it with the snapshot, and with a diff when it changes. Two clients of one pane render the same colors.
 
-Unicode width follows the emulator, with a legacy `wcwidth` mode for applications that hard-code the old widths. A private `TERM` that remote hosts do not have is a bug. The local emulator is correct on purpose, and the terminfo entry is installed the way `kitten ssh` installs one. That install must not become a remote shell wrapper.
+Unicode width follows the emulator. A private `TERM` that remote hosts do not have is a bug. The local emulator is correct on purpose, and the terminfo entry is installed the way `kitten ssh` installs one. That install must not become a remote shell wrapper.
 
 ### Modern VT (M33)
 
@@ -401,7 +401,7 @@ The emulator is `libghostty-vt` `vt-1.0.2` (section 15). `scripts/libghostty-vt.
 - Grid frames. A grid socket frame carries the cells of the pane that client shows (the primary pane, or a bound view's shown pane, M40): text, width, foreground, bold, underline style and color, and link.
 - Replies. The emulator answers what a program asks a terminal (cursor position, mode reports, device attributes, color queries). The server writes each reply to that pane's PTY from the main loop, never from the PTY reader. A reply is the terminal's own input: it ignores the lease, it is not a submit, and `pty_in` gets a `terminal` record with its offset and length.
 - Synchronized output. While a pane has mode 2026 set, the server holds that pane's grid frames for up to 150 ms. The reset or the deadline releases one frame. The PTY reader still does not wait.
-- Grapheme clusters. Each pane's emulator starts with mode 2027 on, as Ghostty does, so a cluster (ZWJ emoji, a flag, a skin tone) is one width-2 cell and its spacer. No bytes go to the program for this. A program that resets 2027 gets per-code-point widths. The M11 `wcwidth` mode stays a client choice.
+- Grapheme clusters. Each pane's emulator starts with mode 2027 on, as Ghostty does, so a cluster (ZWJ emoji, a flag, a skin tone) is one width-2 cell and its spacer. No bytes go to the program for this. A program that resets 2027 gets per-code-point widths.
 - Links. OSC 8 sets the cell `link`. `view.frame` lists the link spans of the text it sends as `links: [{row, start, end, url}]`, in character offsets of that row. The terminal view writes them back as OSC 8, without control characters, so the host terminal opens a link only on its own modifier click. In the native view a plain click opens nothing. Nothing opens a link by itself.
 - Progress. OSC 9;4 is pane state, shown on that pane in the tree as `progress: {state, value}` or `null`. It is not a notice.
 - Colors and appearance. OSC 10, 11, and 12 queries are answered from the server palette. A client reports its appearance with `view.attach { secret, appearance }` or `view.appearance { client, token, appearance }`, `light` or `dark`. Mode 2031 and DSR 996 report the appearance of the focused view. With no report, DSR 996 gets no answer, as `unknown` gets no guess elsewhere.
@@ -608,7 +608,7 @@ Lookup order inside a pane is `(pane_id, out_start)`, not ULID order. Indexes fo
 
 Derived text is cached beside the block when produced. It is logical lines from the emulator with carriage-return rewrites collapsed and soft wrap removed, so a resize does not change what search returns. Fullscreen blocks are not decoded. v1 search can scan this cache. FTS5 is a later index over `command_typed` plus a capped decoded prefix, and it must not use a contentless table pointed at a column that does not exist.
 
-Retention is a size cap and an age cap per pane. Dropping a chunk sets `output_available = 0` and clears offsets on blocks whose bytes lived only there. A pin copies that byte range into a retained object, then the ring may drop the original chunk. A pin does not pin neighboring blocks by sharing a chunk.
+Retention is a size cap: `pty_out` keeps the newest 256 MiB across panes. Dropping a chunk sets `output_available = 0` and clears offsets on blocks whose bytes lived only there. A pin copies that byte range into a retained object, then the ring may drop the original chunk. A pin does not pin neighboring blocks by sharing a chunk.
 
 Export to asciicast is a tool over the output log. The on-disk format is the chunk table, not asciicast JSON.
 
@@ -707,7 +707,7 @@ view.image            { client, id, pane? }
 events.subscribe      { filter, since? }       # blocks, occupants, asks, notifications, layout, extensions
 ```
 
-`pane.wait_for` with `regex` runs against derived text, never raw ANSI, and uses a linear-time matcher. `until: block` requires `block_id`. `until: idle_ms` is a quiet-period on the output log and does not imply the occupant is idle.
+`pane.wait_for` with `regex` runs against derived text, never raw ANSI, and uses a linear-time matcher. It reads the output of the newest command from its start, not the echoed command line, and then each new line as it arrives. `until: block` requires `block_id`. `until: idle_ms` is a quiet-period on the output log and does not imply the occupant is idle.
 
 `events.subscribe` filter values are `blocks`, `occupants`, `asks`, `notifications`, `layout`, and `extensions` (M50: an extension was installed, uninstalled, enabled, disabled, reloaded, or changed state). There is no `approvals` alias. Asks are the approval object. A `notifications` entry is `{kind, pane, ...}` (M43): `{kind: "ask", pane, ask, prompt}`, `{kind: "failed", pane, block, command, exit}`, `{kind: "done", pane, name}` for an occupant, and `{kind: "agent", pane, name, state}` for a reported agent that became `blocked` or `done`.
 
@@ -753,7 +753,7 @@ Seen-state is per connection, not a field on the occupant row.
 
 M33 adds modern VT behavior, so M32 measures the emulator again before M33 builds on it. The candidates are `vt100` 0.18.1 (the current one), `alacritty_terminal` (the newest release on crates.io), and `libghostty-vt` `vt-1.0.2` through its C ABI, which its header declares stable from 1.0. `libghostty-vt` builds only with Zig 0.17 or later.
 
-One fixture suite in `crates/emu-spike` runs against every candidate. It has the four M1 fixtures and one fixture per M33 check. Each fixture is `pass`, `fail`, or `none`. `none` means the engine keeps no state and sends no reply for it, so the server would have to add it beside the engine, as M30 added Kitty graphics. Fixtures are in two groups:
+One fixture suite in `crates/emu-spike` ran against every candidate. The crate was removed on 2026-12-21, after the decision; commit 7129803 has it. It has the four M1 fixtures and one fixture per M33 check. Each fixture is `pass`, `fail`, or `none`. `none` means the engine keeps no state and sends no reply for it, so the server would have to add it beside the engine, as M30 added Kitty graphics. Fixtures are in two groups:
 
 - Cell fixtures: grapheme clusters (ZWJ emoji, a flag, a skin tone, mode 2027), OSC 8 links in the cell, and SGR 58 and 59 underline colors. These cannot be added beside the engine without parsing every byte twice.
 - Side fixtures: mode 2026, OSC 9;4, OSC 10 to 12 queries, mode 2031 and DSR 996, OSC 22, and the kitty keyboard flags. The server can track these from the byte stream, as it tracks OSC 133.
@@ -779,7 +779,7 @@ Result, 2026-12-07. The fixture table is in MILESTONES.md under M32.
 | Throughput, MB/s, three release runs | 58.9, 52.1, 44.7 | 111.1, 103.4, 97.5 | 100.1, 88.9, 186.3 |
 | Builds with | cargo | cargo | Zig 0.17.0, then cargo links the static library |
 
-Rules 1 and 2 keep all three. Rule 3 picks `libghostty-vt`: 4 cell passes against 3 and 0. Rule 4 holds: the C ABI gives cell text and width, bold, underline, foreground color, cursor position, alternate screen, mouse tracking, and unwrapped text. It has no scroll callback. A tracked grid reference follows the scroll instead, which is what the M30 image anchor uses the callback for, and `crates/emu-spike/tests/fixtures.rs` checks that.
+Rules 1 and 2 keep all three. Rule 3 picks `libghostty-vt`: 4 cell passes against 3 and 0. Rule 4 holds: the C ABI gives cell text and width, bold, underline, foreground color, cursor position, alternate screen, mouse tracking, and unwrapped text. It has no scroll callback. A tracked grid reference follows the scroll instead, which is what the M30 image anchor uses the callback for, and the fixtures checked that.
 
 Two notes on the measurement:
 

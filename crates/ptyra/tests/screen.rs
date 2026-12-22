@@ -1,11 +1,10 @@
 use ptyra::Screen;
 
 #[test]
-fn raw_log_keeps_osc_133_and_the_row_shows_the_text() {
+fn osc_133_is_not_drawn() {
     let mut screen = Screen::new(8, 20);
     let bytes = b"\x1b]133;A\x07ready";
     screen.feed(bytes);
-    assert_eq!(screen.raw(), bytes);
     assert_eq!(screen.row(0), "ready");
 }
 

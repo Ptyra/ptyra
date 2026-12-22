@@ -32,9 +32,13 @@ fn an_image_goes_to_the_side_table_and_not_to_cells() {
     let mut plain = Screen::new(6, 20);
     plain.feed(b"before\r\nafter");
     let mut screen = Screen::new(6, 20);
-    screen.feed(b"before\r\n");
-    screen.feed(&apc("a=T,f=100,i=7,s=2,v=3", &PNG));
-    screen.feed(b"after");
+    let bytes = [
+        &b"before\r\n"[..],
+        &apc("a=T,f=100,i=7,s=2,v=3", &PNG),
+        b"after",
+    ]
+    .concat();
+    screen.feed(&bytes);
     assert_eq!(rows(&screen, 6), rows(&plain, 6));
 
     let images = screen.images();
@@ -47,7 +51,7 @@ fn an_image_goes_to_the_side_table_and_not_to_cells() {
     );
     assert_eq!((image.row, image.col), (1, 0));
 
-    let derived = ptyra::derived_text(screen.raw(), 20, false).unwrap();
+    let derived = ptyra::derived_text(&bytes, 20, false).unwrap();
     assert!(
         derived.contains("before") && derived.contains("after"),
         "{derived}"

@@ -3,7 +3,7 @@
 // The agents are scripted stand-ins (agent.sh); the panes, borders, questions
 // and answers are the real app.
 //
-// Needs: cargo build --bin ptyra --bin ptyra-browser, npm --prefix web run build,
+// Needs: cargo build --bin ptyra, cargo build --manifest-path extensions/browser/Cargo.toml, npm --prefix web run build,
 // Google Chrome, and ffmpeg for the video.
 // Run: node site/demo/stage.mjs [--video]
 import { spawn, execFileSync } from "node:child_process";

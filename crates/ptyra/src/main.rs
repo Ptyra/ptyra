@@ -829,7 +829,7 @@ fn on_client_line(hub: &GridHub, id: &str, line: &str) {
         .get("max_bytes")
         .and_then(|max| max.as_u64())
         .unwrap_or(0);
-    let bytes = {
+    let (raw_off, bytes) = {
         let grid = hub.grid.lock().expect("grid");
         let Some(pane) = grid.pane_for(id) else {
             return;

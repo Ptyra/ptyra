@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ptyra::blocks::Machine;
 use ptyra::integrate::ShellHooks;
-use ptyra::{derived_text, Desk, KeyResult, Live, Log};
+use ptyra::{derived_text, KeyResult, Live, Log};
 
 #[test]
 fn command_typed_is_submit_or_the_keys_between_b_and_c() {
@@ -146,7 +146,6 @@ fn a_remote_shell_is_not_wrapped() {
     let hint = ShellHooks::remote_oneliner();
     assert!(hint.contains("133"));
     assert!(!hint.contains("ssh"));
-    assert_eq!(Desk::remote_command("ssh host"), "ssh host");
 }
 
 #[path = "support/temp.rs"]

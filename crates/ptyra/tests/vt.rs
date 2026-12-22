@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use ptyra::frame::{decode_all, Color, ServerFrame, WireCell};
-use ptyra::{glyph_width, Desk, Screen, WidthMode};
+use ptyra::Screen;
 
 // Every program below spells its visible text in octal escapes, so the echoed
 // command line never contains the text a check looks for.
@@ -102,31 +102,10 @@ fn a_grapheme_cluster_is_one_wide_cell() {
     );
 }
 
-/// The native view opens a link only on a click with a modifier.
+/// A program that resets 2027 gets per-code-point widths.
 #[test]
-fn the_native_view_opens_a_link_only_with_a_modifier() {
-    let mut desk = Desk::new();
-    let me = desk.attach();
-    desk.feed(b"\x1b]8;;https://x.test\x1b\\Link\x1b]8;;\x1b\\ plain");
-    assert_eq!(desk.click_cell(me, 0, 1, false), None);
-    assert_eq!(
-        desk.click_cell(me, 0, 1, true).as_deref(),
-        Some("https://x.test")
-    );
-    assert_eq!(
-        desk.click_cell(me, 0, 6, true),
-        None,
-        "no link on that cell"
-    );
-    assert!(desk.written().is_empty(), "a click writes nothing");
-}
-
-/// Cluster widths are the emulator's. The M11 `wcwidth` mode is still the client's choice.
-#[test]
-fn the_wcwidth_mode_still_works_beside_clusters() {
+fn a_program_can_turn_clusters_off() {
     let thumbs = "\u{1F44D}\u{1F3FD}";
-    assert_eq!(glyph_width(thumbs, WidthMode::Emulator), 2);
-    assert_eq!(glyph_width(thumbs, WidthMode::Wcwidth), 1);
     let mut screen = Screen::new(2, 10);
     screen.feed(b"\x1b[?2027l");
     screen.feed(format!("A{thumbs}B").as_bytes());

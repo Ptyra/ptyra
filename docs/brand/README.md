@@ -24,5 +24,3 @@ The tile stays dark on both backgrounds. Keep the panes in this order: free top 
 | Needs attention | `#ff5263` |
 
 The website, in `site/`, uses Schibsted Grotesk for text and JetBrains Mono for code. Both are under the SIL Open Font License, which is included in `site/fonts/`.
-
-`options/` holds the four directions that were considered.

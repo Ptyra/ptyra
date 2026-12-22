@@ -1,17 +1,19 @@
 //! The line the live terminal is editing, and the status row under the grid.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::agents::valid_name;
 use crate::blocks::{Block, BlockIds, Machine};
 use crate::gate::{Gate, Kind};
 
 const NATIVE: &str = "native";
 const API: &str = "api";
+/// The most output one block read or one wait pass decodes. More would stall the main loop.
+const READ_CAP: usize = 256 * 1024;
 
 /// How many commands the screen keeps above the status line.
 pub const HISTORY_ROWS: usize = 3;
@@ -55,7 +57,8 @@ enum WaitKind {
     Block(String),
     Exit,
     Idle(u64),
-    Regex(String),
+    /// The pattern, and the output offset still to be read.
+    Regex(String, Cell<usize>),
     Occupant(String),
 }
 
@@ -483,7 +486,10 @@ impl Live {
                 if linear_match(pattern, "").is_err() {
                     return Some(Err(rpc_error(&id, "Rejected")));
                 }
-                WaitKind::Regex(pattern.to_string())
+                WaitKind::Regex(
+                    pattern.to_string(),
+                    Cell::new(self.machine.command_output()),
+                )
             }
             "block" => {
                 let block_id = params
@@ -660,13 +666,9 @@ impl Live {
                     None
                 }
             }
-            WaitKind::Regex(pattern) => {
-                let text = self.derived_log();
-                match linear_match(pattern, &text) {
-                    Ok(true) => Some(json!({"until": "regex", "ready": true})),
-                    _ => None,
-                }
-            }
+            WaitKind::Regex(pattern, from) => self
+                .output_matches(pattern, from)
+                .then(|| json!({"until": "regex", "ready": true})),
             WaitKind::Occupant(name) => {
                 let occupant = self
                     .occupants
@@ -1023,12 +1025,11 @@ impl Live {
                 let Some(offset) = params.get("raw_off").and_then(|offset| offset.as_u64()) else {
                     return Err("Rejected");
                 };
-                let log = self.machine.pane_log();
-                let start = (offset as usize).min(log.len());
-                let raw = String::from_utf8_lossy(&log[start..]);
+                let (start, bytes) = self.machine.pane_log().slice(offset as usize, usize::MAX);
+                let raw = String::from_utf8_lossy(bytes);
                 Ok(json!({
                     "target": "scrollback",
-                    "raw_off": offset,
+                    "raw_off": start,
                     "text": clip(&raw, max),
                 }))
             }
@@ -1075,17 +1076,54 @@ impl Live {
             .iter()
             .find(|block| block.id == id)
             .ok_or("Rejected")?;
+        if block.fullscreen {
+            return Ok(String::new());
+        }
         let bytes = self.machine.output(id).unwrap_or_default();
-        Ok(crate::derived_text(&bytes, 80, block.fullscreen).unwrap_or_default())
+        if bytes.len() <= READ_CAP {
+            return Ok(crate::logical_text(&bytes, 80));
+        }
+        // The two ends, from and to a line, so no escape sequence is cut.
+        let (head, tail) = (&bytes[..READ_CAP / 2], &bytes[bytes.len() - READ_CAP / 2..]);
+        let head_end = head
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(head.len(), |n| n + 1);
+        let tail_start = tail.iter().position(|b| *b == b'\n').map_or(0, |n| n + 1);
+        Ok(format!(
+            "{}\n{}",
+            crate::logical_text(&head[..head_end], 80),
+            crate::logical_text(&tail[tail_start..], 80)
+        ))
     }
 
-    fn derived_log(&self) -> String {
-        let fullscreen = self
+    /// Whether output from `from` on matches. A miss moves `from` to the last line,
+    /// which may still grow, so a poll reads only what is new.
+    fn output_matches(&self, pattern: &str, from: &Cell<usize>) -> bool {
+        if self
             .machine
             .blocks()
             .iter()
-            .any(|block| block.fullscreen && block.state == "running");
-        crate::derived_text(self.machine.pane_log(), 80, fullscreen).unwrap_or_default()
+            .any(|block| block.fullscreen && block.state == "running")
+        {
+            return false;
+        }
+        let log = self.machine.pane_log();
+        loop {
+            let (start, bytes) = log.slice(from.get(), from.get().max(log.start()) + READ_CAP);
+            if linear_match(pattern, &crate::logical_text(bytes, 80)) == Ok(true) {
+                return true;
+            }
+            let more = start + bytes.len() < log.end();
+            let line = bytes
+                .iter()
+                .rposition(|b| matches!(b, b'\n' | b'\r'))
+                .map(|n| n + 1);
+            from.set(start + line.unwrap_or(if more { bytes.len() } else { 0 }));
+            if !more {
+                return false;
+            }
+        }
     }
 
     fn finish_run(
@@ -1776,6 +1814,15 @@ fn parse_choices(value: Option<&Value>, max_keys: usize) -> Result<Vec<(String, 
         choices.push((label.to_string(), keys.to_string()));
     }
     Ok(choices)
+}
+
+/// An occupant's name: `[a-z][a-z0-9_-]{0,31}`.
+fn valid_name(name: &str) -> bool {
+    name.len() <= 32
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
 #[cfg(test)]

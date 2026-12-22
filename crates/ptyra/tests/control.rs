@@ -314,6 +314,51 @@ fn wait_for_exit_idle_and_regex_use_the_output_log() {
     assert!(rejected.contains("Rejected"), "{rejected}");
 }
 
+/// Long output: a tail is the end, and a wait sees text far into the output.
+#[test]
+fn a_long_block_reads_its_end_and_a_regex_sees_new_output() {
+    let mut bus = Bus::open();
+    let pane = bus.primary().to_string();
+    running(&mut bus, &pane, "echo NOW");
+    let wait = |bus: &mut Bus, timeout: u64| {
+        let request = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"pane.wait_for","params":{{"pane":"{pane}","until":"regex","pattern":"NOW","timeout":{timeout}}}}}"#
+        );
+        bus.start_wait(&request, false, false).unwrap()
+    };
+    let Ok(Wait::Pending(pending)) = wait(&mut bus, 60_000) else {
+        panic!("the command line is not its output");
+    };
+    bus.feed(&pane, b"FIRST\r\n");
+    for i in 0..200_000 {
+        bus.feed(&pane, format!("line {i}\r\n").as_bytes());
+        if i % 50_000 == 0 {
+            assert!(bus.poll_wait(&pending, false, false).is_none());
+        }
+    }
+    bus.feed(&pane, b"\x1b[31mN");
+    assert!(bus.poll_wait(&pending, false, false).is_none());
+    bus.feed(&pane, b"OW\x1b[0m\r\nLAST\r\n");
+    assert!(bus.poll_wait(&pending, false, false).is_some());
+
+    // The next prompt can arrive with the finish marker. It is not this command's output.
+    bus.feed(&pane, b"\x1b]133;D;0\x07\x1b]133;A\x07next$ \x1b]133;B\x07");
+    let mut read = |mode: &str| {
+        let request = format!(
+            r#"{{"jsonrpc":"2.0","id":2,"method":"block.get","params":{{"id":"1","output":{{"mode":"{mode}","max_bytes":12}}}}}}"#
+        );
+        bus.call(&request, false, false).0
+    };
+    let tail = read("tail");
+    assert!(tail.contains("LAST") && !tail.contains("next$"), "{tail}");
+    let head = read("head");
+    assert!(head.contains("FIRST"), "{head}");
+    assert!(
+        wait(&mut bus, 0).is_ok(),
+        "text printed before the wait counts"
+    );
+}
+
 #[test]
 fn block_run_wait_times_out_while_the_command_keeps_running() {
     let mut bus = Bus::open();
@@ -527,6 +572,24 @@ fn occupant_start_waits_for_a_report_and_does_not_create_layout() {
 }
 
 #[test]
+fn an_occupant_leaves_the_list_when_its_process_exits() {
+    let mut bus = Bus::open();
+    let pane = bus.primary().to_string();
+    prompt(&mut bus, &pane);
+    let start = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"occupant.start","params":{{"pane":"{pane}","name":"codex","command":"sleep 0.3","timeout":60000}}}}"#
+    );
+    assert!(bus.start_wait(&start, false, false).unwrap().is_ok());
+    let list = r#"{"jsonrpc":"2.0","id":2,"method":"occupant.list","params":{}}"#;
+    assert!(bus.call(list, false, false).0.contains("codex"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while bus.call(list, false, false).0.contains("codex") {
+        assert!(std::time::Instant::now() < deadline, "still listed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn an_ask_freezes_that_occupants_pane_and_the_answer_stays_off_the_pty() {
     let mut bus = Bus::open();
     let left = bus.primary().to_string();
@@ -594,6 +657,12 @@ fn an_ask_freezes_that_occupants_pane_and_the_answer_stays_off_the_pty() {
     );
     assert!(focus.contains("Rejected"), "{focus}");
     assert!(focus_bytes.is_empty());
+    let resize = format!(
+        r#"{{"jsonrpc":"2.0","id":7,"method":"pane.resize","params":{{"pane":"{left}","rows":9,"cols":9}}}}"#
+    );
+    let (resize, resize_bytes) = bus.call(&resize, false, false);
+    assert!(resize.contains("Rejected"), "{resize}");
+    assert!(resize_bytes.is_empty());
     let (keys, key_bytes) = bus.call(
         &format!(
             r#"{{"jsonrpc":"2.0","id":8,"method":"pane.send_keys","params":{{"pane":"{left}","keys":"yes"}}}}"#

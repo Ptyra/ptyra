@@ -30,14 +30,11 @@ pub fn desktop_state_dir() -> std::path::PathBuf {
     state
 }
 
-mod agents;
 pub mod blocks;
 mod bus;
 pub mod extensions;
 mod worktree;
 pub use bus::WorktreeFinish;
-mod chrome;
-mod client;
 pub mod frame;
 mod gate;
 mod ghostty;
@@ -51,21 +48,14 @@ mod log;
 mod model;
 mod pty;
 pub mod report;
-mod session;
 pub use bus::{Bus, ExtCmd};
-pub use chrome::{AskRow, Notice, TreePane, Workspace};
-pub use client::{Desk, HistoryRow, SearchHit};
 pub use gate::{Gate, Kind};
-pub use grid::{
-    bind_user_socket, bind_user_socket_with, dump_rpc, glyph_width, Fault, Flushed, Grid, Welcome,
-    WidthMode,
-};
+pub use grid::{bind_user_socket, bind_user_socket_with, Fault, Flushed, Grid, Welcome};
 pub use index::Index;
 pub use layout::Layout;
 pub use live::{Live, PendingWait, Wait};
 pub use log::{KeyResult, Log, Stream};
 pub use pty::{interactive, OutEvent, PtyPane, Wake};
-pub use session::{Busy, Session};
 
 /// Block text for search. A fullscreen block is skipped.
 const DERIVED_CAP: usize = 4096;
@@ -79,9 +69,25 @@ pub fn derived_text(bytes: &[u8], cols: u16, fullscreen: bool) -> Option<String>
     } else {
         bytes
     };
-    let mut screen = Screen::new(24, cols);
-    screen.feed(bytes);
-    Some(screen.logical_text())
+    Some(logical_text(bytes, cols))
+}
+
+/// What `bytes` print, as logical lines: rewrites collapsed, soft wrap removed.
+pub(crate) fn logical_text(bytes: &[u8], cols: u16) -> String {
+    // The emulator forgets lines past its scrollback, so a long text goes in groups of lines.
+    // ponytail: a program that moves the cursor up across a group is not joined.
+    let mut out = String::new();
+    let mut lines = bytes.split_inclusive(|byte| *byte == b'\n').peekable();
+    while lines.peek().is_some() {
+        let group: Vec<u8> = lines.by_ref().take(1000).flatten().copied().collect();
+        let mut screen = Screen::new(24, cols);
+        screen.feed(&group);
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&screen.logical_text());
+    }
+    out
 }
 
 /// `bytes` random bytes from the OS as lowercase hex, or `None` if it cannot read them.
@@ -175,7 +181,6 @@ pub struct Screen {
     saved_primary: Option<PrimaryHistory>,
     rows: u16,
     cols: u16,
-    raw: Vec<u8>,
     graphics: kitty::Graphics,
     reports: report::Splitter,
     /// The size owner's appearance: `Some(true)` dark. `None` is unknown.
@@ -380,7 +385,6 @@ impl Screen {
             saved_primary: None,
             rows,
             cols,
-            raw: Vec::new(),
             graphics: kitty::Graphics::default(),
             reports: report::Splitter::default(),
             appearance: None,
@@ -493,7 +497,6 @@ impl Screen {
     /// Kitty graphics commands go to the side table. OSC 7701 reports are dropped.
     /// Everything else goes to the emulator.
     pub fn feed(&mut self, bytes: &[u8]) {
-        self.raw.extend_from_slice(bytes);
         let mut clean = Vec::new();
         for part in self.reports.scan(bytes) {
             if let report::Part::Text(text) = part {
@@ -708,10 +711,6 @@ impl Screen {
     /// The emulator's answers to the program's queries since the last take (M33).
     pub fn take_replies(&mut self) -> Vec<u8> {
         self.term.take_replies()
-    }
-
-    pub fn raw(&self) -> &[u8] {
-        &self.raw
     }
 
     pub fn row(&self, row: u16) -> String {

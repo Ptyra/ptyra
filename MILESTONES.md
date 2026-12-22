@@ -107,7 +107,7 @@ Status: done. 2026-12-02.
 
 Status: done. 2026-12-02.
 
-Proof: `cargo test -p emu-spike`, `tests/pty.rs`, `tests/frame.rs`, `tests/blocks.rs`, `tests/submit.rs`, `tests/rpc.rs`, `tests/screen.rs`.
+Proof: `tests/pty.rs`, `tests/frame.rs`, `tests/blocks.rs`, `tests/live.rs`, `tests/control.rs`, `tests/screen.rs`. The emulator spike was in `crates/emu-spike` until commit 7129803.
 
 Prove the server, not the GUI. Do these in order. Each check is the test named in PRD section 17 where one exists.
 
@@ -135,7 +135,7 @@ Proof: `tests/durability.rs`, `tests/derived.rs`.
 
 Status: done. 2026-12-02.
 
-Proof: `tests/agents.rs`.
+Proof: `tests/control.rs`, `tests/live.rs`, `tests/approval.rs`, `tests/notices.rs`.
 
 - [x] An occupant name is unique, matches `[a-z][a-z0-9_-]{0,31}`, and clears when that process exits.
 - [x] `blocked` means that occupant has an open ask. `working`, `idle`, and `done` are whatever the agent client reported. Anything else stays `unknown`.
@@ -148,7 +148,7 @@ Proof: `tests/agents.rs`.
 
 Status: done. 2026-12-02.
 
-Proof: `tests/client.rs`.
+Proof: `tests/native.rs`, `tests/tty_view.rs`, `tests/detach.rs`, and `every_shell_reports_blocks_cwd_and_a_verified_command` for `TERM`.
 
 - [x] A native client attaches, renders the grid, and keeps its own scroll position. Scrollback is pulled by uncompressed offset.
 - [x] Mouse selection is a client gesture. Mouse reporting still reaches the program when the program asked for it.
@@ -161,7 +161,7 @@ Proof: `tests/client.rs`.
 
 Status: done. 2026-12-02.
 
-Proof: `tests/prompt.rs`, `tests/live.rs`.
+Proof: `tests/live.rs`, `tests/tty_view.rs`, `tests/notices.rs`.
 
 - [x] The editor is on screen only when the shell is at a prompt, the alternate screen is off, and mouse tracking is off. Tab, history, and vi-mode stay with the shell.
 - [x] With no OSC 133, or with mouse tracking on, the editor is absent and keys reach the PTY.
@@ -261,18 +261,18 @@ Proof: `tests/grid.rs`.
 - [x] Handshake is `Hello` then `Welcome`. `proto` is a major version. A major mismatch closes that connection with an error and does not restart the server.
 - [x] A direct connection records the peer uid. `token` is required when the server cannot read a peer credential. Welcome does not include the workspace list.
 - [x] Capabilities gate image frames and the kitty keyboard protocol only. Every client gets the same cell model. Hyperlinks, underline styles, and truecolor are always present.
-- [x] Every mutating client message carries `req_id`. Errors include `Busy`, `NoIntegration`, `Rejected`, `UnknownPane`, and `ProtocolMismatch`.
-- [x] `BlockEvent`, `AgentState`, `AskEvent`, and `Notify` carry `grid_seq`. A client holds them until it has applied that sequence.
+- [x] Withdrawn 2026-12-21: only a test stand-in did this. Control calls carry a JSON-RPC `id` (PRD section 10). Was: Every mutating client message carries `req_id`. Errors include `Busy`, `NoIntegration`, `Rejected`, `UnknownPane`, and `ProtocolMismatch`.
+- [x] Withdrawn 2026-12-21: only a test stand-in did this. The events are on `events.subscribe`. Was: `BlockEvent`, `AgentState`, `AskEvent`, and `Notify` carry `grid_seq`. A client holds them until it has applied that sequence.
 - [x] Per client the server stores the last acked seq and one dirty frame. Diffs merge and flush at about 60 Hz. At most one diff is in flight. A lag, a reconnect, or an oversized diff becomes a snapshot, and the PTY thread does not block.
 - [x] Scrollback is pull by uncompressed `raw_off`. The server does not stream history to keep a slow client current.
-- [x] A cell carries the emulator's text and width, colors, attributes, underline style, and an optional link. A run does not split a wide glyph. Unicode width follows the emulator, with a legacy `wcwidth` mode for applications that hard-code the old widths. The server owns the palette. There is no client-side echo prediction.
+- [x] A cell carries the emulator's text and width, colors, attributes, underline style, and an optional link. A run does not split a wide glyph. Unicode width follows the emulator, and the legacy `wcwidth` mode was withdrawn on 2026-12-21: no client could choose it. The server owns the palette. There is no client-side echo prediction.
 - [x] Both sockets are mode `0600` and owned by the user. A debug dump of either encoding is JSON. serde does not deny unknown fields.
 
 ## M12 Human client
 
 Status: done. 2026-12-02. PRD section 7 beyond the M4 grid proofs and the M5 editor proofs.
 
-Proof: `tests/human.rs`.
+Proof: `tests/native.rs`, `tests/tty_view.rs`, `tests/notices.rs`, `tests/shells.rs`.
 
 - [x] The native client shows the workspace tree, the panes, and occupant names. `unknown` is labeled unknown, not idle.
 - [x] New tab, rename, resize, and copy are on-screen actions. None is a prefix chord, and none requires a config file or a plugin. The local client has no second keymap.
@@ -455,7 +455,7 @@ Decided 2026-12-07, recorded in PRD section 13:
 - The bytes for each choice are declared by whoever opens the ask: `ask.open` carries `choices: [{"label", "keys"}]`. The server never guesses bytes from the screen or the label.
 - The answer write ignores the input lease. Every control connection shares one lease identity (`api`), so a lease cannot tell the asking agent from anyone else, and an open ask already returns `Busy` for every other submit path on that pane.
 
-Proof: `tests/approval.rs` (six unit checks on `Live` and one end-to-end run where a real program in the pane reads the keys), plus `tests/agents.rs`, `tests/control.rs`, and `tests/live.rs` still passing.
+Proof: `tests/approval.rs` (six unit checks on `Live` and one end-to-end run where a real program in the pane reads the keys), plus `tests/control.rs` and `tests/live.rs` still passing.
 
 Tasks, in order. Each one is checked off when its check passes.
 
@@ -638,8 +638,8 @@ Tasks, in order:
 - [x] T3. `Screen` runs on `libghostty-vt`. Image anchors use tracked cells. Replies reach the PTY from the main loop. Check: every earlier test passes. Done 2026-12-07: `vt100` is gone from `ptyra`; all 48 test binaries pass. The scroll count behind M30 image anchors comes from a tracked bottom-row cell per fed chunk. `tests/vt.rs` has a program read its DSR 6 reply through a real pane; it times out with the reply path removed. `pty_in` gets a `terminal` record for each reply.
 - [x] T4. `tests/vt.rs` fails for the M33 checks. Done 2026-12-07: 8 of the first 10 failed, each for its missing feature; the reply check and the unknown-appearance check already held.
 - [x] T5. Synchronized output holds frames, capped at 150 ms. The grid socket now carries the primary pane's real cells (it carried one cell with the last line before), so the hold is visible there. The hold is checked and the snapshot built under one screen lock, from the time the emulator saw mode 2026. A first version checked and built under separate locks; `tests/vt.rs` caught a half frame in 1 of 17 runs, and 25 runs after the fix were clean.
-- [x] T6. Grapheme clusters, mode 2027, and the `wcwidth` mode. Mode 2027 is fed to the emulator at pane start; no bytes go to the program.
-- [x] T7. SGR 58 and 59 and OSC 8 in the cell, link spans in `view.frame`, OSC 8 passthrough in the terminal view. The native view model `Desk` opens a link only on `click_cell` with a modifier. The Cocoa window still draws a summary, not cells, so it has no link to click.
+- [x] T6. Grapheme clusters, mode 2027, and per-code-point widths when a program resets it. Mode 2027 is fed to the emulator at pane start; no bytes go to the program.
+- [x] T7. SGR 58 and 59 and OSC 8 in the cell, link spans in `view.frame`, OSC 8 passthrough in the terminal view. The Cocoa window still draws a summary, not cells, so it has no link to click.
 - [x] T8. OSC 9;4 in the tree, OSC 22 to the focused client. This found a bug from before M33: the marker scanner in `blocks.rs` ended an OSC at the first BEL even after an ST, so an ST-terminated OSC printed just before the prompt swallowed `133;D` and the block stayed `running`. Both that scanner and the OSC 52 one now end at the first BEL or ST.
 - [x] T9. OSC 10 to 12 answers, appearance reports, mode 2031, DSR 996. The size owner is the focused view.
 - [x] T10. Kitty keyboard flags for `kitty` clients. The terminal view attaches with `kitty` on a kitty-protocol host, pushes, sets, and pops the host's flags to match, and pops them on exit.
@@ -647,7 +647,7 @@ Tasks, in order:
 Acceptance:
 
 - [x] Synchronized output (mode 2026). Between set and reset the server holds the grid diff for that pane, capped at 150 ms. A client never receives a half-painted frame. The PTY reader still does not wait.
-- [x] A grapheme cluster (ZWJ emoji, a flag, a skin tone) is one cell of width 2 with its spacer. Mode 2027 switches to cluster widths. The M11 legacy `wcwidth` mode still works.
+- [x] A grapheme cluster (ZWJ emoji, a flag, a skin tone) is one cell of width 2 with its spacer. Mode 2027 switches to cluster widths.
 - [x] OSC 8 links reach the cell link and the native view opens them only on an explicit click with a modifier.
 - [x] OSC 9;4 progress shows on that pane in the tree. It is pane state, not a notice.
 - [x] OSC 10, 11, and 12 queries are answered from the server palette. Mode 2031 and DSR 996 report light or dark from the attached size owner's appearance.
@@ -1196,7 +1196,7 @@ Source: [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20co
 | Embedded agent, login, telemetry, credits | M22 is the model. M23 is the account. M24 is telemetry. Credits stay out. |
 | Accidental or missed approval | M3 keeps a live-screen click or key from answering. M10 freezes only that occupant's submit path. M12 keeps the ask visible. M28 lets an approval client write the choice into the pane. |
 | Who is blocked, and a send that reports success on a staged prompt | M3 defines `blocked` as an open ask and completes a wait only on that submit's acknowledgement. M10 keeps `unknown` from looking like idle, and `pane.send_keys` from meaning the application submitted. |
-| Color and TERM across SSH | M11 owns width, a legacy `wcwidth` mode, truecolor, and the palette. M12 sets `TERM` to `xterm-256color`. M29 adds shell integration to an ssh the server starts. |
+| Color and TERM across SSH | M11 owns width, truecolor, and the palette. M12 sets `TERM` to `xterm-256color`. M29 adds shell integration to an ssh the server starts. |
 | Detach versus a dead server | M15 keeps the panes after the view exits. M20 keeps finished blocks across a server restart. M27 brings the saved processes back on the next start. |
 
 Still left out: natural-language autodetect, credits, roles, budgets, retries, a shared message board, tmux-style popups, a permanent cheat sheet, a shell-syntax tutor, and ligatures on the server. Key rebinding stays a client preference. Nested tmux inside a remote SSH session stays a raw tty.

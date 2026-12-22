@@ -1,9 +1,7 @@
 use std::os::unix::fs::MetadataExt;
-use std::sync::mpsc;
-use std::time::Duration;
 
 use ptyra::frame::{dump, Buffer, WireCell};
-use ptyra::{bind_user_socket, glyph_width, Fault, Grid, WidthMode};
+use ptyra::{bind_user_socket, Fault, Grid};
 
 fn hello(proto: u32, token: Option<&str>, caps: &[&str]) -> String {
     serde_json::json!({
@@ -29,9 +27,7 @@ fn handshake_is_hello_then_welcome_and_a_mismatch_does_not_restart() {
 
     let err = grid.hello(&hello(2, None, &[]), Some(10)).unwrap_err();
     assert_eq!(err, Fault::ProtocolMismatch);
-    assert!(!grid.restarted());
     assert!(grid.connection_open(&welcome.connection_id));
-    assert_eq!(grid.closed_connections(), 1);
 }
 
 #[test]
@@ -60,74 +56,10 @@ fn caps_gate_images_and_kitty_only() {
     let right = grid.hello(&hello(1, None, &["kitty"]), Some(2)).unwrap();
     assert_eq!(left.caps_accepted, vec!["images".to_string()]);
     assert_eq!(right.caps_accepted, vec!["kitty".to_string()]);
-    assert!(grid.same_cell_model(&left.connection_id, &right.connection_id));
-    assert!(grid.truecolor(&left.connection_id));
-    assert!(grid.underline_styles(&left.connection_id));
-    assert!(grid.hyperlinks(&left.connection_id));
     assert!(grid.accepts_image(&left.connection_id));
     assert!(!grid.accepts_image(&right.connection_id));
     assert!(!grid.kitty(&left.connection_id));
     assert!(grid.kitty(&right.connection_id));
-}
-
-#[test]
-fn mutating_messages_name_req_id_and_the_five_errors() {
-    let mut grid = Grid::open("p1");
-    let welcome = grid.hello(&hello(1, None, &[]), Some(1)).unwrap();
-    let id = welcome.connection_id;
-    assert_eq!(
-        grid.mutate(&id, r#"{"op":"submit","pane":"p1","command":"ls"}"#),
-        Err(Fault::Rejected)
-    );
-    assert_eq!(
-        grid.mutate(
-            &id,
-            r#"{"req_id":"1","op":"submit","pane":"missing","command":"ls"}"#
-        ),
-        Err(Fault::UnknownPane)
-    );
-    grid.hold_lease();
-    assert_eq!(
-        grid.mutate(
-            &id,
-            r#"{"req_id":"2","op":"submit","pane":"p1","command":"ls"}"#
-        ),
-        Err(Fault::Busy)
-    );
-    grid.release_lease();
-    grid.set_integration(false);
-    assert_eq!(
-        grid.mutate(
-            &id,
-            r#"{"req_id":"3","op":"submit","pane":"p1","command":"ls"}"#
-        ),
-        Err(Fault::NoIntegration)
-    );
-    assert_eq!(
-        grid.hello(&hello(9, None, &[]), Some(1)).unwrap_err(),
-        Fault::ProtocolMismatch
-    );
-    assert!(!grid.restarted());
-}
-
-#[test]
-fn events_stay_held_until_the_client_applies_their_grid_seq() {
-    let mut grid = Grid::open("p1");
-    let id = grid
-        .hello(&hello(1, None, &[]), Some(1))
-        .unwrap()
-        .connection_id;
-    grid.emit_block(&id, "b1", 4, "finished");
-    grid.emit_agent(&id, "codex", 4, "idle");
-    grid.emit_ask(&id, 4, "Ship it?");
-    grid.emit_notify(&id, 4, "ask");
-    assert!(grid.ready(&id).is_empty());
-    let held = grid.held(&id);
-    assert_eq!(held.len(), 4);
-    assert!(held.iter().all(|event| event.grid_seq == 4));
-    grid.apply(&id, 4);
-    assert!(grid.held(&id).is_empty());
-    assert_eq!(grid.ready(&id).len(), 4);
 }
 
 #[test]
@@ -201,29 +133,27 @@ fn diffs_merge_and_a_lag_or_reconnect_or_a_large_diff_is_a_snapshot() {
 }
 
 #[test]
-fn a_full_pty_queue_does_not_block_and_asks_for_a_snapshot() {
-    let (tx, rx) = mpsc::sync_channel(1);
-    tx.send(vec![1]).unwrap();
-    let started = std::time::Instant::now();
-    let sent = Grid::try_publish(&tx, vec![2, 3, 4]);
-    assert!(started.elapsed() < Duration::from_millis(200));
-    assert!(!sent.delivered);
-    assert!(sent.needs_snapshot);
-    assert_eq!(rx.try_recv().unwrap(), vec![1]);
-}
-
-#[test]
 fn scrollback_is_pulled_by_raw_off_and_is_not_pushed() {
     let mut grid = Grid::open("p1");
     let id = grid
         .hello(&hello(1, None, &[]), Some(1))
         .unwrap()
         .connection_id;
-    grid.write_output(b"hello world");
+    grid.append_output("p1", b"hello world");
     let frame = grid.flush(&id, 0);
     assert!(frame.is_none() || !frame.unwrap().text.contains("hello world"));
-    assert_eq!(grid.scrollback(0, 5), b"hello");
-    assert!(grid.pushed_history(&id) == 0);
+    assert_eq!(grid.pane_scrollback("p1", 0, 5), (0, b"hello".to_vec()));
+
+    // Old output goes, and a read says where what it returns begins.
+    let line = [b'x'; 1 << 20];
+    for _ in 0..20 {
+        grid.append_output("p1", &line);
+    }
+    let total = 11 + 20 * line.len() as u64;
+    let (from, kept) = grid.pane_scrollback("p1", 0, u64::MAX);
+    assert_eq!(from + kept.len() as u64, total);
+    assert!(kept.len() <= 8 << 20, "{}", kept.len());
+    assert_eq!(grid.pane_scrollback("p1", total - 2, 9).1, b"xx");
 }
 
 #[test]
@@ -245,25 +175,6 @@ fn a_cell_carries_style_and_a_run_does_not_split_a_wide_glyph() {
     assert_eq!(runs[0].len(), 2);
     assert_eq!(runs[0][0].width, 2);
     assert_eq!(runs[0][1].width, 0);
-
-    assert_eq!(glyph_width("你", WidthMode::Emulator), 2);
-    assert_eq!(glyph_width("😀", WidthMode::Wcwidth), 1);
-    let mut measured = ptyra::Screen::new(1, 4);
-    measured.feed("😀".as_bytes());
-    assert_eq!(
-        glyph_width("😀", WidthMode::Emulator),
-        measured.cell(0, 0).width
-    );
-
-    let mut grid = Grid::open("p1");
-    assert!(grid.predict("a").is_none());
-    assert_eq!(grid.palette(1), None);
-    assert_eq!(
-        grid.set_palette_from_client(1, [9, 9, 9]),
-        Err(Fault::Rejected)
-    );
-    grid.note_palette(1, [1, 2, 3]);
-    assert_eq!(grid.palette(1), Some([1, 2, 3]));
 }
 
 #[test]
@@ -293,9 +204,6 @@ fn both_sockets_are_private_and_a_dump_is_json() {
     let value: serde_json::Value = serde_json::from_str(&dumped).unwrap();
     assert_eq!(value["pane"], "p1");
     assert_eq!(value["rows"][0][0]["text"], "你");
-    let rpc = ptyra::dump_rpc(r#"{"jsonrpc":"2.0","id":1,"method":"pane.list","extra":true}"#);
-    let parsed: serde_json::Value = serde_json::from_str(&rpc).unwrap();
-    assert_eq!(parsed["method"], "pane.list");
 }
 
 #[path = "support/temp.rs"]

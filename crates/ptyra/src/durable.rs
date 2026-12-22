@@ -6,6 +6,9 @@ use std::rc::Rc;
 use ptyra::{Bus, Index, Log, Stream};
 use serde_json::{json, Value};
 
+/// The most `pty_out` keeps on disk. The oldest chunks go first.
+const OUTPUT_CAP: u64 = 256 * 1024 * 1024;
+
 pub struct Store {
     log: Log,
     index: Rc<Index>,
@@ -24,11 +27,12 @@ pub fn dir() -> PathBuf {
 impl Store {
     pub fn open(root: &Path, bus: &mut Bus) -> Self {
         fs::create_dir_all(root).expect("state");
-        let log = if root.join("meta.json").exists() {
+        let mut log = if root.join("meta.json").exists() {
             Log::open(root)
         } else {
             Log::create(root, 64 * 1024)
         };
+        log.set_cap(OUTPUT_CAP);
         let index = Rc::new(Index::open(&root.join("index.sqlite")));
         let mut store = Self {
             log,

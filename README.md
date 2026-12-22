@@ -8,7 +8,7 @@ Run the commands below from the repo root.
 
 ## Install the desktop app
 
-Download the latest `.dmg` from [Releases](https://github.com/Ptyra/ptyra/releases/latest) and drag ptyra to Applications. It runs on Macs with Apple silicon. The app is signed ad hoc, not notarized, so the first open may be blocked: open System Settings, then Privacy & Security, and choose Open Anyway.
+Download the `.dmg` for your Mac from [Releases](https://github.com/Ptyra/ptyra/releases/latest), `arm64` for Apple silicon or `x86_64` for Intel, and drag ptyra to Applications. The app is signed ad hoc, not notarized, so the first open may be blocked: open System Settings, then Privacy & Security, and choose Open Anyway.
 
 Agent hooks call `ptyra report`, so put the command on your PATH:
 

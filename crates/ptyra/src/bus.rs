@@ -624,7 +624,7 @@ impl Bus {
 
     /// Returns keys to write to `pane`: see `Live::feed`.
     pub fn feed(&mut self, pane: &str, bytes: &[u8]) -> Vec<u8> {
-        if let Some(text) = crate::client::osc52_text(bytes) {
+        if let Some(text) = osc52_text(bytes) {
             if let Some(view) = self.views.iter_mut().find(|view| view.focused) {
                 view.clipboard = Some(text);
             }
@@ -2331,8 +2331,10 @@ impl Bus {
             if manifest.kind != "service" {
                 return Err("Rejected");
             }
-        } else if manifest.kind == "view" && secret_ok && self.origin_outside {
-            // View extensions register with the attach secret from outside a pane.
+        } else if manifest.kind == "view" && methods.is_empty() && secret_ok && self.origin_outside
+        {
+            // View extensions register with the attach secret from outside a pane. Calls are
+            // forwarded on fd 3 only, so a view has no methods to claim.
         } else {
             return Err("Rejected");
         }
@@ -2597,6 +2599,16 @@ fn credential() -> std::io::Result<String> {
     let mut bytes = [0; 16];
     std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
+}
+
+/// The clipboard text of an OSC 52 write in `bytes`.
+fn osc52_text(bytes: &[u8]) -> Option<String> {
+    let marker = b"\x1b]52;";
+    let pos = bytes.windows(marker.len()).position(|w| w == marker)?;
+    let rest = &bytes[pos + marker.len()..];
+    let (end, _) = crate::blocks::osc_end(rest)?.ok()?;
+    let semi = rest[..end].iter().position(|byte| *byte == b';')?;
+    String::from_utf8(crate::base64_decode(&rest[semi + 1..end])?).ok()
 }
 
 fn matches_secret(input: &str, expected: &str) -> bool {

@@ -39,6 +39,9 @@ fn every_shell_reports_blocks_cwd_and_a_verified_command() {
         // /usr/bin/printenv exits 1 when the variable is not set.
         let hidden = server.run("/usr/bin/printenv PTYRA_NONCE");
         assert_eq!(hidden["block"]["exit_code"], 1, "{name}: {hidden}");
+        // A name every remote host has. nu and elvish spell $TERM differently, so sh reads it.
+        let term = server.run("/bin/sh -c 'test $TERM = xterm-256color'");
+        assert_eq!(term["block"]["exit_code"], 0, "{name}: {term}");
     }
 }
 
