@@ -2,6 +2,7 @@ mod chat;
 pub use chat::{chat_action, ChatAction};
 #[cfg(unix)]
 mod env;
+mod extension;
 #[cfg(windows)]
 pub mod wsl;
 #[cfg(unix)]
@@ -16,6 +17,9 @@ mod session;
 use crate::frame::{Attrs, Buffer, WireCell};
 #[cfg(unix)]
 pub use env::login_env;
+pub use extension::launch;
+#[cfg(unix)]
+pub use extension::open_extension;
 pub use location::*;
 pub use notifications::Notifications;
 use serde::{Deserialize, Serialize};

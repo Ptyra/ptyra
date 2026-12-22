@@ -1397,8 +1397,11 @@ impl Live {
         Some((row, keys))
     }
 
+    /// An open ask that freezes this pane's prompt. An extension's ask is only an alert.
     fn ask_is_open(&self) -> bool {
-        self.asks.iter().any(|ask| ask.open)
+        self.asks
+            .iter()
+            .any(|ask| ask.open && !ask.id.starts_with("ext:"))
     }
 
     fn ask_prompt(&self) -> Option<&str> {

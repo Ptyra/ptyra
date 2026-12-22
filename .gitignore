@@ -7,3 +7,5 @@ extensions/browser/ui
 
 .superpowers/
 apps/orca/panel/
+/node_modules/
+.DS_Store

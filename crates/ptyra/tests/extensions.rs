@@ -47,7 +47,10 @@ fn install_checks_hash_and_leaves_no_partial_directory() {
     );
     assert!(refused.contains("SHA-256"), "{refused}");
     assert!(!dir.join("state/extensions/hello").exists());
-    assert!(!dir.join("state/extensions/.hello.staging").exists());
+    assert_eq!(
+        fs::read_dir(dir.join("state/extensions")).unwrap().count(),
+        0
+    );
 
     fs::remove_file(&archive).unwrap();
     let missing = rpc(
@@ -65,7 +68,10 @@ fn install_checks_hash_and_leaves_no_partial_directory() {
         "extension.install",
     );
     assert!(unlisted.contains("not listed"), "{unlisted}");
-    assert!(!dir.join("state/extensions/.hello.staging").exists());
+    assert_eq!(
+        fs::read_dir(dir.join("state/extensions")).unwrap().count(),
+        0
+    );
     let _ = server;
 }
 
@@ -495,6 +501,124 @@ fn a_service_extension_hides_state_and_restarts_after_a_crash() {
     wait_until(
         || rpc(&server.socket, "{}", "hello.greet").contains("hello, world"),
         "restarted after crash",
+    );
+}
+
+fn install_from(server: &Server, attached: &str, name: &str, from: &Path) -> String {
+    rpc(
+        &server.socket,
+        &view_params(
+            attached,
+            &format!(r#"{{"name":"{name}","from":"{}"}}"#, from.display()),
+        ),
+        "extension.install",
+    )
+}
+
+fn probe_pid(dir: &Path) -> Option<i32> {
+    fs::read_to_string(dir.join("state/extensions/hello/probe.pid"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+#[test]
+fn a_slow_install_stalls_no_pane() {
+    let dir = scratch("slow-install");
+    let server = start(&dir);
+    let attached = attach(&server.socket);
+    let from = write_view(&dir);
+    let manifest = fs::read_to_string(from.join("extension.json")).unwrap();
+    fs::write(
+        from.join("extension.json"),
+        manifest.replace(r#""methods""#, r#""build":["sleep","3"],"methods""#),
+    )
+    .unwrap();
+    thread::scope(|scope| {
+        let install = scope.spawn(|| install_from(&server, &attached, "browser", &from));
+        let mut worst = Duration::ZERO;
+        while !install.is_finished() {
+            let asked = Instant::now();
+            rpc(&server.socket, "{}", "pane.list");
+            worst = worst.max(asked.elapsed());
+            thread::sleep(Duration::from_millis(20));
+        }
+        let installed = install.join().unwrap();
+        assert!(!installed.contains("error"), "{installed}");
+        assert!(worst < Duration::from_secs(1), "a pane waited {worst:?}");
+    });
+}
+
+#[test]
+fn an_update_replaces_the_running_process() {
+    let dir = scratch("update");
+    let server = start(&dir);
+    let attached = attach(&server.socket);
+    let probe = write_probe(&dir, "hold");
+    install_from(&server, &attached, "hello", &probe);
+    wait_until(|| probe_pid(&dir).is_some(), "first process");
+    let old = probe_pid(&dir).unwrap();
+    let updated = install_from(&server, &attached, "hello", &probe);
+    assert!(!updated.contains("error"), "{updated}");
+    wait_until(
+        || probe_pid(&dir).is_some_and(|pid| pid != old),
+        "a new process after the update",
+    );
+    assert_ne!(
+        unsafe { libc::kill(old, 0) },
+        0,
+        "the old version still runs"
+    );
+    wait_until(
+        || rpc(&server.socket, "{}", "hello.greet").contains("hello, world"),
+        "the new process answers",
+    );
+}
+
+#[test]
+fn an_idle_server_restarts_a_crashed_extension() {
+    let dir = scratch("idle");
+    let server = start(&dir);
+    let attached = attach(&server.socket);
+    install_from(&server, &attached, "hello", &write_probe(&dir, "hold"));
+    wait_until(
+        || rpc(&server.socket, "{}", "hello.greet").contains("hello, world"),
+        "running",
+    );
+    let old = probe_pid(&dir).unwrap();
+    unsafe { libc::kill(old, libc::SIGKILL) };
+    // Any call would wake the server, so only the file is watched.
+    wait_until(
+        || probe_pid(&dir).is_some_and(|pid| pid != old),
+        "restarted with nobody asking",
+    );
+}
+
+#[test]
+fn a_view_extension_runs_while_its_connection_is_open() {
+    let dir = scratch("view-life");
+    let server = start(&dir);
+    let attached = attach(&server.socket);
+    install_from(&server, &attached, "browser", &write_view(&dir));
+    let state = || rpc(&server.socket, "{}", "extension.list");
+    assert!(state().contains(r#""state":"not running""#), "{}", state());
+    let secret = fs::read_to_string(dir.join("state/view.secret")).unwrap();
+    let conn = UnixStream::connect(&server.socket).unwrap();
+    let mut conn = BufReader::new(conn);
+    writeln!(
+        conn.get_mut(),
+        r#"{{"jsonrpc":"2.0","id":1,"method":"extension.register","params":{{"name":"browser","methods":[],"secret":"{secret}"}}}}"#
+    )
+    .unwrap();
+    let mut reply = String::new();
+    conn.read_line(&mut reply).unwrap();
+    assert!(!reply.contains("error"), "{reply}");
+    assert!(state().contains(r#""state":"running""#), "{}", state());
+    drop(conn);
+    wait_until(
+        || state().contains(r#""state":"not running""#),
+        "not running once closed",
     );
 }
 

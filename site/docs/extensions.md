@@ -14,6 +14,7 @@ Install the extension that provides the commands you use. From a source checkout
 | `subagents` | The sidebar and `subagent.register`, `subagent.report`, and `subagent.list` |
 | `telemetry` | `telemetry.opt` for a stored account. Only opted-in submit and ask events are recorded. |
 | `window` | The native macOS view opened with `ptyra window` |
+| `github` | Pull request labels on panes and alerts for failed checks and requested reviews. Needs the signed-in GitHub CLI. |
 
 Existing boards, telemetry consent and telemetry logs stay in the server state directory. Installing the corresponding extension reuses them. While a service is unavailable its methods return `Unavailable`.
 

@@ -32,6 +32,8 @@ impl Server {
     fn start(&self) -> Start {
         static BIN: OnceLock<PathBuf> = OnceLock::new();
         let bin = BIN.get_or_init(|| {
+            // Prompts must not wait on whatever the developer's own rc files do.
+            std::env::set_var("PTYRA_SKIP_USER_RC", "1");
             let build = std::process::Command::new("cargo")
                 .args([
                     "build",

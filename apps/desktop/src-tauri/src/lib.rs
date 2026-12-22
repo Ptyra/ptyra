@@ -775,45 +775,52 @@ fn extension_events(
     state.with_any(|session| session.extension_events(since).map_err(|e| e.to_string()))
 }
 
-#[tauri::command]
-fn extension(action: String, name: String, state: State<AppState>) -> Result<(), String> {
-    state.with_any(|session| session.extension(&action, &name).map_err(|e| e.to_string()))
+/// A page that is not the app's own. The app window never shows one.
+fn is_external(url: &tauri::Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && !matches!(url.host_str(), Some("tauri.localhost"))
+        && !(tauri::is_dev() && url.host_str() == Some("localhost"))
 }
 
-#[tauri::command]
+fn open_external(url: &tauri::Url) {
+    if !is_external(url) {
+        return;
+    }
+    let mut command = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut command = std::process::Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    command.arg(url.as_str());
+    thread::spawn(move || {
+        if let Err(error) = command.status() {
+            eprintln!("cannot open a link: {error}");
+        }
+    });
+}
+
+/// Off the main thread and the session lock: an install can take a minute.
+#[tauri::command(async)]
+fn extension(action: String, name: String, state: State<AppState>) -> Result<(), String> {
+    let change = state.with_any(|s| s.extension(&action, &name).map_err(|e| e.to_string()))?;
+    change().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
 fn open_extension(name: String, state: State<AppState>) -> Result<String, String> {
     #[cfg(unix)]
-    let mut cmd = {
-        let dir = state.loc.state.join("extensions").join(&name);
-        let text = fs::read_to_string(dir.join("extension.json")).map_err(|e| e.to_string())?;
-        let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        let run = manifest["run"]
-            .as_array()
-            .and_then(|items| items.first())
-            .and_then(|item| item.as_str())
-            .ok_or_else(|| "no run".to_string())?;
-        let mut cmd = std::process::Command::new(dir.join(run.trim_start_matches("./")));
-        cmd.current_dir(&dir);
-        cmd
-    };
+    let link = desk_core::open_extension(&state.loc, &name);
     #[cfg(windows)]
-    let mut cmd = {
-        let distro = fs::read_to_string(&state.loc.control).map_err(|e| e.to_string())?;
-        let mut cmd = desk_core::wsl::command().map_err(|e| e.to_string())?;
+    let link = fs::read_to_string(&state.loc.control).and_then(|distro| {
+        let mut cmd = desk_core::wsl::command()?;
         cmd.args(["-d", &distro, "--exec", "ptyra", "extension", "run", &name]);
-        cmd
-    };
-    let mut child = cmd
-        .args(["--tailnet"])
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let mut line = String::new();
-    if let Some(stdout) = child.stdout.take() {
-        use std::io::BufRead;
-        let _ = std::io::BufReader::new(stdout).read_line(&mut line);
-    }
-    Ok(line)
+        desk_core::launch(cmd, &name)
+    });
+    link.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -997,6 +1004,20 @@ pub fn run() {
                 split_down: Mutex::new(Some(split_down)),
             };
             app.manage(state);
+            let window = app.config().app.windows[0].clone();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?
+                .on_new_window(|url, _| {
+                    open_external(&url);
+                    tauri::webview::NewWindowResponse::Deny
+                })
+                .on_navigation(|url| {
+                    let ours = !is_external(url);
+                    if !ours {
+                        open_external(url);
+                    }
+                    ours
+                })
+                .build()?;
             if let Some(home) = bench_home {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_always_on_top(true);

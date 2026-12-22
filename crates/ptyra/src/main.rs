@@ -259,17 +259,16 @@ fn serve() -> ExitCode {
         bus.set_account(name);
     }
     bus.boot_extensions();
-    let extensions = Arc::new(Mutex::new(ExtHub::new(state.clone(), Arc::clone(&wake))));
     let (ctrl_tx, ctrl_rx) = mpsc::channel::<ControlRequest>();
-    extensions
-        .lock()
-        .expect("extensions")
-        .set_tx(ctrl_tx.clone());
+    let extensions = Arc::new(Mutex::new(ExtHub::new(
+        state.clone(),
+        Arc::clone(&wake),
+        ctrl_tx.clone(),
+    )));
     let control_account = account.clone();
     let control_wake = Arc::clone(&wake);
-    let accept_tx = ctrl_tx.clone();
     thread::spawn(move || {
-        accept_control(listener, accept_tx, control_account, control_wake);
+        accept_control(listener, ctrl_tx, control_account, control_wake);
     });
     let mut grid = Grid::open(&primary);
     if let Some(name) = &account {
@@ -515,27 +514,27 @@ fn serve() -> ExitCode {
             called = true;
         }
         settle(&mut held, &bus, alt, mouse);
-        extensions.lock().expect("extensions").tick(&mut bus);
-        for job in bus.take_ext_jobs() {
-            match job {
-                ptyra::ExtCmd::Start(name) => {
-                    extensions
-                        .lock()
-                        .expect("extensions")
-                        .start(&name, &ctrl_tx);
-                }
-                ptyra::ExtCmd::Stop(name) => {
-                    extensions.lock().expect("extensions").stop(&name);
-                    bus.extension_stopped(&name);
-                    if !bus.extension_enabled(&name) {
-                        bus.set_ext_state(&name, "disabled");
-                    }
+        let restart_due = {
+            let mut hub = extensions.lock().expect("extensions");
+            frames_dirty |= hub.tick(&mut bus);
+            for job in bus.take_ext_jobs() {
+                match job {
+                    ptyra::ExtCmd::Start(name) => hub.start(&name, FIRST_BACKOFF, &mut bus),
+                    ptyra::ExtCmd::Stop(name) => hub.stop(&name),
                 }
             }
-        }
+            hub.next_due()
+        };
         for (line, reply, peer, origin) in lines {
-            let live: Vec<i32> = panes.values().map(|p| p.pid() as i32).collect();
-            let outside = origin.fd3.is_some() || peer::outside(peer, &live, &inside, peer::info);
+            if origin.closed {
+                bus.connection_closed(origin.conn);
+                continue;
+            }
+            // The walk up the caller's process tree is only for the one call that needs it.
+            let outside = line.contains("extension.register") && {
+                let live: Vec<i32> = panes.values().map(|p| p.pid() as i32).collect();
+                peer::outside(peer, &live, &inside, peer::info)
+            };
             bus.set_origin(outside, origin.fd3.clone(), origin.conn);
             if let Some(owner) = bus.claimed_method(&line) {
                 let hub = Arc::clone(&extensions);
@@ -565,7 +564,8 @@ fn serve() -> ExitCode {
             // A call can change any pane. The next pass runs at once and syncs them all.
             called = true;
             // A model call can take seconds. It runs beside the loop so panes keep painting.
-            if let Some(job) = bus.worktree_job(&line) {
+            // So can an install, and `git worktree add` in a big repository.
+            if let Some(job) = bus.worktree_job(&line).or_else(|| bus.install_job(&line)) {
                 let tx = git_tx.clone();
                 let wake = wake.clone();
                 thread::spawn(move || {
@@ -646,7 +646,7 @@ fn serve() -> ExitCode {
                 .map(|held| held.deadline.saturating_duration_since(Instant::now()))
                 .min()
         };
-        wake.wait(timeout);
+        wake.wait(timeout.into_iter().chain(restart_due).min());
     }
     ExitCode::SUCCESS
 }
@@ -1902,50 +1902,73 @@ struct ExtProc {
     child: std::process::Child,
     write: Arc<Mutex<UnixStream>>,
     pending: Arc<Mutex<HashMap<u64, Sender<String>>>>,
+    /// Set when the extension's end of fd 3 closes, which is how the loop learns of a crash.
+    closed: Arc<AtomicBool>,
+    started: Instant,
     backoff: Duration,
-    restart_at: Option<Instant>,
 }
+
+/// A process told to stop. It is not started again until it has exited.
+struct Stopping {
+    done: Arc<AtomicBool>,
+    restart: bool,
+}
+
+const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
 struct ExtHub {
     state: PathBuf,
     wake: Arc<Wake>,
+    tx: Sender<ControlRequest>,
     running: HashMap<String, ExtProc>,
+    stopping: HashMap<String, Stopping>,
     restart: HashMap<String, (Instant, Duration)>,
     next_call: u64,
-    tx: Option<Sender<ControlRequest>>,
 }
 
 impl ExtHub {
-    fn new(state: PathBuf, wake: Arc<Wake>) -> Self {
+    fn new(state: PathBuf, wake: Arc<Wake>, tx: Sender<ControlRequest>) -> Self {
         Self {
             state,
             wake,
+            tx,
             running: HashMap::new(),
+            stopping: HashMap::new(),
             restart: HashMap::new(),
             next_call: 1,
-            tx: None,
         }
     }
 
-    fn set_tx(&mut self, tx: Sender<ControlRequest>) {
-        self.tx = Some(tx);
-    }
-
-    fn start(&mut self, name: &str, tx: &Sender<ControlRequest>) {
+    fn start(&mut self, name: &str, backoff: Duration, bus: &mut Bus) {
+        self.restart.remove(name);
         if self.running.contains_key(name) {
             return;
         }
-        let dir = ptyra::extensions::installed_dir(&self.state, name);
-        let Ok(manifest) = ptyra::extensions::read_manifest(&dir) else {
-            return;
-        };
-        if manifest.kind != "service" {
+        if let Some(stopping) = self.stopping.get_mut(name) {
+            stopping.restart = true;
             return;
         }
+        match self.spawn(name, backoff) {
+            Ok(proc) => {
+                self.running.insert(name.to_string(), proc);
+            }
+            Err(error) => {
+                ptyra::extensions::append_log(&self.state, name, format!("{error}\n").as_bytes());
+                self.crashed(name, backoff, bus);
+            }
+        }
+    }
+
+    fn spawn(&self, name: &str, backoff: Duration) -> io::Result<ExtProc> {
+        let dir = ptyra::extensions::installed_dir(&self.state, name);
+        let manifest = ptyra::extensions::read_manifest(&dir).map_err(io::Error::other)?;
+        if manifest.kind != "service" {
+            return Err(io::Error::other("not a service extension"));
+        }
         // The service must not inherit the server end or it never sees EOF on a crash.
-        let Ok((parent, child_socket)) = UnixStream::pair() else {
-            return;
-        };
+        let (parent, child_socket) = UnixStream::pair()?;
+        let write = Arc::new(Mutex::new(parent.try_clone()?));
         let child_fd = child_socket.as_raw_fd();
         let mut command = Command::new(&manifest.run[0]);
         command
@@ -1967,74 +1990,79 @@ impl ExtHub {
                 Ok(())
             });
         }
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                ptyra::extensions::append_log(&self.state, name, error.to_string().as_bytes());
-                return;
-            }
-        };
+        let mut child = command.spawn()?;
         drop(child_socket);
-        if let Some(stdout) = child.stdout.take() {
+        let pipes: [Option<Box<dyn Read + Send>>; 2] = [
+            child.stdout.take().map(|pipe| Box::new(pipe) as _),
+            child.stderr.take().map(|pipe| Box::new(pipe) as _),
+        ];
+        for pipe in pipes.into_iter().flatten() {
             let state = self.state.clone();
             let name = name.to_string();
-            thread::spawn(move || log_pipe(stdout, state, name));
+            thread::spawn(move || log_pipe(pipe, state, name));
         }
-        if let Some(stderr) = child.stderr.take() {
-            let state = self.state.clone();
-            let name = name.to_string();
-            thread::spawn(move || log_pipe(stderr, state, name));
-        }
-        let write = match parent.try_clone() {
-            Ok(write) => Arc::new(Mutex::new(write)),
-            Err(_) => return,
-        };
         let pending = Arc::new(Mutex::new(HashMap::new()));
-        let reader_pending = Arc::clone(&pending);
-        let reply_writer = Arc::clone(&write);
-        let tx = tx.clone();
-        let wake = Arc::clone(&self.wake);
-        let ext_name = name.to_string();
-        let conn = NEXT_CONN.fetch_add(1, Ordering::Relaxed);
-        thread::spawn(move || {
-            handle_ext_conn(
-                parent,
-                tx,
-                wake,
-                ext_name,
-                conn,
-                reader_pending,
-                reply_writer,
-            );
-        });
-        self.running.insert(
-            name.to_string(),
-            ExtProc {
-                child,
-                write,
-                pending,
-                backoff: Duration::from_secs(1),
-                restart_at: None,
-            },
-        );
+        let closed = Arc::new(AtomicBool::new(false));
+        {
+            let (tx, wake, write) = (self.tx.clone(), self.wake.clone(), write.clone());
+            let (pending, closed) = (pending.clone(), closed.clone());
+            let origin = CallOrigin {
+                fd3: Some(name.to_string()),
+                conn: NEXT_CONN.fetch_add(1, Ordering::Relaxed),
+                closed: false,
+            };
+            thread::spawn(move || {
+                handle_ext_conn(parent, tx, wake.clone(), origin, pending.clone(), write);
+                // Callers still waiting get `Unavailable` now, not at their timeout.
+                pending.lock().expect("pending").clear();
+                closed.store(true, Ordering::Release);
+                wake.wake();
+            });
+        }
+        Ok(ExtProc {
+            child,
+            write,
+            pending,
+            closed,
+            started: Instant::now(),
+            backoff,
+        })
     }
 
     fn stop(&mut self, name: &str) {
         self.restart.remove(name);
-        if let Some(mut proc) = self.running.remove(name) {
-            unsafe {
-                libc::kill(proc.child.id() as i32, libc::SIGTERM);
-            }
-            let started = Instant::now();
-            while started.elapsed() < Duration::from_secs(2) {
-                if proc.child.try_wait().ok().flatten().is_some() {
-                    return;
-                }
+        if let Some(stopping) = self.stopping.get_mut(name) {
+            stopping.restart = false;
+        }
+        if let Some(proc) = self.running.remove(name) {
+            self.retire(name, proc.child);
+        }
+    }
+
+    /// Waits for the exit on its own thread: a process may ignore SIGTERM for 2 s.
+    fn retire(&mut self, name: &str, mut child: std::process::Child) {
+        let done = Arc::new(AtomicBool::new(false));
+        self.stopping.insert(
+            name.to_string(),
+            Stopping {
+                done: Arc::clone(&done),
+                restart: false,
+            },
+        );
+        unsafe {
+            libc::kill(child.id() as i32, libc::SIGTERM);
+        }
+        let wake = Arc::clone(&self.wake);
+        thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
                 thread::sleep(Duration::from_millis(20));
             }
-            let _ = proc.child.kill();
-            let _ = proc.child.wait();
-        }
+            let _ = child.kill();
+            let _ = child.wait();
+            done.store(true, Ordering::Release);
+            wake.wake();
+        });
     }
 
     fn stop_all(&mut self) {
@@ -2042,45 +2070,81 @@ impl ExtHub {
         for name in names {
             self.stop(&name);
         }
+        let deadline = Instant::now() + Duration::from_millis(2500);
+        while Instant::now() < deadline
+            && !self
+                .stopping
+                .values()
+                .all(|stopping| stopping.done.load(Ordering::Acquire))
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
-    fn tick(&mut self, bus: &mut Bus) {
-        let names: Vec<String> = self.running.keys().cloned().collect();
-        for name in names {
-            let Some(proc) = self.running.get_mut(&name) else {
-                continue;
-            };
-            if proc.child.try_wait().ok().flatten().is_some() {
-                let backoff = proc.backoff;
-                self.running.remove(&name);
-                bus.extension_disconnected(&name);
-                if bus.extension_enabled(&name) {
-                    let next = (backoff * 2).min(Duration::from_secs(60));
-                    self.restart.insert(name, (Instant::now() + backoff, next));
-                }
-            }
+    fn crashed(&mut self, name: &str, backoff: Duration, bus: &mut Bus) {
+        bus.extension_disconnected(name);
+        if bus.extension_enabled(name) {
+            self.restart
+                .insert(name.to_string(), (Instant::now() + backoff, backoff));
         }
+    }
+
+    /// Returns whether an extension started, stopped, or crashed.
+    fn tick(&mut self, bus: &mut Bus) -> bool {
+        let stopped: Vec<String> = self
+            .stopping
+            .iter()
+            .filter(|(_, stopping)| stopping.done.load(Ordering::Acquire))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let closed: Vec<String> = self
+            .running
+            .iter()
+            .filter(|(_, proc)| proc.closed.load(Ordering::Acquire))
+            .map(|(name, _)| name.clone())
+            .collect();
         let due: Vec<String> = self
             .restart
             .iter()
             .filter(|(_, (at, _))| Instant::now() >= *at)
             .map(|(name, _)| name.clone())
             .collect();
-        for name in due {
-            let backoff = self.restart.remove(&name).map(|(_, next)| next);
-            if !bus.extension_enabled(&name) {
-                continue;
-            }
-            bus.set_ext_state(&name, "starting");
-            if let Some(tx) = self.tx.clone() {
-                self.start(&name, &tx);
-                if let Some(proc) = self.running.get_mut(&name) {
-                    if let Some(backoff) = backoff {
-                        proc.backoff = backoff;
-                    }
-                }
+        let changed = !(stopped.is_empty() && closed.is_empty() && due.is_empty());
+        for name in stopped {
+            if self.stopping.remove(&name).is_some_and(|s| s.restart) {
+                self.start(&name, FIRST_BACKOFF, bus);
             }
         }
+        for name in closed {
+            if let Some(proc) = self.running.remove(&name) {
+                // One that ran for a while starts over at the first delay.
+                let backoff = if proc.started.elapsed() >= MAX_BACKOFF {
+                    FIRST_BACKOFF
+                } else {
+                    proc.backoff
+                };
+                self.retire(&name, proc.child);
+                self.crashed(&name, backoff, bus);
+            }
+        }
+        for name in due {
+            let Some((_, backoff)) = self.restart.remove(&name) else {
+                continue;
+            };
+            if bus.extension_enabled(&name) {
+                bus.set_ext_state(&name, "starting");
+                self.start(&name, (backoff * 2).min(MAX_BACKOFF), bus);
+            }
+        }
+        changed
+    }
+
+    /// When the next crashed extension is due to start again.
+    fn next_due(&self) -> Option<Duration> {
+        self.restart
+            .values()
+            .map(|(at, _)| at.saturating_duration_since(Instant::now()))
+            .min()
     }
 
     fn forward_shared(hub: &Arc<Mutex<Self>>, owner: &str, line: &str) -> String {
@@ -2099,9 +2163,6 @@ impl ExtHub {
             let Some(proc) = hub.running.get_mut(owner) else {
                 return ptyra_unavailable(&id);
             };
-            if proc.restart_at.is_some() {
-                return ptyra_unavailable(&id);
-            }
             (Arc::clone(&proc.pending), Arc::clone(&proc.write), call_id)
         };
         let (tx, rx) = mpsc::channel();
@@ -2155,15 +2216,10 @@ fn handle_ext_conn(
     conn: UnixStream,
     tx: Sender<ControlRequest>,
     wake: Arc<Wake>,
-    name: String,
-    conn_id: u64,
+    origin: CallOrigin,
     pending: Arc<Mutex<HashMap<u64, Sender<String>>>>,
     write: Arc<Mutex<UnixStream>>,
 ) {
-    let origin = CallOrigin {
-        fd3: Some(name),
-        conn: conn_id,
-    };
     let mut lines = BufReader::new(conn);
     let mut line = String::new();
     loop {
@@ -2242,10 +2298,15 @@ fn extension_cli(args: Vec<String>) -> ExitCode {
     } else {
         None
     };
+    // Built here, so the output is visible and a long build cannot time the call out.
     let name = if let Some(from) = &from {
-        ptyra::extensions::read_manifest(Path::new(from))
-            .map(|manifest| manifest.name)
-            .unwrap_or_default()
+        match ptyra::extensions::build(from) {
+            Ok(manifest) => manifest.name,
+            Err(error) => {
+                eprintln!("ptyra: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
     } else {
         args.next().unwrap_or_default()
     };
@@ -2299,7 +2360,25 @@ fn extension_run(name: &str, extra: &[String]) -> ExitCode {
         eprintln!("ptyra: {name} is disabled");
         return ExitCode::FAILURE;
     }
-    let error = Command::new(dir.join(&manifest.run[0]))
+    let mut command = Command::new(dir.join(&manifest.run[0]));
+    // The desktop app's server keeps its grid socket beside the control socket.
+    let grid = fs::read_to_string(format!("{}.pid", socket.display()))
+        .ok()
+        .and_then(|pid| {
+            Some(
+                socket
+                    .parent()?
+                    .join(format!("ptyra-{}.grid.sock", pid.trim())),
+            )
+        })
+        .filter(|path| path.exists());
+    if let (None, Some(dir)) = (
+        env::var_os("PTYRA_GRID_DIR"),
+        grid.as_deref().and_then(Path::parent),
+    ) {
+        command.env("PTYRA_GRID_DIR", dir);
+    }
+    let error = command
         .args(&manifest.run[1..])
         .args(extra)
         .env("PTYRA_SOCKET", socket)
@@ -2356,6 +2435,25 @@ mod peer;
 struct CallOrigin {
     fd3: Option<String>,
     conn: u64,
+    /// Not a call: the connection ended.
+    closed: bool,
+}
+
+/// Tells the loop that a connection ended, however its thread returns.
+struct Hangup(Sender<ControlRequest>, Arc<Wake>, u64);
+
+impl Drop for Hangup {
+    fn drop(&mut self) {
+        let origin = CallOrigin {
+            fd3: None,
+            conn: self.2,
+            closed: true,
+        };
+        let _ = self
+            .0
+            .send((String::new(), mpsc::channel().0, None, origin));
+        self.1.wake();
+    }
 }
 
 type ControlRequest = (String, Sender<String>, Option<peer::Peer>, CallOrigin);
@@ -2405,7 +2503,9 @@ fn handle_conn(
     let origin = CallOrigin {
         fd3: None,
         conn: NEXT_CONN.fetch_add(1, Ordering::Relaxed),
+        closed: false,
     };
+    let _hangup = Hangup(tx.clone(), Arc::clone(&wake), origin.conn);
     let mut lines = BufReader::new(conn);
     let mut line = String::new();
     if let Some(account) = account {

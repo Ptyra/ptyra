@@ -36,9 +36,7 @@ enum CommandKind {
     CreateTab,
     SearchBlocks { query: String },
     Extensions,
-    Extension { action: String, name: String },
     ExtensionEvents { since: Option<u64> },
-    OpenExtension { name: String },
 }
 
 #[derive(Deserialize)]
@@ -63,10 +61,11 @@ fn ui_dir() -> PathBuf {
     PathBuf::from("ui")
 }
 
-fn random_key() -> String {
+/// The key is the only thing between the network and a shell: no randomness, no server.
+fn random_key() -> Result<String> {
     let mut buf = [0u8; 32];
-    let _ = fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(&mut buf));
-    buf.iter().map(|byte| format!("{byte:02x}")).collect()
+    fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    Ok(buf.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn tailscale_ip() -> Option<String> {
@@ -94,9 +93,8 @@ fn main() -> Result<()> {
         Start::Attached | Start::Started => (),
         other => return Err(Error::other(format!("{other:?}"))),
     }
-    register_view()?;
-    thread::spawn(watch_disabled);
-    let key = random_key();
+    thread::spawn(hold_registration);
+    let key = random_key()?;
     let mut address = "127.0.0.1".to_string();
     if env::args().any(|arg| arg == "--tailnet") {
         if let Some(ip) = tailscale_ip() {
@@ -129,25 +127,17 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn register_view() -> Result<()> {
-    let loc = location();
-    let secret = fs::read_to_string(loc.state.join("view.secret")).unwrap_or_default();
-    let mut rpc = desk_core_rpc(&loc)?;
-    let _ = rpc_call(
-        &mut rpc,
-        "extension.register",
-        json!({"name":"browser","methods":[],"secret": secret.trim()}),
-    );
-    Ok(())
-}
-
-fn watch_disabled() {
+/// Registers on a connection that stays open while this process runs, so the server
+/// knows when it ends. Exits once the extension is disabled or uninstalled.
+fn hold_registration() {
+    let mut held = register_view().ok();
     loop {
         thread::sleep(Duration::from_secs(1));
-        let Ok(mut rpc) = desk_core_rpc(&location()) else {
-            continue;
-        };
-        let Ok(list) = rpc_call(&mut rpc, "extension.list", json!({})) else {
+        let list = held
+            .as_mut()
+            .and_then(|rpc| rpc_call(rpc, "extension.list", json!({})).ok());
+        let Some(list) = list else {
+            held = register_view().ok();
             continue;
         };
         let disabled = list["extensions"].as_array().into_iter().flatten().any(|row| {
@@ -157,6 +147,18 @@ fn watch_disabled() {
             std::process::exit(0);
         }
     }
+}
+
+fn register_view() -> Result<BufReader<std::os::unix::net::UnixStream>> {
+    let loc = location();
+    let secret = fs::read_to_string(loc.state.join("view.secret"))?;
+    let mut rpc = desk_core_rpc(&loc)?;
+    rpc_call(
+        &mut rpc,
+        "extension.register",
+        json!({"name":"browser","methods":[],"secret": secret.trim()}),
+    )?;
+    Ok(rpc)
 }
 
 fn desk_core_rpc(loc: &desk_core::Location) -> Result<BufReader<std::os::unix::net::UnixStream>> {
@@ -193,7 +195,8 @@ fn rpc_call(
 
 fn serve_client(mut stream: TcpStream, key: &str, host: &str, ui: &Path) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
+    // Anyone who can reach the port gets this far, so the request head is bounded.
+    let mut reader = BufReader::new(stream.try_clone()?.take(64 * 1024));
     let mut request = String::new();
     reader.read_line(&mut request)?;
     let mut headers = HashMap::new();
@@ -308,6 +311,35 @@ fn websocket_session(stream: TcpStream) -> Result<()> {
             break;
         };
         let request: Value = serde_json::from_str(&text)?;
+        // An install can take a minute, and typing on this page must not wait for it.
+        let slow = match request["method"].as_str() {
+            Some("extension") => {
+                let session = tiles.values().next();
+                let change = session.ok_or_else(|| Error::other("no session")).and_then(|session| {
+                    session.extension(
+                        request["action"].as_str().unwrap_or(""),
+                        request["name"].as_str().unwrap_or(""),
+                    )
+                });
+                Some(Box::new(move || change?().map(|()| Value::Null)) as Box<dyn FnOnce() -> Result<Value> + Send>)
+            }
+            Some("openExtension") => {
+                let name = request["name"].as_str().unwrap_or("").to_owned();
+                Some(Box::new(move || desk_core::open_extension(&location(), &name).map(Value::String)) as _)
+            }
+            _ => None,
+        };
+        if let Some(slow) = slow {
+            let emit = emit.clone();
+            thread::spawn(move || {
+                let id = request["completion"].clone();
+                let _ = emit(match slow() {
+                    Ok(result) => json!({"completion": id, "result": result}),
+                    Err(error) => json!({"completion": id, "error": error.to_string()}),
+                });
+            });
+            continue;
+        }
         if request["method"] == "complete" || request["method"] == "chatAction" || request["method"] == "cancel"
         {
             let emit = emit.clone();
@@ -398,23 +430,12 @@ fn run(
                 .ok_or_else(|| Error::other("no session"))?
                 .extensions()
         }
-        Extension { action, name } => {
-            tiles
-                .values()
-                .next()
-                .ok_or_else(|| Error::other("no session"))?
-                .extension(&action, &name)?;
-            return Ok(Value::Null);
-        }
         ExtensionEvents { since } => {
             return tiles
                 .values()
                 .next()
                 .ok_or_else(|| Error::other("no session"))?
                 .extension_events(since);
-        }
-        OpenExtension { name } => {
-            return Ok(json!(open_extension(&name)?));
         }
         CloseTile => {
             tiles.remove(&pane);
@@ -449,30 +470,10 @@ fn run(
         ClosePane => session.close_pane(&pane)?,
         Zoom => session.zoom(&pane)?,
         SearchBlocks { query } => return Ok(json!(session.search_pane(&pane, &query)?)),
-        CloseTile | CreateTab | Rename { .. } | Borders { .. } | Extensions | Extension { .. }
-        | ExtensionEvents { .. } | OpenExtension { .. } => unreachable!(),
+        CloseTile | CreateTab | Rename { .. } | Borders { .. } | Extensions
+        | ExtensionEvents { .. } => unreachable!(),
     }
     Ok(Value::Null)
-}
-
-fn open_extension(name: &str) -> Result<String> {
-    let dir = location().state.join("extensions").join(name);
-    let manifest: Value = serde_json::from_str(&fs::read_to_string(dir.join("extension.json"))?)?;
-    let run = manifest["run"]
-        .as_array()
-        .and_then(|items| items.first())
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::other("no run"))?;
-    let mut child = Command::new(dir.join(run.trim_start_matches("./")))
-        .current_dir(&dir)
-        .args(["--tailnet"])
-        .stdout(std::process::Stdio::piped())
-        .spawn()?;
-    let mut line = String::new();
-    if let Some(stdout) = child.stdout.take() {
-        let _ = BufReader::new(stdout).read_line(&mut line);
-    }
-    Ok(line)
 }
 
 fn ws_send(stream: &mut TcpStream, text: &str) -> Result<()> {

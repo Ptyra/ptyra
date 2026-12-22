@@ -262,15 +262,8 @@ impl Bus {
         self.claims.get(method).cloned()
     }
 
-    pub fn extension_connected(&mut self, name: &str) {
-        self.ext_state.insert(name.to_string(), "running".into());
-        self.push("extensions", json!({"name": name, "state": "running"}));
-    }
-
     pub fn extension_disconnected(&mut self, name: &str) {
-        self.claims.retain(|_, owner| owner != name);
-        self.clear_extension_ui(name);
-        self.registered.retain(|_, owner| owner != name);
+        self.extension_stopped(name);
         if self.installed.get(name).is_some_and(|item| item.enabled) {
             self.ext_state.insert(name.to_string(), "crashed".into());
             self.push("extensions", json!({"name": name, "state": "crashed"}));
@@ -281,6 +274,19 @@ impl Bus {
         self.claims.retain(|_, owner| owner != name);
         self.clear_extension_ui(name);
         self.registered.retain(|_, owner| owner != name);
+    }
+
+    /// A view extension runs for as long as one of its connections is open.
+    pub fn connection_closed(&mut self, conn: u64) {
+        let Some(name) = self.registered.remove(&conn) else {
+            return;
+        };
+        if self.registered.values().any(|owner| *owner == name) {
+            return;
+        }
+        self.extension_stopped(&name);
+        self.ext_state.remove(&name);
+        self.push("extensions", json!({"name": name, "state": "not running"}));
     }
 
     pub fn extension_enabled(&self, name: &str) -> bool {
@@ -1709,6 +1715,66 @@ impl Bus {
         }
     }
 
+    /// An install downloads or builds, so it runs beside the loop like a worktree.
+    /// `None` leaves a bad name or token to `extension_change`, which rejects it.
+    pub fn install_job(&self, line: &str) -> Option<WorktreeJob> {
+        if !line.contains("extension.install") {
+            return None;
+        }
+        let request: Value = serde_json::from_str(line).ok()?;
+        let params = &request["params"];
+        let name = params["name"].as_str()?.to_owned();
+        if request["method"] != "extension.install"
+            || !crate::extensions::valid_name(&name)
+            || !self.view_token_ok(params)
+        {
+            return None;
+        }
+        let from = params["from"].as_str().map(PathBuf::from);
+        let id = request["id"].clone();
+        let state = self.state_dir.clone();
+        Some(Box::new(move || {
+            let staged = match from {
+                Some(from) => crate::extensions::stage_from(&state, &from),
+                None => crate::extensions::stage_catalog(&state, &name),
+            };
+            Box::new(
+                move |bus| match staged.and_then(|staged| bus.finish_install(staged)) {
+                    Ok(result) => rpc_ok(&id, result),
+                    Err(message) => rpc_error(&id, &message),
+                },
+            )
+        }))
+    }
+
+    fn finish_install(&mut self, staged: crate::extensions::Staged) -> Result<Value, String> {
+        let manifest = staged.commit(&self.state_dir)?;
+        let name = manifest.name;
+        self.installed.insert(
+            name.clone(),
+            crate::extensions::Installed {
+                version: manifest.version.clone(),
+                enabled: true,
+            },
+        );
+        crate::extensions::save_state(&self.state_dir, &self.installed)?;
+        // An update replaces the process that runs the old version.
+        if manifest.kind == "service" {
+            self.restart_extension(&name);
+        } else {
+            self.ext_state.remove(&name);
+        }
+        self.push("extensions", json!({"name": name, "state": "installed"}));
+        Ok(json!({"name": name, "version": manifest.version}))
+    }
+
+    fn restart_extension(&mut self, name: &str) {
+        self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
+        self.ext_jobs.push(ExtCmd::Start(name.to_string()));
+        self.extension_stopped(name);
+        self.ext_state.insert(name.to_string(), "starting".into());
+    }
+
     pub fn worktree_job(&self, line: &str) -> Option<WorktreeJob> {
         if !line.contains("worktree") {
             return None;
@@ -2196,7 +2262,7 @@ impl Bus {
                     self.ext_state
                         .get(&name)
                         .map(String::as_str)
-                        .unwrap_or("starting")
+                        .unwrap_or("not running")
                 };
                 if installed.is_some()
                     && !catalog_version.is_empty()
@@ -2337,27 +2403,10 @@ impl Bus {
             .get(&self.origin_conn)
             .cloned()
             .or_else(|| self.origin_fd3.clone())
+            .filter(|name| self.extension_enabled(name))
         else {
             return Err("Rejected");
         };
-        if self.registered.get(&self.origin_conn).map(String::as_str) != Some(name.as_str())
-            && self.origin_fd3.as_deref() != Some(name.as_str())
-        {
-            return Err("Rejected");
-        }
-        if !self.claims.values().any(|owner| owner == &name)
-            && crate::extensions::read_manifest(&crate::extensions::installed_dir(
-                &self.state_dir,
-                &name,
-            ))
-            .ok()
-            .is_none_or(|manifest| !manifest.methods.is_empty())
-        {
-            // A registered extension may label even with an empty method list.
-        }
-        if self.registered.get(&self.origin_conn).is_none() && self.origin_fd3.is_none() {
-            return Err("Rejected");
-        }
         let pane = params.get("pane").and_then(Value::as_str).unwrap_or("");
         if !self.lives.contains_key(pane) {
             return Err("UnknownPane");
@@ -2394,41 +2443,6 @@ impl Bus {
             return Err("Rejected".into());
         }
         match method {
-            "extension.install" => {
-                let manifest = if let Some(from) = params.get("from").and_then(Value::as_str) {
-                    crate::extensions::install_from(&self.state_dir, Path::new(from))
-                } else {
-                    crate::extensions::install_catalog(&self.state_dir, name)
-                }?;
-                if manifest.name != name && params.get("from").is_none() {
-                    return Err("archive name does not match the catalog".into());
-                }
-                let installed_name = manifest.name.clone();
-                self.installed.insert(
-                    installed_name.clone(),
-                    crate::extensions::Installed {
-                        version: manifest.version.clone(),
-                        enabled: true,
-                    },
-                );
-                crate::extensions::save_state(&self.state_dir, &self.installed)?;
-                if manifest.kind == "service" {
-                    self.ext_state
-                        .insert(installed_name.clone(), "starting".into());
-                    self.ext_jobs.push(ExtCmd::Start(installed_name.clone()));
-                } else {
-                    self.ext_state
-                        .insert(installed_name.clone(), "disabled".into());
-                    self.installed.get_mut(&installed_name).unwrap().enabled = true;
-                    self.ext_state
-                        .insert(installed_name.clone(), "starting".into());
-                }
-                self.push(
-                    "extensions",
-                    json!({"name": installed_name, "state": "installed"}),
-                );
-                Ok(json!({"name": manifest.name, "version": manifest.version}))
-            }
             "extension.uninstall" => {
                 if !self.installed.contains_key(name) {
                     return Err("Rejected".into());
@@ -2452,17 +2466,13 @@ impl Bus {
                 };
                 item.enabled = true;
                 crate::extensions::save_state(&self.state_dir, &self.installed)?;
-                let kind = crate::extensions::read_manifest(&crate::extensions::installed_dir(
-                    &self.state_dir,
-                    name,
-                ))
-                .map(|manifest| manifest.kind)
-                .unwrap_or_else(|_| "service".into());
-                if kind == "service" {
+                if self.extension_kind(name) == "service" {
                     self.ext_state.insert(name.to_string(), "starting".into());
                     self.ext_jobs.push(ExtCmd::Start(name.to_string()));
+                } else {
+                    self.ext_state.remove(name);
                 }
-                self.push("extensions", json!({"name": name, "state": "starting"}));
+                self.push("extensions", json!({"name": name, "state": "enabled"}));
                 Ok(json!({"name": name}))
             }
             "extension.disable" => {
@@ -2482,16 +2492,21 @@ impl Bus {
                 if !self.installed.get(name).is_some_and(|item| item.enabled) {
                     return Err("Rejected".into());
                 }
-                self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
-                self.ext_jobs.push(ExtCmd::Start(name.to_string()));
-                self.claims.retain(|_, owner| owner != name);
-                self.clear_extension_ui(name);
-                self.ext_state.insert(name.to_string(), "starting".into());
-                self.push("extensions", json!({"name": name, "state": "starting"}));
+                if self.extension_kind(name) == "service" {
+                    self.restart_extension(name);
+                }
+                self.push("extensions", json!({"name": name, "state": "reloaded"}));
                 Ok(json!({"name": name}))
             }
             _ => Err("Rejected".into()),
         }
+    }
+
+    /// Empty when the manifest is missing or broken.
+    fn extension_kind(&self, name: &str) -> String {
+        crate::extensions::read_manifest(&crate::extensions::installed_dir(&self.state_dir, name))
+            .map(|manifest| manifest.kind)
+            .unwrap_or_default()
     }
 
     pub fn boot_extensions(&mut self) {
@@ -2502,13 +2517,7 @@ impl Bus {
             .map(|(name, _)| name.clone())
             .collect();
         for name in names {
-            let kind = crate::extensions::read_manifest(&crate::extensions::installed_dir(
-                &self.state_dir,
-                &name,
-            ))
-            .map(|manifest| manifest.kind)
-            .unwrap_or_default();
-            if kind == "service" {
+            if self.extension_kind(&name) == "service" {
                 self.ext_state.insert(name.clone(), "starting".into());
                 self.ext_jobs.push(ExtCmd::Start(name));
             }
@@ -2680,5 +2689,46 @@ fn resume_after_prompt_only() {
             }
         }
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn an_extension_ask_leaves_the_prompt_usable() {
+    for (extension, writes) in [(true, true), (false, false)] {
+        for typed in [true, false] {
+            let mut bus = Bus::open();
+            let pane = bus.primary().to_owned();
+            bus.feed(&pane, b"\x1b]133;A\x07\x1b]133;B\x07");
+            if extension {
+                let live = bus.lives.get_mut(&pane).unwrap();
+                live.extension_ask("github", &pane, "Checks failed", vec!["Dismiss".into()]);
+            } else {
+                let ask = json!({"id":1,"method":"ask.open","params":{"pane":pane,"prompt":"ok?"}});
+                bus.call(&ask.to_string(), false, false);
+            }
+            assert_eq!(bus.open_asks().as_array().unwrap().len(), 1);
+            let wrote = if typed {
+                let (view, _) = bus.call_from(
+                    &json!({"id":2,"method":"view.attach","params":{"secret":bus.view_secret()}})
+                        .to_string(),
+                    false,
+                    false,
+                    || true,
+                );
+                let view = serde_json::from_str::<Value>(&view).unwrap()["result"].clone();
+                let input = json!({"id":3,"method":"view.input",
+                    "params":{"client":view["id"],"token":view["token"],"keys":"x"}});
+                let (_, bytes) = bus.call(&input.to_string(), false, false);
+                bytes == b"x" || bus.pending_on(&pane) == "x"
+            } else {
+                let run = json!({"id":2,"method":"block.run",
+                    "params":{"pane":pane,"command":"true"}});
+                let (reply, bytes) = bus.call(&run.to_string(), false, false);
+                assert_eq!(reply.contains("Busy"), !writes, "{reply}");
+                !bytes.is_empty()
+            };
+            assert_eq!(wrote, writes, "extension {extension}, typed {typed}");
+            assert_eq!(bus.open_asks().as_array().unwrap().len(), 1);
+        }
     }
 }

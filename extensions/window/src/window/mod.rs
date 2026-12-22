@@ -86,6 +86,8 @@ pub fn open() -> ExitCode {
     };
     let client = client_id(&attached);
     rpc.view = Some((client.clone(), crate::json_field(&attached, "token")));
+    rpc.register(&socket);
+    let owned = started_by_a_pipe_or_terminal();
     let scale = NSScreen::mainScreen(mtm).map_or(2.0, |screen| screen.backingScaleFactor());
     let Some(renderer) = Renderer::new(scale) else {
         eprintln!("ptyra: no Metal device");
@@ -116,7 +118,7 @@ pub fn open() -> ExitCode {
     let mut answers: Vec<(Value, String, String)> = Vec::new();
     let mut sidebar_key = String::new();
     loop {
-        if stdin_closed() {
+        if owned && stdin_closed() {
             break;
         }
         pump(&app);
@@ -1278,6 +1280,18 @@ fn summary(frame: &Value) -> String {
         }
     }
     parts.join(" ")
+}
+
+/// The desktop app starts this window with `/dev/null` as stdin, which always reads as
+/// closed and says nothing about whoever started it.
+fn started_by_a_pipe_or_terminal() -> bool {
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    let null = unsafe {
+        libc::fstat(0, &mut stat) == 0
+            && stat.st_mode & libc::S_IFMT == libc::S_IFCHR
+            && libc::isatty(0) == 0
+    };
+    !null
 }
 
 fn stdin_closed() -> bool {

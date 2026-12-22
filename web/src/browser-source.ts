@@ -14,7 +14,7 @@ export function createBrowserSource(key: string): PtyraSource {
     return new Promise<T>((resolve, reject) => {
       if (socket?.readyState !== WebSocket.OPEN) return reject(new Error("Disconnected"));
       const request = { resolve: (value: unknown) => resolve(value as T), reject };
-      const completion = method === "complete" || method === "chatAction" || method === "cancel" ? ++sequence : undefined;
+      const completion = ["complete", "chatAction", "cancel", "extension", "openExtension"].includes(method) ? ++sequence : undefined;
       socket.send(JSON.stringify({ method, pane, completion, ...params }));
       if (completion) completions.set(completion, request);
       else pending.push(request);

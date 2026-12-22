@@ -28,7 +28,8 @@ fn repository(url: &str) -> Option<String> {
         .then(|| path.to_ascii_lowercase())
 }
 
-fn checkout(cwd: &str) -> Option<(String, String)> {
+/// The GitHub repository, branch, and commit checked out at `cwd`.
+fn checkout(cwd: &str) -> Option<(String, String, String)> {
     if !std::path::Path::new(cwd).is_absolute() {
         return None;
     }
@@ -58,52 +59,80 @@ fn checkout(cwd: &str) -> Option<(String, String)> {
         })
         .min()?
         .1;
-    Some((repo, branch.trim().into()))
+    let head = git(&["rev-parse", "HEAD"]).unwrap_or_default();
+    Some((repo, branch.trim().into(), head.trim().into()))
+}
+
+enum Fetched {
+    Data(Value),
+    /// `gh` is missing or signed out.
+    NoAccess,
+    /// The network or GitHub failed. What is known still stands.
+    Failed,
 }
 
 // One query per repository, even for different branches in sibling worktrees.
-fn fetch(repo: &str, branches: &[&str]) -> Option<Value> {
-    let (owner, name) = repo.split_once('/')?;
+fn fetch(repo: &str, branches: &[&str]) -> Fetched {
+    let (owner, name) = repo.split_once('/').unwrap_or_default();
     let mut vars = json!({"owner":owner,"name":name});
     let mut args = String::from("$owner:String!,$name:String!");
     let mut fields = String::new();
     for (i, branch) in branches.iter().enumerate() {
         args.push_str(&format!(",$b{i}:String!"));
         vars[format!("b{i}")] = json!(branch);
-        fields.push_str(&format!("p{i}:pullRequests(first:1,states:[OPEN],headRefName:$b{i},orderBy:{{field:UPDATED_AT,direction:DESC}})"));
+        fields.push_str(&format!("p{i}:pullRequests(first:20,states:[OPEN],headRefName:$b{i},orderBy:{{field:UPDATED_AT,direction:DESC}})"));
         fields.push_str(
-            " { nodes { number headRefOid reviewDecision
+            " { nodes { number headRefOid isCrossRepository reviewDecision
             latestOpinionatedReviews(last:100) { nodes { id state } }
             commits(last:1) { nodes { commit { oid statusCheckRollup { state } } } }
         } } ",
         );
     }
     let query = format!("query({args}){{repository(owner:$owner,name:$name){{{fields}}}}}");
-    let mut child = Command::new("gh")
+    let Ok(mut child) = Command::new("gh")
         .args(["api", "graphql", "--hostname", "github.com", "--input", "-"])
         .env("GH_PROMPT_DISABLED", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .ok()?;
-    let sent = writeln!(
-        child.stdin.take()?,
+    else {
+        return Fetched::NoAccess;
+    };
+    let _ = writeln!(
+        child.stdin.take().unwrap(),
         "{}",
         json!({"query":query,"variables":vars})
     );
-    let output = child.wait_with_output().ok()?;
-    sent.ok()?;
-    if !output.status.success() {
-        return None;
+    let Ok(output) = child.wait_with_output() else {
+        return Fetched::Failed;
+    };
+    // gh exits 4 when it needs a sign-in.
+    if output.status.code() == Some(4) {
+        return Fetched::NoAccess;
     }
-    let mut response: Value = serde_json::from_slice(&output.stdout).ok()?;
-    Some(response["data"]["repository"].take())
+    match serde_json::from_slice::<Value>(&output.stdout) {
+        Ok(mut response) if output.status.success() => {
+            Fetched::Data(response["data"]["repository"].take())
+        }
+        _ => Fetched::Failed,
+    }
+}
+
+/// A fork's branch can share this one's name. Its pull request counts only when it is
+/// what is checked out here, as after `gh pr checkout`.
+fn matching<'a>(prs: &'a Value, head: &str) -> Option<&'a Value> {
+    prs["nodes"]
+        .as_array()?
+        .iter()
+        .find(|pr| pr["isCrossRepository"] != true || pr["headRefOid"] == head)
 }
 
 #[derive(Default)]
 struct Status {
     labels: BTreeMap<String, Value>,
     alerts: BTreeMap<(String, String, String), String>,
+    /// Panes whose state could not be read this time.
+    unknown: BTreeSet<String>,
 }
 
 fn record(status: &mut Status, pane: &str, repo: &str, branch: &str, pr: &Value) -> Option<()> {
@@ -156,32 +185,34 @@ fn record(status: &mut Status, pane: &str, repo: &str, branch: &str, pr: &Value)
 fn labels(panes: &[(String, String, String)]) -> Status {
     let mut repos = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
     for (id, cwd, _) in panes {
-        if let Some((repo, branch)) = checkout(cwd) {
+        if let Some((repo, branch, head)) = checkout(cwd) {
             repos
                 .entry(repo)
                 .or_default()
                 .entry(branch)
                 .or_default()
-                .push(id);
+                .push((id, head));
         }
     }
     let mut result = Status::default();
     for (repo, branches) in repos {
-        let Some(data) = fetch(
+        let data = match fetch(
             &repo,
             &branches.keys().map(String::as_str).collect::<Vec<_>>(),
-        ) else {
-            continue;
+        ) {
+            Fetched::Data(data) => data,
+            Fetched::NoAccess => continue,
+            Fetched::Failed => {
+                let ids = branches.values().flatten();
+                result.unknown.extend(ids.map(|(id, _)| id.to_string()));
+                continue;
+            }
         };
         for (i, (branch, ids)) in branches.iter().enumerate() {
-            for id in ids {
-                record(
-                    &mut result,
-                    id,
-                    &repo,
-                    branch,
-                    &data[format!("p{i}")]["nodes"][0],
-                );
+            for (id, head) in ids {
+                if let Some(pr) = matching(&data[format!("p{i}")], head) {
+                    record(&mut result, id, &repo, branch, pr);
+                }
             }
         }
     }
@@ -201,6 +232,9 @@ fn open_browser(url: &str) {
         _ => eprintln!("Could not open {url} with {program}"),
     }
 }
+
+/// In the state directory, because an update replaces this extension's own.
+const ANSWERED: &str = "../../github-answered.json";
 
 fn main() -> io::Result<()> {
     // Clone with close-on-exec so git and gh never inherit the bus.
@@ -231,7 +265,7 @@ fn main() -> io::Result<()> {
     let mut cursor = rpc("events.subscribe", json!({"filter":"asks"}))?["cursor"].clone();
     let mut pending = BTreeMap::<String, (String, String, String)>::new();
     // Only acknowledged alerts survive reload. An unanswered ask must be restored.
-    let mut answered: BTreeSet<(String, String, String)> = match fs::read("answered.json") {
+    let mut answered: BTreeSet<(String, String, String)> = match fs::read(ANSWERED) {
         Ok(data) => serde_json::from_slice(&data)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => BTreeSet::new(),
         Err(e) => return Err(e),
@@ -253,7 +287,7 @@ fn main() -> io::Result<()> {
                         }
                         answered.insert(key);
                         fs::write("answered.tmp", serde_json::to_vec(&answered)?)?;
-                        fs::rename("answered.tmp", "answered.json")?;
+                        fs::rename("answered.tmp", ANSWERED)?;
                     }
                 }
             }
@@ -274,11 +308,23 @@ fn main() -> io::Result<()> {
         panes.sort();
         if previous != panes || Instant::now() >= due {
             let Status {
-                labels: next,
+                labels: mut next,
                 alerts,
+                unknown,
             } = labels(&panes);
+            // A pane that moved is not the one its label was read for.
+            let stayed = |id: &String| {
+                panes
+                    .iter()
+                    .any(|pane| pane.0 == *id && previous.contains(pane))
+            };
+            for (id, label) in &shown {
+                if unknown.contains(id) && stayed(id) {
+                    next.insert(id.clone(), Value::clone(label));
+                }
+            }
             for (id, key) in &pending {
-                if !alerts.contains_key(key) {
+                if !alerts.contains_key(key) && !(unknown.contains(&key.0) && stayed(&key.0)) {
                     rpc("extension.cancel", json!({"pane":key.0,"id":id}))?;
                 }
             }

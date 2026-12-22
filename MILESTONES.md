@@ -1076,6 +1076,8 @@ The phone header includes Ctrl+C and Return. The iPhone user verified both butto
 
 Status: done 2026-12-20. Added 2026-12-20 by the user's decision, after M49, while M35 and M40 wait. Expanded the same day with the Extensions page, the catalog, and server-supervised service extensions. Started 2026-12-20. PRD section 7, "Extensions (M50)", and section 13, `extension.*`. Proof: `crates/ptyra/tests/extensions.rs`, `web/src/app/Extensions.test.tsx`, `web/browser-check.mjs`, and `npm --prefix web test`. `cargo test` passed 338 tests. The user confirmed the real-app phone check on 2026-12-20.
 
+Final review (2026-12-21). Installs run off the main loop, an update restarts the extension, a crashed one restarts on an idle server, and a view extension is `running` only while it is connected: `a_slow_install_stalls_no_pane`, `an_update_replaces_the_running_process`, `an_idle_server_restarts_a_crashed_extension`, `a_view_extension_runs_while_its_connection_is_open`.
+
 - [x] Every extension under `extensions/` has an `extension.json` manifest, and `extensions/catalog.json` lists each one per platform with an archive URL and SHA-256.
   Proof: `catalog_and_manifests_exist`.
 - [x] `extension.install` downloads the catalog archive, checks its SHA-256, and installs it complete or not at all: a wrong hash, a failed download, or an unlisted platform installs nothing, says why, and leaves no partial directory. `PTYRA_EXTENSIONS_URL` points tests at a local archive base and the hash check still applies.
@@ -1172,6 +1174,8 @@ Proof (2026-12-21). `Extensions.test.tsx` checks the Install button and running 
 `remote_hosts_are_exact` checks remote parsing. `hot_install_labels_then_clears_after_layout_change` uses a real server, Git repository and simulated CLI to check the label, one query per refresh, no duplicate alert after reload, new commit and review alerts, both answers with no PTY input, rejection of unauthorized cancellation, recovery, a branch without a PR, signed-out and missing CLI cases. The approval and extension suites passed, as did all 104 web tests.
 
 Real desktop check on macOS with a disposable Git worktree and signed-in GitHub CLI. The branch for microsoft/vscode #354291 showed a linked failing label, red border, Needs You and both choices. Open cleared the ask and opened that PR in Chrome. Dismiss cleared the ask while retaining the label. No GitHub data was changed.
+
+Final review (2026-12-21). An open extension ask is an alert only, by the user's decision: `an_extension_ask_leaves_the_prompt_usable` checks typing and `block.run` beside one, and that an ordinary ask still returns `Busy`. The GitHub test also covers a network failure and a fork with the same branch name.
 
 - [x] `extensions/github` is a service extension in the catalog, and installing it from the Extensions page starts it without a restart.
 - [x] A pane on a branch with an open pull request gets a label with the number, state, and checks summary linked to the pull request, updated at most once a minute per repository and at once after a layout change, and cleared when the branch has none.

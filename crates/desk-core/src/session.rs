@@ -242,7 +242,13 @@ impl Session {
         };
         self.rpc.lock().unwrap().call("events.subscribe", params)
     }
-    pub fn extension(&self, action: &str, name: &str) -> Result<()> {
+    /// The call for one change, to run off any lock: an install downloads for up to a
+    /// minute, so it has its own connection and does not hold up this session's keys.
+    pub fn extension(
+        &self,
+        action: &str,
+        name: &str,
+    ) -> Result<impl FnOnce() -> Result<()> + Send + 'static> {
         let method = match action {
             "install" => "extension.install",
             "uninstall" => "extension.uninstall",
@@ -251,8 +257,16 @@ impl Session {
             "reload" => "extension.reload",
             _ => return Err(Error::other("Invalid extension action")),
         };
-        self.view(method, json!({"name": name}))?;
-        Ok(())
+        let loc = self.location.clone();
+        let params = json!({"name": name, "client": self.client, "token": self.token});
+        Ok(move || {
+            let mut rpc = Rpc::connect(&loc)?;
+            rpc.0
+                .get_ref()
+                .set_read_timeout(Some(Duration::from_secs(70)))?;
+            rpc.call(method, params)?;
+            Ok(())
+        })
     }
     pub fn create_tab(&self) -> Result<String> {
         let mut rpc = self.rpc.lock().unwrap();

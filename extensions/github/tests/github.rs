@@ -197,6 +197,25 @@ echo "$1" >> "$FIXTURE/opened"
     update("d", "FAILURE", "");
     refresh();
     wait(|| asks().len() == 1);
+    // A network failure is not news about the pull request.
+    let working = fs::read_to_string(&gh).unwrap();
+    let asked = asks();
+    fs::write(&gh, "#!/bin/sh\necho x >> \"$FIXTURE/failed\"\nexit 1\n").unwrap();
+    refresh();
+    wait(|| dir.join("failed").exists());
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(frame().contains("#128 open"));
+    assert_eq!(asks(), asked);
+    // Someone's fork can have a branch with this name.
+    fs::write(&gh, working).unwrap();
+    let mut fork: Value = serde_json::from_str(&fs::read_to_string(&response).unwrap()).unwrap();
+    fork["data"]["repository"]["p0"]["nodes"][0]["isCrossRepository"] = json!(true);
+    fs::write(&response, fork.to_string()).unwrap();
+    refresh();
+    wait(|| !frame().contains("#128 open") && asks().is_empty());
+    update("e", "FAILURE", "");
+    refresh();
+    wait(|| asks().len() == 1);
     fs::write(&gh, "#!/bin/sh\nexit 4\n").unwrap();
     refresh();
     wait(|| !frame().contains("#128 open") && asks().is_empty());

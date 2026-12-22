@@ -6,6 +6,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{json, Value};
 
@@ -224,7 +225,56 @@ pub fn archive_url(url: &str) -> String {
     format!("{}/{}", base.trim_end_matches('/'), file)
 }
 
-pub fn install_catalog(state: &Path, name: &str) -> Result<Manifest, String> {
+/// An unpacked extension that is not installed yet. Preparing one can take a
+/// minute, so it runs beside the main loop. Dropping it removes what it staged.
+pub struct Staged {
+    pub manifest: Manifest,
+    root: PathBuf,
+    staging: Staging,
+}
+
+struct Staging(PathBuf);
+
+impl Staging {
+    fn new(state: &Path, name: &str) -> Result<Self, String> {
+        // Two installs of one extension can overlap.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = extensions_dir(state).join(format!(
+            ".{name}.{}-{}.staging",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Staged {
+    /// Puts the staged files in place. A failed rename puts the old version back.
+    pub fn commit(self, state: &Path) -> Result<Manifest, String> {
+        let dest = installed_dir(state, &self.manifest.name);
+        let old = self.staging.0.join("replaced");
+        let had = dest.exists();
+        if had {
+            fs::rename(&dest, &old).map_err(|e| e.to_string())?;
+        }
+        if let Err(error) = fs::rename(&self.root, &dest) {
+            if had {
+                let _ = fs::rename(&old, &dest);
+            }
+            return Err(error.to_string());
+        }
+        Ok(self.manifest)
+    }
+}
+
+pub fn stage_catalog(state: &Path, name: &str) -> Result<Staged, String> {
     let catalog = catalog();
     let Some(entry) = catalog.iter().find(|entry| entry.name == name) else {
         return Err(format!("{name} is not in the catalog"));
@@ -233,41 +283,29 @@ pub fn install_catalog(state: &Path, name: &str) -> Result<Manifest, String> {
     let Some(archive) = entry.platforms.get(&platform) else {
         return Err(format!("{name} is not listed for {platform}"));
     };
-    let dir = extensions_dir(state);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let staging = dir.join(format!(".{name}.staging"));
-    let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-    let archive_path = staging.join("archive.tar.gz");
-    if let Err(error) = download(&archive_url(&archive.url), &archive_path) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(error);
-    }
-    let hash = sha256_file(&archive_path)?;
-    if hash != archive.sha256.to_ascii_lowercase() {
-        let _ = fs::remove_dir_all(&staging);
+    let staging = Staging::new(state, name)?;
+    let archive_path = staging.0.join("archive.tar.gz");
+    download(&archive_url(&archive.url), &archive_path)?;
+    if sha256_file(&archive_path)? != archive.sha256.to_ascii_lowercase() {
         return Err("SHA-256 does not match the catalog".into());
     }
-    let unpacked = staging.join("unpacked");
+    let unpacked = staging.0.join("unpacked");
     fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
-    if let Err(error) = unpack(&archive_path, &unpacked) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(error);
-    }
+    unpack(&archive_path, &unpacked)?;
     let root = find_manifest_root(&unpacked)?;
     let manifest = read_manifest(&root)?;
     if manifest.name != name {
-        let _ = fs::remove_dir_all(&staging);
         return Err("archive name does not match the catalog".into());
     }
-    let dest = installed_dir(state, name);
-    let _ = fs::remove_dir_all(&dest);
-    fs::rename(&root, &dest).map_err(|e| e.to_string())?;
-    let _ = fs::remove_dir_all(&staging);
-    Ok(manifest)
+    Ok(Staged {
+        manifest,
+        root,
+        staging,
+    })
 }
 
-pub fn install_from(state: &Path, source: &Path) -> Result<Manifest, String> {
+/// Runs the manifest's `build` command, if it has one.
+pub fn build(source: &Path) -> Result<Manifest, String> {
     let manifest = read_manifest(source)?;
     if !manifest.build.is_empty() {
         let status = Command::new(&manifest.build[0])
@@ -279,15 +317,20 @@ pub fn install_from(state: &Path, source: &Path) -> Result<Manifest, String> {
             return Err("build failed".into());
         }
     }
-    let dir = extensions_dir(state);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let staging = dir.join(format!(".{}.staging", manifest.name));
-    let _ = fs::remove_dir_all(&staging);
-    copy_dir(source, &staging)?;
-    let dest = installed_dir(state, &manifest.name);
-    let _ = fs::remove_dir_all(&dest);
-    fs::rename(&staging, &dest).map_err(|e| e.to_string())?;
-    read_manifest(&dest)
+    Ok(manifest)
+}
+
+/// `source` is already built: the caller has the toolchain, this server may not.
+pub fn stage_from(state: &Path, source: &Path) -> Result<Staged, String> {
+    let manifest = read_manifest(source)?;
+    let staging = Staging::new(state, &manifest.name)?;
+    let root = staging.0.join("unpacked");
+    copy_dir(source, &root)?;
+    Ok(Staged {
+        manifest,
+        root,
+        staging,
+    })
 }
 
 pub fn uninstall(state: &Path, name: &str) -> Result<(), String> {

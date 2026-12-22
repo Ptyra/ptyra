@@ -95,6 +95,17 @@ impl Rpc {
         Ok(reply)
     }
 
+    /// This connection lasts as long as the window, which is how the server knows it runs.
+    /// A window run from a build, with nothing installed, is refused and still works.
+    pub(crate) fn register(&mut self, socket: &Path) {
+        let secret = fs::canonicalize(format!("{}.pid", socket.display()))
+            .and_then(|pid| fs::read_to_string(pid.with_file_name("view.secret")));
+        if let Ok(secret) = secret {
+            let params = serde_json::json!({"name":"window","methods":[],"secret":secret});
+            let _ = self.call("extension.register", &params.to_string());
+        }
+    }
+
     pub(crate) fn call(&mut self, method: &str, params: &str) -> io::Result<String> {
         let authenticated;
         let params = if matches!(

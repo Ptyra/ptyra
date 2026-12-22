@@ -1033,11 +1033,12 @@ html:not(.light) .app :is(.side, .drawer, .top, .status, .tile:not(.on) .tile-he
 .dialog-back[data-testid="extensions"] .search { width: 100%; box-sizing: border-box; }
 .extension-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: auto; }
 .extension-row { border: 1px solid var(--border-5, #80889666); border-radius: 8px; padding: 8px 10px; }
-.extension-name { display: flex; gap: 8px; width: 100%; background: none; border: 0; color: inherit; text-align: left; }
+.extension-name { display: flex; gap: 8px; width: 100%; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .extension-state { margin-left: auto; color: #9aa3b5; }
 .extension-empty { margin: 0; color: #9aa3b5; }
 .extension-detail pre { max-height: 120px; overflow: auto; white-space: pre-wrap; }
 .extension-link { display: flex; gap: 8px; align-items: center; word-break: break-all; }
+.extension-link .btn { flex: none; word-break: normal; }
 .dialog-back[data-testid="extensions"] .dialog-actions { margin-top: auto; }
 @media (max-width: 699px) {
   .dialog-back[data-testid="extensions"] {
