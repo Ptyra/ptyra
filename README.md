@@ -252,4 +252,6 @@ SITE_URL=https://example.com npm --prefix site run build    # build site/dist fo
 
 ## License
 
+Copyright (c) 2026 [Michael Chau](https://chaumichael.com).
+
 ptyra is under the [MIT License](LICENSE). It links libghostty-vt from Ghostty, also MIT; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

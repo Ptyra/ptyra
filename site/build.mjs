@@ -69,6 +69,7 @@ function page(p) {
         description: p.description,
         url: url(p),
         dateModified: today,
+        author: { "@type": "Person", name: "Michael Chau", url: "https://chaumichael.com" },
         about: { "@type": "SoftwareApplication", name: "ptyra", url: `${site}/` },
         publisher: { "@type": "Organization", name: "ptyra", url: `${site}/` },
       },
@@ -101,6 +102,7 @@ function page(p) {
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="icon" href="../icon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="author" content="Michael Chau">
 <meta name="theme-color" content="#0b1020">
 <link rel="stylesheet" href="../docs.css">
 <script type="application/ld+json">${JSON.stringify(ld)}</script>
@@ -128,6 +130,7 @@ function page(p) {
   </main>
   ${onPage}
 </div>
+<footer class="site">&copy; 2026 <a href="https://chaumichael.com" rel="author">Michael Chau</a>. Open source under the <a href="${repo}/blob/main/LICENSE">MIT License</a>.</footer>
 </body>
 </html>
 `;
@@ -158,7 +161,7 @@ writeFileSync(join(out, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${si
 const summary =
   "ptyra is a local terminal for running coding agents such as Claude Code, Codex, Grok and OpenCode side by side. " +
   "One server owns every shell; the desktop app, the terminal view, a browser and scripts are all clients of the same command bus. " +
-  "Each pane shows whether it is free, busy, done or needs you, from reports the agents send themselves. MIT licensed.";
+  "Each pane shows whether it is free, busy, done or needs you, from reports the agents send themselves. Made by Michael Chau (https://chaumichael.com). MIT licensed.";
 writeFileSync(
   join(out, "llms.txt"),
   `# ptyra\n\n> ${summary}\n\n## Docs\n\n${pages

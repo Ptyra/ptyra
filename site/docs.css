@@ -61,6 +61,8 @@ kbd{font:400 .85em var(--mono);border:1px solid var(--line);border-bottom-width:
 .pager a{color:var(--muted)}
 .pager a:first-child{color:var(--text);font-weight:700}
 
+.site{padding:28px 32px 40px;border-top:1px solid var(--line);color:var(--muted);font-size:15px;text-align:center}
+
 @media (max-width:1100px){.layout{grid-template-columns:200px minmax(0,1fr)}.toc{display:none}}
 @media (max-width:760px){
   .layout{grid-template-columns:minmax(0,1fr);gap:24px;padding:24px 20px 64px}

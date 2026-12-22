@@ -42,7 +42,7 @@
       "binaries/ptyra"
     ],
     "category": "DeveloperTool",
-    "copyright": "Copyright (c) 2026 The ptyra authors. MIT License.",
+    "copyright": "Copyright (c) 2026 Michael Chau. MIT License.",
     "shortDescription": "Every agent in one terminal.",
     "resources": {
       "../../../LICENSE": "LICENSE",

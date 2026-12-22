@@ -8,6 +8,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="author" content="Michael Chau">
 <meta name="theme-color" content="#0b1020">
 <link rel="canonical" href="%SITE%/">
 <meta property="og:type" content="website">
@@ -17,7 +18,7 @@
 <meta property="og:url" content="%SITE%/">
 <meta property="og:image" content="%SITE%/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "ptyra", "url": "%SITE%/", "applicationCategory": "DeveloperApplication", "operatingSystem": ["macOS", "Linux"], "description": "A local terminal for running Claude Code, Codex, Grok and OpenCode side by side. Each pane shows whether it is free, busy, done or needs you, from reports the agents send themselves.", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/Ptyra/ptyra/releases/latest", "codeRepository": "https://github.com/Ptyra/ptyra", "image": "%SITE%/og.png", "featureList": ["Pane borders that show free, busy, done and needs you", "Agent state from Claude Code, Codex, OpenCode and Grok hooks", "Questions only a person can answer", "Shells that keep running after the window closes", "A Git worktree per pane", "Chat beside each pane that keeps context across models", "JSON-RPC control socket for scripts and agents"]}, {"@type": "WebSite", "name": "ptyra", "url": "%SITE%/"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "ptyra", "author": {"@type": "Person", "name": "Michael Chau", "url": "https://chaumichael.com"}, "url": "%SITE%/", "applicationCategory": "DeveloperApplication", "operatingSystem": ["macOS", "Linux"], "description": "A local terminal for running Claude Code, Codex, Grok and OpenCode side by side. Each pane shows whether it is free, busy, done or needs you, from reports the agents send themselves.", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/Ptyra/ptyra/releases/latest", "codeRepository": "https://github.com/Ptyra/ptyra", "image": "%SITE%/og.png", "featureList": ["Pane borders that show free, busy, done and needs you", "Agent state from Claude Code, Codex, OpenCode and Grok hooks", "Questions only a person can answer", "Shells that keep running after the window closes", "A Git worktree per pane", "Chat beside each pane that keeps context across models", "JSON-RPC control socket for scripts and agents"]}, {"@type": "WebSite", "name": "ptyra", "url": "%SITE%/"}]}</script>
 <style>
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-400.woff2) format("woff2");font-weight:400;font-display:swap}
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-700.woff2) format("woff2");font-weight:700;font-display:swap}
@@ -90,7 +91,7 @@ code{font:400 .88em var(--mono);background:var(--tile);padding:2px 6px;border-ra
 .steps pre .p{color:var(--free);user-select:none}
 .note{color:var(--muted);margin:40px 0 0;max-width:40em}
 
-footer{border-top:1px solid var(--line);padding:36px 0 56px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px}
+footer{border-top:1px solid var(--line);padding:36px 0 56px;display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px}
 footer img{height:26px;display:block}
 
 @media (max-width:900px){
@@ -204,7 +205,7 @@ Plan ready: 2 changes</p>
 
 <footer>
   <img src="lockup.svg" alt="ptyra">
-  <span>Open source under the <a href="https://github.com/Ptyra/ptyra/blob/main/LICENSE">MIT License</a>. <a href="https://github.com/Ptyra/ptyra">GitHub</a></span>
+  <span>&copy; 2026 <a href="https://chaumichael.com" rel="author">Michael Chau</a>. Open source under the <a href="https://github.com/Ptyra/ptyra/blob/main/LICENSE">MIT License</a>. <a href="https://github.com/Ptyra/ptyra">GitHub</a></span>
 </footer>
 </div>
 
