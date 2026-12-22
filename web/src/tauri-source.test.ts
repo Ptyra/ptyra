@@ -12,9 +12,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async () => ({
-    screen: { pane: "p1", buffer: "primary", seq: 3, palette: [], rows: [[], []] },
-  })),
+  invoke: vi.fn(async () => [
+    { screen: { pane: "p1", buffer: "primary", seq: 3, palette: [], rows: [[], []] } },
+  ]),
 }));
 
 it("routes the desktop notification events and commands", async () => {
@@ -64,5 +64,18 @@ it("applies queued sparse rows by y and preserves unchanged rows on cursor updat
   expect(seen[2].cursor).toEqual(cursor);
   emit({ payload: { screen_rows: delta } });
   expect(seen).toHaveLength(3);
+  stop();
+});
+
+it("applies row updates to a pane that is not focused and drew before the listener started", async () => {
+  const at = (pane: string, seq: number) => ({ pane, screen: { pane, buffer: "primary", seq, palette: [], rows: [[]] } });
+  vi.mocked(invoke).mockResolvedValueOnce([{ screen: at("p1", 3).screen }, at("p1", 3), at("p2", 7)]);
+  const seen: Screen[] = [];
+  const stop = createTauriSource().subscribe(({ screen }) => {
+    if (screen?.pane === "p2") seen.push(screen);
+  });
+  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  emit({ payload: { pane: "p2", screen_rows: { pane: "p2", buffer: "primary", base_seq: 7, seq: 8, cursor: null, rows: [{ y: 0, cells: [{ text: "Z" }] }] } } });
+  expect(seen[1].rows[0][0].text).toBe("Z");
   stop();
 });

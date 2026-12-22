@@ -38,7 +38,7 @@ function recordingContext(): { ctx: CanvasRenderingContext2D; calls: Call[] } {
     clip() {},
     setLineDash() {},
     measureText(text: string) {
-      return { width: text.length * 8 };
+      return { width: text.length * 8, fontBoundingBoxAscent: 12, fontBoundingBoxDescent: 4 };
     },
   };
   return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };

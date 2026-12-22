@@ -69,9 +69,9 @@ export function createTauriSource(): PtyraSource {
           return;
         }
         stop = unlisten;
-        const latest = await invoke<Update>("snapshot");
+        const latest = await invoke<Update[]>("snapshot");
         if (!cancelled) {
-          deliver(latest);
+          latest.forEach(deliver);
           pending?.forEach(deliver);
           pending = undefined;
         }

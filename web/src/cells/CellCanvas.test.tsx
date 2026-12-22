@@ -41,7 +41,7 @@ function stubContext(calls?: DrawCall[]): CanvasRenderingContext2D {
     clip() {},
     setLineDash() {},
     measureText(text: string) {
-      return { width: text.length * 8 };
+      return { width: text.length * 8, fontBoundingBoxAscent: 12, fontBoundingBoxDescent: 4 };
     },
   };
   return ctx as unknown as CanvasRenderingContext2D;
@@ -202,7 +202,7 @@ describe("CellCanvas", () => {
       const col = 2 + i;
       const row = col < 8 ? 2 : 3;
       const x = (col < 8 ? col : col - 8) * cellW;
-      const y = row * cellH;
+      const y = row * cellH + 13; // the baseline that centers a 12 + 4 px font in 18 px
       expect(
         calls.some(
           (call) =>

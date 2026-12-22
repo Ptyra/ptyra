@@ -1153,6 +1153,12 @@ Verified on Ubuntu 22.04 arm64 (glibc 2.35), 2026-12-21:
 - The desktop package command produced an arm64 Debian package and an aarch64 AppImage. Both opened windows and answered `ptyra extension list` as an unprivileged user. With the installed Debian app under Openbox on Xvfb, four panes appeared. A Codex test report turned the pane border red. Dunst showed an ask and a blocked notification, and `xprop` showed the inactive window's urgency bit. Clicking Allow recorded the answer and cleared the ask. This was a virtual display. The real desktop check remains open.
 - The site built and the Linux, Mac and Android download paths were checked. The workflow passed actionlint. The archive builder produced all six macOS arm64 archives with matching SHA-256 sums. Tagged release verification remains open.
 
+Rechecked on Ubuntu 22.04 arm64 in Docker, 2026-12-22:
+
+- With Nushell 0.118, zsh, fish 3.3.1 and Elvish 0.17 installed, all 301 Rust tests, all 104 web tests and the GitHub, tasks, subagents and telemetry extension tests passed. The Tailscale check was skipped. The `.deb` installed and ran, and the AppImage ran.
+- On a virtual display, four panes ran, `ptyra report` colored a pane's border while its command ran, and Allow sent the ask's declared reply.
+- Two display faults were found and fixed. A pane that was not focused stayed one update behind, because the desktop app's first snapshot held only the focused pane's screen. The tops of letters were cut off in DejaVu Sans Mono. After the fix, the second pane showed output while its command was still running, and the letters were whole. The real desktop check remains open.
+
 ## M53 Windows through WSL2
 
 Status: done by user sign-off on 2026-12-21. Unchecked items below remain unverified. PRD section 7, "Windows through WSL2 (M53)".

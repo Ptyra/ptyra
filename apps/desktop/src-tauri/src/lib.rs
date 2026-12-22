@@ -824,8 +824,8 @@ fn open_extension(name: String, state: State<AppState>) -> Result<String, String
 }
 
 #[tauri::command]
-fn snapshot(state: State<AppState>) -> Result<Update, String> {
-    let mut latest = state
+fn snapshot(state: State<AppState>) -> Result<Vec<PaneUpdate>, String> {
+    let latest = state
         .latest
         .lock()
         .map(|latest| latest.clone())
@@ -835,14 +835,31 @@ fn snapshot(state: State<AppState>) -> Result<Update, String> {
         .lock()
         .ok()
         .and_then(|inner| inner.focused.clone());
-    if let Some(pane) = focused {
-        if let Ok(screens) = state.screens.lock() {
-            if let Some(screen) = screens.get(&pane) {
-                merge_update(&mut latest, screen.clone());
-            }
-        }
+    let screens = state.screens.lock().map_err(|e| e.to_string())?;
+    Ok(snapshot_of(latest, &screens, focused.as_deref()))
+}
+
+/// The whole-window update with the focused pane's screen, then every pane's own. A
+/// listener that starts after a pane's first full screen has only this to apply row
+/// updates to.
+fn snapshot_of(
+    mut latest: Update,
+    screens: &HashMap<String, Update>,
+    focused: Option<&str>,
+) -> Vec<PaneUpdate> {
+    if let Some(update) = focused.and_then(|pane| screens.get(pane)) {
+        merge_update(&mut latest, update.clone());
     }
-    Ok(latest)
+    let whole = PaneUpdate {
+        pane: None,
+        update: latest,
+    };
+    std::iter::once(whole)
+        .chain(screens.iter().map(|(pane, update)| PaneUpdate {
+            pane: Some(pane.clone()),
+            update: update.clone(),
+        }))
+        .collect()
 }
 
 #[tauri::command]
@@ -1142,6 +1159,26 @@ pub fn run() {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn a_snapshot_has_every_open_pane() {
+        let screens = ["p1", "p2"]
+            .map(|pane| {
+                let shown = Some(pane.to_string());
+                let update = Update {
+                    shown,
+                    ..Update::default()
+                };
+                (pane.to_string(), update)
+            })
+            .into();
+        let got = snapshot_of(Update::default(), &screens, Some("p1"));
+        assert_eq!(got[0].pane, None);
+        assert_eq!(got[0].update.shown.as_deref(), Some("p1"));
+        let mut panes: Vec<_> = got[1..].iter().map(|u| u.pane.as_deref()).collect();
+        panes.sort();
+        assert_eq!(panes, [Some("p1"), Some("p2")]);
+    }
 
     struct FakeTile {
         keys: Mutex<Vec<String>>,

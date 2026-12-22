@@ -72,6 +72,14 @@ export function pushGlyph(
 export const ATLAS_SIZE = 2048;
 const ATLAS = ATLAS_SIZE;
 
+/** Draws text centered in a cell row by the font's own height. The "top" baseline cuts
+ * the tops off some fonts, such as the dot of an i in DejaVu Sans Mono on Linux. */
+export function fillCellText(ctx: CanvasRenderingContext2D, text: string, x: number, top: number, cellH: number): void {
+  ctx.textBaseline = "alphabetic"; // first: the measurements are relative to it
+  const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = ctx.measureText("M");
+  ctx.fillText(text, x, top + Math.round((cellH + ascent - descent) / 2));
+}
+
 function fontAtScale(font: string, scale: number): string {
   if (scale === 1) {
     return font;
@@ -303,7 +311,6 @@ export class GlyphAtlas {
     const deviceFont = fontAtScale(font, scale);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.font = deviceFont;
-    ctx.textBaseline = "top";
     ctx.textAlign = "left";
     const measured = Math.ceil(ctx.measureText(text).width);
     const cellDeviceW = Math.max(1, Math.round(cellW * scale));
@@ -320,7 +327,7 @@ export class GlyphAtlas {
     ctx.clearRect(x, y, w, h);
     ctx.fillStyle = "#ffffff";
     ctx.font = deviceFont;
-    ctx.fillText(text, x, y);
+    fillCellText(ctx, text, x, y, h);
     const pixels = ctx.getImageData(x, y, w, h).data;
     let color = false;
     for (let i = 0; i < pixels.length; i += 4) {

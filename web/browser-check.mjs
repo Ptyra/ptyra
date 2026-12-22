@@ -8,10 +8,15 @@ async function launch(t, args = [], env = process.env) {
   const bin = process.env.PTYRA_BROWSER_BIN ?? new URL("../extensions/browser/target/debug/ptyra-browser", import.meta.url);
   const server = spawn(bin.pathname ?? bin, args, {
     cwd: import.meta.dirname,
+    stdio: ["ignore", "pipe", "inherit"],
     env: { ...env, PTYRA_BROWSER_UI: new URL("./dist", import.meta.url).pathname },
   });
   t.after(() => server.kill());
-  const [line] = await once(server.stdout, "data");
+  // A server that exits first never prints its link. Fail then, do not wait for it.
+  const [line] = await Promise.race([
+    once(server.stdout, "data"),
+    once(server, "exit").then(([code]) => assert.fail(`ptyra-browser exited with ${code} before it printed a link`)),
+  ]);
   return new URL(line.toString().trim().split(" ").at(-1));
 }
 

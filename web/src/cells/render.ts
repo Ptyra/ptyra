@@ -1,5 +1,5 @@
 import type { Cell, Color, HistoryStyle, Screen } from "../source.ts";
-import { atlasFor, makeBatch, pushGlyph, type GlyphBatch } from "./atlas.ts";
+import { atlasFor, fillCellText, makeBatch, pushGlyph, type GlyphBatch } from "./atlas.ts";
 
 export type Metrics = { cellW: number; cellH: number; font: string; dpr?: number };
 
@@ -375,7 +375,6 @@ export function drawRows(
   if (atlas) {
     atlas.beginFrame();
   }
-  ctx.textBaseline = "top";
   ctx.textAlign = "left";
 
   for (const y of rowIndexes) {
@@ -440,7 +439,7 @@ export function drawRows(
           break;
         }
         if (!useAtlas && !style.attrs.hidden && cell.text !== "") {
-          ctx.fillText(cell.text, x, top);
+          fillCellText(ctx, cell.text, x, top, metrics.cellH);
         }
         if (useAtlas && !style.attrs.hidden && cell.text !== "") {
           const font = fontOf(metrics.font, style);
@@ -510,7 +509,7 @@ export function drawRows(
     ctx.font = glyph.font;
     ctx.fillStyle = glyph.fill;
     ctx.globalAlpha = glyph.alpha;
-    ctx.fillText(glyph.text, glyph.x, glyph.y);
+    fillCellText(ctx, glyph.text, glyph.x, glyph.y, metrics.cellH);
   }
   ctx.globalAlpha = 1;
 

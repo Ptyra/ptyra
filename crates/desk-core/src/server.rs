@@ -102,7 +102,10 @@ pub fn find_or_start(loc: &Location, ptyra: &Path) -> Result<Start> {
                 fs::DirBuilder::new()
                     .recursive(true)
                     .mode(0o700)
-                    .create(path)?
+                    .create(path)
+                    .map_err(|e| {
+                        Error::new(e.kind(), format!("cannot create {}: {e}", path.display()))
+                    })?
             }
             let mut cmd = Command::new(ptyra);
             cmd.arg("serve")

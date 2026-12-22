@@ -1,5 +1,5 @@
 import type { Cell, Color, Screen } from "../source.ts";
-import { AtlasPacker, ATLAS_SIZE, type PackedSlot } from "./atlas.ts";
+import { AtlasPacker, ATLAS_SIZE, fillCellText, type PackedSlot } from "./atlas.ts";
 import { defaultLook, type Metrics } from "./render.ts";
 
 const VERT = `#version 300 es
@@ -498,7 +498,6 @@ export class GlPainter {
     const deviceFont = fontAtScale(font, scale);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.font = deviceFont;
-    ctx.textBaseline = "top";
     ctx.textAlign = "left";
     const measured = Math.ceil(ctx.measureText(text).width);
     const cellDeviceW = Math.max(1, Math.round(cellW * scale));
@@ -512,7 +511,7 @@ export class GlPainter {
     ctx.clearRect(placed.x, placed.y, w, h);
     ctx.fillStyle = "#ffffff";
     ctx.font = deviceFont;
-    ctx.fillText(text, placed.x, placed.y);
+    fillCellText(ctx, text, placed.x, placed.y, h);
     const pixels = ctx.getImageData(placed.x, placed.y, w, h).data;
     let color = false;
     for (let i = 0; i < pixels.length; i += 4) {
