@@ -232,6 +232,23 @@ fn mismatched_proto_is_reported() {
         Start::Refused(_)
     ));
 }
+// A starting server listens before it can answer, so an unanswered hello is asked again.
+#[test]
+fn slow_first_hello_is_retried() {
+    let s = Server::new();
+    let _c = UnixListener::bind(&s.0.control).unwrap();
+    let id = u32::MAX;
+    fs::write(s.0.state.join("c.pid"), id.to_string()).unwrap();
+    let g = UnixListener::bind(s.0.grid_dir.join(format!("ptyra-{id}.grid.sock"))).unwrap();
+    std::thread::spawn(move || {
+        let _unanswered = g.accept().unwrap();
+        let (mut sock, _) = g.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&sock).read_line(&mut line).unwrap();
+        writeln!(sock, "{}", json!({"proto":1})).unwrap()
+    });
+    assert_eq!(s.start(), Start::Attached);
+}
 fn stub_hello(reply: Value) -> Start {
     let s = Server::new();
     let _c = UnixListener::bind(&s.0.control).unwrap();

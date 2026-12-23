@@ -141,8 +141,14 @@ pub fn find_or_start(loc: &Location, ptyra: &Path) -> Result<Start> {
             Ok((_, PROTO)) => return Ok(start),
             Ok((_, server)) => return Ok(Start::Mismatch { server, app: PROTO }),
             Err(e)
-                if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused)
-                    && Instant::now() < deadline =>
+                // The server listens before it can answer, so a hello can also time out.
+                if matches!(
+                    e.kind(),
+                    ErrorKind::NotFound
+                        | ErrorKind::ConnectionRefused
+                        | ErrorKind::WouldBlock
+                        | ErrorKind::TimedOut
+                ) && Instant::now() < deadline =>
             {
                 thread::sleep(Duration::from_millis(20))
             }
