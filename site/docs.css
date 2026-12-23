@@ -43,9 +43,9 @@ li{margin:4px 0}
 strong{font-weight:700}
 article a{text-decoration-color:var(--muted);text-underline-offset:3px}
 article a:hover{text-decoration-color:var(--free)}
-code{font:400 .86em var(--mono);background:var(--tile);padding:2px 6px;border-radius:5px}
+code{overflow-wrap:break-word;font:400 .86em var(--mono);background:var(--tile);padding:2px 6px;border-radius:5px}
 pre{background:var(--tile);border-radius:12px;padding:16px 20px;overflow-x:auto;margin:0 0 20px;font:400 14px/1.6 var(--mono)}
-pre code{background:none;padding:0;font-size:inherit}
+pre code{overflow-wrap:normal;background:none;padding:0;font-size:inherit}
 blockquote{margin:0 0 20px;padding:12px 18px;border-left:3px solid var(--busy);background:var(--tile);border-radius:0 10px 10px 0;color:var(--text)}
 blockquote p:last-child{margin:0}
 table{border-collapse:collapse;width:100%;margin:0 0 24px;font-size:15px;display:block;overflow-x:auto}
@@ -70,7 +70,7 @@ kbd{font:400 .85em var(--mono);border:1px solid var(--line);border-bottom-width:
   .side a{border-left:0;background:var(--tile)}
   .top{padding:16px 20px}
   h1{font-size:34px}
-  td code{white-space:normal;overflow-wrap:anywhere}
+  td code{white-space:normal;overflow-wrap:break-word}
   pre{font-size:13px;padding:14px 16px}
 }
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:520px}

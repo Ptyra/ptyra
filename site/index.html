@@ -101,7 +101,9 @@ footer img{height:26px;display:block}
 }
 @media (max-width:560px){
   .wrap{padding:0 20px}
-  header nav{gap:18px}
+  header{flex-wrap:wrap;gap:14px}
+  header nav{gap:14px;font-size:15px}
+  header img{height:30px}
   .grid{gap:8px;padding:8px;font-size:11px}
   .pane{min-height:160px;padding:8px 10px}
   section{padding:64px 0}
@@ -169,7 +171,7 @@ Plan ready: 2 changes</p>
 <section id="watch" class="watch">
   <h2>Four agents, one window, one question waiting for you.</h2>
   <video src="demo.mp4" poster="img/panes.png" width="1600" height="1000" autoplay muted loop playsinline preload="metadata" aria-label="ptyra running four panes: two agents working, a shell, and an agent asking before it applies a migration. The user clicks Yes and the agent finishes."></video>
-  <p class="cap">Recorded in the ptyra app. The agents are scripted for the demo; the panes, borders, question and answer are the real thing.</p>
+  <p class="cap">Recorded in ptyra. The agents are scripted for the demo; the panes, borders, question and answer are the real thing.</p>
   <div class="shots">
     <figure><img src="img/ask.png" width="3200" height="2000" loading="lazy" alt="An agent's question shown above its pane with Yes and No buttons, while the pane border is red."><figcaption><b>Questions wait beside the pane</b>Only your click answers them, never a stray key.</figcaption></figure>
     <figure><img src="img/switcher.png" width="3200" height="2000" loading="lazy" alt="The quick switcher listing the pane that needs you above every other pane."><figcaption><b>Cmd+P goes where you are needed</b>Panes that need you are listed first.</figcaption></figure>
@@ -180,20 +182,20 @@ Plan ready: 2 changes</p>
 <section id="features">
   <h2>The parts of a terminal you use every day with agents, and not much else.</h2>
   <dl class="features">
-    <div><dt>Panes that show their state</dt><dd>Each border is free, busy, done, or needs you. The Dock badge and notifications fire only for panes you are not looking at.</dd></div>
+    <div><dt>Panes that show their state</dt><dd>Each border is free, busy, done, or needs you. The Dock badge and alerts fire only for panes you are not looking at.</dd></div>
     <div><dt>Agents report, ptyra never guesses</dt><dd>A hook in Claude Code, Codex, Grok or OpenCode reports its state with <code>ptyra report</code>. Without a report, a pane stays unknown instead of pretending to be idle.</dd></div>
     <div><dt>Questions wait for you</dt><dd>When an agent asks before acting, the question sits beside the pane with its choices. Only your click answers it, never a stray key.</dd></div>
     <div><dt>Sessions outlive the window</dt><dd>Close the app and every shell keeps running. After a restart, panes come back with their scrollback and offer to resume the agent that was working there.</dd></div>
     <div><dt>A worktree per pane</dt><dd>Split a pane into its own branch checkout, so two agents can work on one repository without touching each other's files.</dd></div>
     <div><dt>Chat that keeps context</dt><dd>Ask any model beside the active pane. Switch from Claude to Codex mid-conversation and the next one picks up where the last left off.</dd></div>
     <div><dt>Splits and a quick switcher</dt><dd>Split, move and zoom panes. Press Cmd+P to jump to the pane that needs you first.</dd></div>
-    <div><dt>Check in from your phone</dt><dd>From a source checkout, open the same panes in a browser on another device over your Tailscale network, with a private link that stops working when you stop sharing.</dd></div>
+    <div><dt>Check in from your phone</dt><dd>Add the browser extension to open the same panes in a browser on another device over your Tailscale network, with a private link that stops working when you stop sharing.</dd></div>
   </dl>
 </section>
 
 <section id="install">
   <h2>Install</h2>
-  <p>On Linux, <a href="docs/#install-on-linux">choose a .deb or AppImage</a>. On macOS, follow these steps.</p>
+  <p>On Linux, <a href="docs/#install-on-linux">choose a .deb or AppImage</a>. On Windows 11, <a href="docs/#windows-11-with-wsl2">use the WSL2 app</a>, which is still in testing. On macOS, follow these steps.</p>
   <ol class="steps">
     <li><strong>Download the app</strong><span class="sub">Get the latest <code>.dmg</code> from <a href="https://github.com/Ptyra/ptyra/releases/latest">Releases</a> and drag ptyra to Applications. Choose arm64 for Apple silicon or x86_64 for Intel.</span></li>
     <li><strong>Open it the first time</strong><span class="sub">The app is not notarized by Apple yet. If macOS blocks it, open System Settings, then Privacy &amp; Security, and choose Open Anyway.</span></li>

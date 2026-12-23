@@ -6,10 +6,11 @@ An extension is a separate program. It talks to the server only through the comm
 
 ## Optional features
 
-Install the extension that provides the commands you use. From a source checkout, run `target/release/ptyra extension install --from extensions/tasks` outside Ptyra. Substitute the directory name from the table for `tasks`.
+Install the extension that provides what you use from the Extensions page. From a source checkout, run `target/release/ptyra extension install --from extensions/tasks` outside ptyra. Substitute the directory name from the table for `tasks`.
 
 | Directory | What it provides |
 | --- | --- |
+| `browser` | Your panes in a browser, on this computer or [on your phone](desktop-app.html#use-ptyra-from-your-phone) |
 | `tasks` | The task board and `task.create`, `task.list`, and `task.move` |
 | `subagents` | The sidebar and `subagent.register`, `subagent.report`, and `subagent.list` |
 | `telemetry` | `telemetry.opt` for a stored account. Only opted-in submit and ask events are recorded. |
@@ -47,10 +48,9 @@ ptyra extension reload hello
 ptyra extension uninstall hello
 ```
 
-Until a release publishes archives, install from a local build:
+To install from a source checkout instead of a release, use `--from`. It builds the extension first:
 
 ```sh
-cargo build --manifest-path extensions/hello/Cargo.toml
 target/release/ptyra extension install --from extensions/hello
 ```
 
@@ -66,7 +66,8 @@ target/release/ptyra extension install --from extensions/hello
   "kind": "service",
   "run": ["./hello"],
   "methods": ["hello.greet"],
-  "platforms": ["macos-aarch64"]
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
 }
 ```
 

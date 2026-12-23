@@ -646,6 +646,8 @@ export function CellCanvas({
         <canvas
           key={generation}
           ref={canvasRef}
+          width={0} // the first paint sizes it: until then the default is a black box
+          height={0}
           data-testid={pane ? `pane-canvas-${pane}` : "pane-canvas"}
         />
         <textarea

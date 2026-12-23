@@ -6,7 +6,6 @@ The site's silent loop (`site/demo.mp4`) is the first half of this. The narrated
 
 ```sh
 cargo build --bin ptyra
-cargo build --manifest-path extensions/browser/Cargo.toml
 npm --prefix web run build
 node site/demo/stage.mjs --video
 ```

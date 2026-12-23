@@ -141,7 +141,7 @@ rpc pane.close '{"pane":"p4"}'
 A script or agent can put a question beside a pane with labeled choices. Each choice says which keys to type if it is picked:
 
 ```sh
-rpc ask.open '{"prompt":"Deploy to staging?","choices":[{"label":"Yes","keys":"y\r"},{"label":"No","keys":"n\r"}]}'
+rpc ask.open '{"pane":"p3","prompt":"Deploy to staging?","choices":[{"label":"Yes","keys":"y\r"},{"label":"No","keys":"n\r"}]}'
 ```
 
 ```json
@@ -211,7 +211,8 @@ A refused request never writes anything to the pane.
 
 | Method | Params | Does |
 |---|---|---|
-| `workspace.list`, `workspace.create` | | List or add workspaces |
+| `workspace.list` | | List workspaces |
+| `workspace.create` | `name` | Add a workspace |
 | `workspace.rename` | `workspace`, `title` | Rename a workspace |
 | `tab.create` | `workspace?` | Add a tab |
 | `tab.rename` | `tab`, `title` | Rename a tab |
@@ -230,7 +231,7 @@ A refused request never writes anything to the pane.
 | `block.get` | `id`, `output` | One command with its output |
 | `block.list` | `pane?`, `workspace?`, `since?` | Recent commands |
 | `block.rerun` | `id`, `pane?` | Run a past command again |
-| `ask.open` | `prompt`, `choices?` | Put a question beside a pane |
+| `ask.open` | `pane?`, `prompt`, `choices?` | Put a question beside a pane |
 | `ask.list` | | Open questions |
 | `events.subscribe` | `filter`, `since?` | Read events after a cursor |
 | `model.complete` | `prompt` or `chat` | Ask the configured model. The reply never reaches a pane |

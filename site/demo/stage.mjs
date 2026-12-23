@@ -3,7 +3,7 @@
 // The agents are scripted stand-ins (agent.sh); the panes, borders, questions
 // and answers are the real app.
 //
-// Needs: cargo build --bin ptyra, cargo build --manifest-path extensions/browser/Cargo.toml, npm --prefix web run build,
+// Needs: cargo build --bin ptyra, npm --prefix web run build,
 // Google Chrome, and ffmpeg for the video.
 // Run: node site/demo/stage.mjs [--video]
 import { spawn, execFileSync } from "node:child_process";
@@ -74,7 +74,15 @@ async function launch() {
     PTYRA_DEMO_DIR: here,
     PTYRA_DEMO_ACME: acme,
   };
-  const child = spawn(join(root, "extensions/browser/target/debug/ptyra-browser"), [], { cwd: join(root, "extensions/browser"), env: { ...env, PTYRA_BROWSER_UI: join(root, "web/dist") }, stdio: ["ignore", "pipe", "inherit"] });
+  // The server the desktop app would start, then the browser extension installed on it.
+  const ptyra = join(root, "target/debug/ptyra");
+  const dir = dirname(sock);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  spawn(ptyra, ["serve"], { cwd: join(acme, "api"), env: { ...env, PTYRA_SOCKET: sock, PTYRA_STATE: dir, PTYRA_GRID_DIR: dir }, stdio: "ignore" });
+  for (let i = 0; i < 50 && !existsSync(`${sock}.pid`); i++) await sleep(100);
+  // Your own HOME here, because the install runs cargo.
+  execFileSync(ptyra, ["extension", "install", "--from", join(root, "extensions/browser")], { env: { ...process.env, PTYRA_SOCKET: sock } });
+  const child = spawn(ptyra, ["extension", "run", "browser"], { env: { ...env, PTYRA_SOCKET: sock, PTYRA_BROWSER_UI: join(root, "web/dist") }, stdio: ["ignore", "pipe", "inherit"] });
   const line = await new Promise((resolve) => child.stdout.once("data", (d) => resolve(d.toString())));
   return { child, url: line.trim().split(" ").at(-1) };
 }

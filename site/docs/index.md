@@ -10,8 +10,8 @@ ptyra is a terminal for working with coding agents. You run Claude Code, Codex, 
 
 ### Download the Mac app
 
-1. Download the latest `.dmg` from [Releases](https://github.com/Ptyra/ptyra/releases/latest).
-2. Open it and drag **ptyra** to **Applications**. Choose arm64 for Apple silicon or x86_64 for Intel.
+1. Download the latest `.dmg` from [Releases](https://github.com/Ptyra/ptyra/releases/latest). Choose `arm64` for Apple silicon or `x86_64` for Intel.
+2. Open it and drag **ptyra** to **Applications**.
 3. Open ptyra. The app is not notarized by Apple yet, so macOS may block the first launch. Open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
 
 The app includes the `ptyra` command. To use it in a terminal, link it onto your PATH:
@@ -29,9 +29,9 @@ usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|ho
 
 Windows support is in testing. Use an x64 Windows 11 PC with a WSL2 distribution such as Ubuntu 22.04 or newer. Open PowerShell and run `wsl --list --verbose`. Look for a **2** in the Version column. If WSL is missing, run `wsl --install` in an administrator PowerShell window. Restart if prompted, then open Ubuntu and finish creating your Linux user.
 
-1. Download the MSI from a [Windows desktop build](https://github.com/Ptyra/ptyra/actions/workflows/windows.yml) with a **packages-windows** artifact. Extract the archive and run the installer.
-2. Open Ptyra and choose your WSL2 distribution. If the list is empty after you finish setup, click **Refresh**.
-3. Click **Connect**. If the distribution needs Ptyra, review the selected distribution and click **Install Ptyra**. This runs apt as root in that distribution to install the bundled Linux package and its dependencies. The installer requires a Debian-based distribution with network access.
+1. Download the `.msi` from [Releases](https://github.com/Ptyra/ptyra/releases/latest) and run it. If a release has no `.msi`, the Windows build is not ready yet.
+2. Open ptyra and choose your WSL2 distribution. If the list is empty after you finish setup, click **Refresh**.
+3. Click **Connect**. If the distribution needs ptyra, review the selected distribution and click **Install Ptyra**. This runs apt as root in that distribution to install the bundled Linux package and its dependencies. The installer requires a Debian-based distribution with network access.
 
 Keep your Git checkout and agent tools inside that distribution. The Windows app sends commands and receives terminal frames over the standard input and output of `wsl.exe -d <distribution> -- ptyra bridge`. No listening port is required. Closing the window leaves your shells running. Stopping the distribution or running `wsl --shutdown` ends those processes.
 
@@ -41,7 +41,7 @@ Windows stores provider keys in Credential Manager and desktop preferences and C
 
 Linux packages are in testing. On Ubuntu 22.04 or newer, run `uname -m` and choose the matching file from [Releases](https://github.com/Ptyra/ptyra/releases/latest). Use `x86_64` for Intel or AMD and `aarch64` for ARM64. If a release has no Linux assets, use the source instructions below.
 
-For the Debian package, run this from your download directory and open Ptyra from the application menu.
+For the Debian package, run this from your download directory and open ptyra from the application menu.
 
 ```sh
 sudo apt install "./ptyra-linux-$(uname -m).deb"
@@ -89,7 +89,7 @@ Linux packages are written under `target/release/bundle/deb` and `target/release
 ## Your first five minutes
 
 1. **Open the app.** You get one pane running your login shell, in your home directory.
-2. **Split it.** Press <kbd>Cmd</kbd>+<kbd>D</kbd> to split right and <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to split down. A tab holds up to four panes.
+2. **Split it.** Press <kbd>Cmd</kbd>+<kbd>D</kbd> to split right and <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to split down. On Linux and Windows, use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>. A tab holds up to four panes.
 3. **Start an agent.** Type `claude` (or `codex`, `grok`, `opencode`) in one pane. It runs exactly as it would in any terminal.
 4. **Run something slow in another.** Try `sleep 5; echo finished`. The border turns yellow while it runs, then purple for a few seconds when it succeeds. A command that fails turns the border red until you look at it.
 5. **Connect your agent's hooks** so its pane shows when it is working, done, or waiting on you. This takes one paste. See [Agent setup](agents.html).

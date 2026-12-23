@@ -1,12 +1,28 @@
-# Using ptyra
+<img src="docs/brand/png/icon-128.png" alt="" width="72">
 
-Run `ptyra attach` and `ptyra window` from a terminal outside ptyra. A pane and its descendants cannot attach a view.
+# ptyra
 
-ptyra is a local terminal. One server owns the shell. You can close the view and open another one, in the same terminal or in a native window, and the shell keeps running.
+**Every agent in one terminal.** ptyra is a local terminal for running coding agents such as Claude Code, Codex, Grok and OpenCode side by side. Each pane's border shows whether it is free, busy, done, or needs you.
 
-Run the commands below from the repo root.
+![Four ptyra panes: an agent working, one done, a shell, and one asking whether to apply a migration](site/img/panes.png)
 
-## Install the desktop app
+- **Agents report their own state.** ptyra never guesses it from the screen.
+- **Only a person can answer an agent's question.** A stray key or another script cannot.
+- **Shells outlive the window.** A background server owns them, so closing the app stops nothing.
+- **Each agent can have its own Git worktree**, so two can work on one repository.
+- **Scripts can drive everything** through a [local JSON-RPC socket](site/docs/api.md).
+
+The user docs are in [site/docs](site/docs/index.md): [desktop app](site/docs/desktop-app.md), [agent setup](site/docs/agents.md), [terminal and CLI](site/docs/terminal.md), [scripting API](site/docs/api.md), [extensions](site/docs/extensions.md) and the [FAQ](site/docs/faq.md).
+
+## Install
+
+macOS is the main platform. Linux packages and the Windows app, which runs your shells in WSL2, are in testing.
+
+### Linux and Windows
+
+See the instructions for [Linux](site/docs/index.md#install-on-linux) and [Windows 11 with WSL2](site/docs/index.md#windows-11-with-wsl2).
+
+### macOS
 
 Download the `.dmg` for your Mac from [Releases](https://github.com/Ptyra/ptyra/releases/latest), `arm64` for Apple silicon or `x86_64` for Intel, and drag ptyra to Applications. The app is signed ad hoc, not notarized, so the first open may be blocked: open System Settings, then Privacy & Security, and choose Open Anyway.
 
@@ -16,7 +32,9 @@ Agent hooks call `ptyra report`, so put the command on your PATH:
 sudo ln -s /Applications/ptyra.app/Contents/MacOS/ptyra /usr/local/bin/ptyra
 ```
 
-## First build
+## Build from source
+
+You need Rust, Node.js and a C toolchain. On Linux, install the [native dependencies](site/docs/index.md#build-from-source) first. Run the commands in the rest of this file from the repo root.
 
 The server links `libghostty-vt`. Build that once, then build ptyra:
 
@@ -29,7 +47,7 @@ Running it again after a finished emulator build does nothing.
 
 ## Package the desktop app
 
-After the first build, install the app's and the web UI's dependencies, then package:
+After that build, install the app's and the web UI's dependencies, then package:
 
 ```sh
 npm --prefix web ci
@@ -51,11 +69,11 @@ Open Settings with the sliders button at the top right and choose Border colors.
 
 In Settings, choose Panels to move Navigator, Chat and History between left, right and bottom or hide a panel. Drag the inner edges to resize. The toolbar's left, right and bottom icons show or hide whichever panel is assigned to that position.
 
-Chat follows the active pane. Terminal sends the text and Enter to that pane. Shift+Enter inserts a newline. Paste an image or use the + button to add files; Terminal receives the saved file paths. The play button sends, and the stop button cancels a reply that is still running. Use the terminal directly for passwords and verification codes. Ptyra stores successful Chat exchanges, including text sent to the terminal, in a local `chat.sqlite` file with owner-only permissions. Each pane restores its own messages after restart. Drafts and destination selections last until the window closes or reloads.
+Chat follows the active pane. Terminal sends the text and Enter to that pane. Shift+Enter inserts a newline. Paste an image or use the + button to add files; Terminal receives the saved file paths. The play button sends, and the stop button cancels a reply that is still running. Use the terminal directly for passwords and verification codes. ptyra stores successful Chat exchanges, including text sent to the terminal, in a local `chat.sqlite` file with owner-only permissions. Each pane restores its own messages after restart. Drafts and destination selections last until the window closes or reloads.
 
-For a subscription, open Providers, select Claude Code, Codex or Grok, and choose Sign in and open. Complete the provider’s verification in the new tab or its browser window. Verify and open checks an existing login before launching the CLI. The corresponding official CLI must be installed on your shell PATH. After signing in, choose Claude Code, ChatGPT · Codex or Grok under Subscriptions in Chat for a direct reply with the CLI’s default model. Each request waits up to about a minute. You can close the login tab. To use an interactive CLI, choose Terminal in its tab. Interactive sessions end when the server restarts.
+For a subscription, choose **Providers** at the top of Chat, select Claude Code, Codex or Grok, and choose **Sign in and open**. Complete the provider's verification in the new tab or its browser window. **Verify and open** checks an existing login before launching the CLI. The corresponding official CLI must be installed on your shell PATH. After signing in, choose Claude Code, ChatGPT · Codex or Grok under Subscriptions in Chat for a direct reply with the CLI’s default model. Each request waits up to about a minute. You can close the login tab. To use an interactive CLI, choose Terminal in its tab. Interactive sessions end when the server restarts.
 
-In Settings, choose AI providers and add a name, base URL and comma-separated model IDs. Ptyra appends `/chat/completions` to the base URL. Use HTTPS or a loopback HTTP endpoint. Ptyra stores keys in macOS Keychain or Linux Secret Service via secret-tool. Use Forget key and Save to delete one. Changing a provider name or base URL requires reentering its key. Selecting a model sends the message to that provider. The reply stays in Chat. Shell output is never included.
+In Settings, choose AI providers and add a name, base URL and comma-separated model IDs. ptyra appends `/chat/completions` to the base URL. Use HTTPS or a loopback HTTP endpoint. ptyra stores keys in the macOS Keychain, Secret Service on Linux, or Windows Credential Manager. Use Forget key and Save to delete one. Changing a provider name or base URL requires reentering its key. Selecting a model sends the message to that provider. The reply stays in Chat. Shell output is never included.
 
 Every model in a pane shares that pane's conversation. When you switch from one model or subscription to another, the next request carries the pane's earlier Chat messages from every model, so it picks up where the last one left off. The newest messages that fit about 32,000 characters go along, and the header shows how many are in context. Messages sent to the terminal stay out, and earlier attachments are mentioned by name only.
 
@@ -67,7 +85,7 @@ On a clean server shutdown, ptyra saves recent primary-screen text and colors fo
 
 ## Worktrees and session recovery
 
-Inside a Git repository, choose **Pane > Split right in worktree** or **Split down in worktree** and enter a branch. Ptyra uses an existing branch or creates one from HEAD. The checkout lives beside the repository under `<repo>.worktrees/<branch>`. Closing a pane leaves its checkout and branch intact.
+Inside a Git repository, choose **Pane > Split right in worktree** or **Split down in worktree** and enter a branch. ptyra uses an existing branch or creates one from HEAD. The checkout lives beside the repository under `<repo>.worktrees/<branch>`. Closing a pane leaves its checkout and branch intact.
 
 A pane that received an authenticated agent report in the week before shutdown offers **Resume** or **Skip** at its first restored prompt. Typing dismisses the offer. Resume asks Claude Code, Codex, Grok or OpenCode for its latest session in that directory. The CLI chooses the session, so two panes in one directory can resume the same conversation.
 
@@ -87,7 +105,7 @@ ptyra extension run browser
 
 Open the private link printed by the launcher. Keep the link private because it grants shell access. The launcher defaults to loopback. It connects to the desktop server or starts it if needed. With both views on the same pane, the first view controls its size.
 
-For another device on your tailnet, run the browser extension with `--tailnet` and open the entire printed link on that device. The launcher binds only to the local Tailscale IPv4 address and falls back to loopback if unavailable. A new launch generates a new key. Below 700 CSS pixels, use the Navigator button to switch panes, tap an ask to answer it, and tap the terminal to type.
+For another device on your tailnet, run `ptyra extension run browser -- --tailnet` and open the entire printed link on that device. The launcher binds only to the local Tailscale IPv4 address and falls back to loopback if unavailable. A new launch generates a new key. Below 700 CSS pixels, use the Navigator button to switch panes, tap an ask to answer it, and tap the terminal to type.
 
 Press Ctrl+C in the launcher to stop browser access. The shells keep running. The Vite development server on port 5173 does not grant shell access.
 
@@ -97,7 +115,7 @@ Press Ctrl+C in the launcher to stop browser access. The shells keep running. Th
 cargo run -p ptyra
 ```
 
-That is the normal way to start. It needs a terminal on stdin. It starts a server, starts your shell, and draws that shell in the terminal you launched it from. The first line it prints is the control socket, for example:
+Run this from a terminal outside ptyra. A pane, and anything it starts, cannot attach a view. It needs a terminal on stdin. It starts a server, starts your shell, and draws that shell in the terminal you launched it from. The first line it prints is the control socket, for example:
 
 ```text
 control /tmp/ptyra-12345.sock
@@ -171,7 +189,7 @@ PTYRA_SOCKET=/tmp/ptyra-12345.sock PTYRA_PANE=<pane id> cargo run -p ptyra -- at
 
 ## Native window
 
-On macOS, install the optional window extension once from the repository root. Run both commands outside a Ptyra pane with the control socket printed by your server. Closing the window leaves the server and the shell running.
+On macOS, install the optional window extension once from the repository root. Run both commands outside a ptyra pane with the control socket printed by your server. Closing the window leaves the server and the shell running.
 
 ```sh
 export PTYRA_SOCKET=/tmp/ptyra-12345.sock

@@ -8,7 +8,7 @@ ptyra is a local terminal for running coding agents side by side. Claude Code, C
 
 ## Which platforms does ptyra run on?
 
-macOS is available now. Linux builds for x86_64 and ARM64 are in testing. See [installation instructions](./#install-on-linux). The [Windows 11 build](./#windows-11-with-wsl2) uses WSL2 and is in testing.
+macOS on Apple silicon and Intel. Linux builds for x86_64 and ARM64 are in testing. See [installation instructions](./#install-on-linux). The [Windows 11 build](./#windows-11-with-wsl2) uses WSL2 and is in testing.
 
 ## Does ptyra send my terminal output to an AI model?
 
@@ -16,7 +16,7 @@ No. Shell output is never sent to any model. Chat sends only the messages you ty
 
 ## Does ptyra have telemetry?
 
-No, nothing is sent anywhere by default. If you set an account label, you can opt in with `telemetry.opt`. Even then, ptyra only appends `submit` and `ask` lines, with no command text or output, to a `telemetry.jsonl` file in your state directory. Nothing is uploaded.
+No, nothing is sent anywhere by default. If you install the telemetry extension and set an account label, you can opt in with `telemetry.opt`. Even then, ptyra only appends `submit` and `ask` lines, with no command text or output, to a `telemetry.jsonl` file in your state directory. Nothing is uploaded.
 
 ## Where are my API keys stored?
 
@@ -58,7 +58,7 @@ No. ptyra adds shell integration for zsh, bash, fish, nushell and elvish when it
 
 ## Where does ptyra keep its data?
 
-The desktop app keeps everything in `~/Library/Application Support/ptyra/` on a Mac: the command index, layout, Chat history, border colors and logs. A server you start yourself uses `PTYRA_STATE`, which defaults to a new `/tmp/ptyra-<pid>.state` directory each time. See [Where state goes](terminal.html#where-state-goes).
+The desktop app keeps everything in `~/Library/Application Support/ptyra/` on a Mac and `~/.local/state/ptyra/` on Linux: the command index, layout, Chat history, border colors and logs. A server you start yourself uses `PTYRA_STATE`, which defaults to a new `/tmp/ptyra-<pid>.state` directory each time. See [Where state goes](terminal.html#where-state-goes).
 
 ## Is ptyra free?
 

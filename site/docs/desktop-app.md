@@ -16,16 +16,16 @@ The desktop app shows every pane of your ptyra server. It starts the server the 
 
 ## Keyboard shortcuts
 
-| Shortcut | Action |
-|---|---|
-| <kbd>Cmd</kbd>+<kbd>D</kbd> | Split the active pane right |
-| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Split the active pane down |
-| <kbd>Cmd</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move to the neighboring pane |
-| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | Zoom the active pane, or unzoom it |
-| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | Close the active pane |
-| <kbd>Cmd</kbd>+<kbd>P</kbd> | Go to pane: the quick switcher |
-| <kbd>Shift</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> | Scroll the pane's history |
-| <kbd>Esc</kbd> | Return from scrollback to live output |
+| Mac | Linux and Windows | Action |
+|---|---|---|
+| <kbd>Cmd</kbd>+<kbd>D</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | Split the active pane right |
+| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> | Split the active pane down |
+| <kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move to the neighboring pane |
+| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | Zoom the active pane, or unzoom it |
+| <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | Close the active pane |
+| <kbd>Cmd</kbd>+<kbd>P</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Go to pane: the quick switcher |
+| <kbd>Shift</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> | Same | Scroll the pane's history |
+| <kbd>Esc</kbd> | Same | Return from scrollback to live output |
 
 The same actions are in the **Pane** menu. Every other key goes to the shell, so <kbd>Ctrl</kbd>+<kbd>C</kbd> interrupts the running program as usual.
 
@@ -37,7 +37,7 @@ Rename anything by clicking its name: the workspace name in the navigator, a tab
 
 ## Quick switcher
 
-Press <kbd>Cmd</kbd>+<kbd>P</kbd>. The switcher lists panes that need you first, then every other pane. Type any words to filter, for example `api claude`, then press **Enter** to show that pane.
+Press <kbd>Cmd</kbd>+<kbd>P</kbd> on a Mac, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on Linux and Windows. The switcher lists panes that need you first, then every other pane. Type any words to filter, for example `api claude`, then press **Enter** to show that pane.
 
 ![The quick switcher listing the infra pane under Needs you, above the other panes](../img/switcher.png)
 
@@ -58,7 +58,7 @@ To change the colors, open **Settings**, then **Border colors**. A profile sets 
 
 ## Notifications
 
-When a pane you are not looking at needs you, the app bounces its Dock icon, adds to the Dock badge, and posts a macOS notification once you allow notifications. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked` or `done`.
+When a pane you are not looking at needs you, the app bounces its Dock icon and adds to the Dock badge on a Mac. On Linux and Windows it posts a desktop notification and marks the window as needing attention. Mac notification banners need an app notarized by Apple, so the current Mac download does not show them. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked` or `done`.
 
 ## Worktree per pane
 
@@ -68,7 +68,7 @@ Use this to let two agents work on the same repository without touching each oth
 
 ## Chat
 
-Chat follows the active pane. Pick a destination at the bottom of the panel:
+Chat follows the active pane. Pick a destination from the menu at the top of the panel:
 
 - **Terminal** types your text into the pane and presses Enter. Pasted images and attached files are saved, and their paths are typed into the pane.
 - **A subscription** (Claude Code, ChatGPT · Codex, or Grok) asks that CLI directly and shows the reply in Chat.
@@ -80,11 +80,11 @@ Chat follows the active pane. Pick a destination at the bottom of the panel:
 
 ### Sign in to a subscription
 
-Open **Settings**, then **Providers**, select Claude Code, Codex or Grok, and choose **Sign in and open**. Finish the provider's sign-in in the new tab. The official CLI must be installed and on your shell's PATH. After that, pick it under **Subscriptions** in Chat.
+Choose **Providers** at the top of Chat, select Claude Code, Codex or Grok, and choose **Sign in and open**. Finish the provider's sign-in in the new tab. The official CLI must be installed and on your shell's PATH. After that, pick it under **Subscriptions** in Chat.
 
 ### Add an API provider
 
-Open **Settings**, then **AI providers**, and enter a name, a base URL and comma-separated model ids. ptyra calls `<base URL>/chat/completions`, over HTTPS or a local HTTP address. The key goes in the macOS Keychain (or Secret Service on Linux), never in a settings file. Choose **Forget key** to delete it.
+Open **Settings**, then **AI providers**, and enter a name, a base URL and comma-separated model ids. ptyra calls `<base URL>/chat/completions`, over HTTPS or a local HTTP address. The key goes in the macOS Keychain (Secret Service on Linux, Credential Manager on Windows), never in a settings file. Choose **Forget key** to delete it.
 
 Chat history is kept per pane in `chat.sqlite`, readable only by you.
 
@@ -100,20 +100,23 @@ If an agent reported its state in a pane during the week before shutdown, that p
 
 ## Use ptyra from your phone
 
-From a source checkout, you can open the same panes in a browser on another device on your [Tailscale](https://tailscale.com) network:
+You can open the same panes in a browser on another device on your [Tailscale](https://tailscale.com) network. Install the **browser** extension from the [Extensions page](extensions.html), then run this in a terminal outside ptyra:
 
-Install the browser extension from the Extensions page, then choose Open. The page shows the private link. From a source checkout you can also run:
+```sh
+ptyra extension run browser -- --tailnet
+```
+
+In a source checkout, build and install the extension first:
 
 ```sh
 npm --prefix web ci
 npm --prefix web run build
 cargo build --manifest-path extensions/browser/Cargo.toml
 ptyra extension install --from extensions/browser
-ptyra extension run browser -- --tailnet
 ```
 
 Open the whole printed link on your phone. The link carries a private key that grants shell access, so do not share it. Each launch makes a new key. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the launcher to stop access. The shells keep running.
 
-Without `--tailnet`, the launcher listens on this Mac only. On a narrow screen, use the Navigator button to switch panes, tap a question to answer it, and tap the terminal to type.
+Without `--tailnet`, or when you choose **Open** on the Extensions page, the link works only on the computer running ptyra. On a narrow screen, use the Navigator button to switch panes, tap a question to answer it, and tap the terminal to type.
 
 <p class="pair"><img src="../img/phone-navigator.png" alt="ptyra on a phone, listing a question under Needs you" loading="lazy"><img src="../img/phone.png" alt="ptyra on a phone, showing the question with Yes and No buttons" loading="lazy"></p>

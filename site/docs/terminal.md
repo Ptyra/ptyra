@@ -16,7 +16,7 @@ From a source build, the command is `target/release/ptyra`, or `cargo run -p pty
 |---|---|
 | `ptyra` | Starts a server if none is running, then shows its pane in this terminal |
 | `ptyra attach` | Shows a running server's pane in this terminal |
-| `ptyra window` | Opens a native macOS window on a running server |
+| `ptyra window` | Opens a native macOS window on a running server. Needs the `window` extension |
 | `ptyra serve` | Runs the server only, with no view |
 | `ptyra dump <command>` | Runs one command and prints the final screen |
 | `ptyra report <name> <state>` | Reports an agent's state to its pane. See [Agent setup](agents.html) |
@@ -96,6 +96,8 @@ Press <kbd>Ctrl</kbd>+<kbd>]</kbd> to open the panel. The shell keeps running un
 Press <kbd>Ctrl</kbd>+<kbd>]</kbd> twice to send one literal <kbd>Ctrl</kbd>+<kbd>]</kbd> to the pane. To use another key, set `PTYRA_VIEW_KEY`, for example `PTYRA_VIEW_KEY=ctrl-g ptyra attach`. It takes `ctrl-` and a letter, `]`, `\`, `^` or `_`.
 
 ## Native window
+
+On a Mac, install the **window** extension from the [Extensions page](extensions.html) once. Then run:
 
 ```sh
 PTYRA_SOCKET=/tmp/ptyra-12345.sock ptyra window

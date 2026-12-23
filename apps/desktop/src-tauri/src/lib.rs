@@ -459,15 +459,29 @@ fn read_panels(path: &Path) -> Panels {
 fn app_menu(
     app: &AppHandle,
 ) -> tauri::Result<(Menu<tauri::Wry>, MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)> {
-    let menu = Menu::default(app)?;
-    let split_right =
-        MenuItem::with_id(app, "split-right", "Split Right", true, Some("CmdOrCtrl+D"))?;
+    // Off macOS the default menu takes Ctrl+C, Ctrl+Z and others that belong to the shell,
+    // and so would the Mac's Cmd+letter keys read as Ctrl+letter.
+    let mac = cfg!(target_os = "macos");
+    let menu = if mac {
+        Menu::default(app)?
+    } else {
+        Menu::new(app)?
+    };
+    let keys =
+        |on_mac: &'static str, elsewhere: &'static str| Some(if mac { on_mac } else { elsewhere });
+    let split_right = MenuItem::with_id(
+        app,
+        "split-right",
+        "Split Right",
+        true,
+        keys("Cmd+D", "Ctrl+Shift+D"),
+    )?;
     let split_down = MenuItem::with_id(
         app,
         "split-down",
         "Split Down",
         true,
-        Some("CmdOrCtrl+Shift+D"),
+        keys("Cmd+Shift+D", "Ctrl+Shift+E"),
     )?;
     let work_right = MenuItem::with_id(
         app,
@@ -518,7 +532,7 @@ fn app_menu(
         "go-to-pane",
         "Go to Pane...",
         true,
-        Some("CmdOrCtrl+P"),
+        keys("Cmd+P", "Ctrl+Shift+P"),
     )?;
     let pane = Submenu::with_items(
         app,
