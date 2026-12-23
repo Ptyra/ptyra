@@ -98,6 +98,10 @@ export ZIG_GLOBAL_CACHE_DIR="$WORK/cache"
 echo 'pub fn build(_: *@import("std").Build) void {}' >"$WORK/shim/build.zig"
 (cd "$WORK/shim" && "$ZIG_BIN" build --fetch=needed --pkg-dir "$WORK/pkg" --cache-dir "$WORK/shim/.zig-cache")
 
+# Ghostty versions itself from git. Without this it finds this repository, and
+# a ptyra release tag stops the build.
+export GIT_CEILING_DIRECTORIES="$WORK"
+
 rm -rf "$INSTALL"
 (cd "$WORK/src" && "$ZIG_BIN" build --system "$WORK/pkg" "$@" \
   -Demit-lib-vt -Demit-xcframework=false -Doptimize=ReleaseFast --prefix "$INSTALL")
