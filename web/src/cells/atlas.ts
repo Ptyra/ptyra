@@ -73,9 +73,26 @@ export const ATLAS_SIZE = 2048;
 const ATLAS = ATLAS_SIZE;
 
 /** Draws text centered in a cell row by the font's own height. The "top" baseline cuts
- * the tops off some fonts, such as the dot of an i in DejaVu Sans Mono on Linux. */
-export function fillCellText(ctx: CanvasRenderingContext2D, text: string, x: number, top: number, cellH: number): void {
+ * the tops off some fonts, such as the dot of an i in DejaVu Sans Mono on Linux.
+ * Box and block characters are stretched to fill the cell, so they join their neighbors. */
+export function fillCellText(ctx: CanvasRenderingContext2D, text: string, x: number, top: number, cellW: number, cellH: number): void {
   ctx.textBaseline = "alphabetic"; // first: the measurements are relative to it
+  if (/^[\u2500-\u259f]$/.test(text)) {
+    // These reach every edge of the font's own cell.
+    const full = ctx.measureText(text < "\u2580" ? "\u253c" : "\u2588");
+    const left = full.actualBoundingBoxLeft;
+    const ascent = full.actualBoundingBoxAscent;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, top, cellW, cellH);
+    ctx.clip();
+    // Half a pixel past each edge, so the clip cuts off the glyph's soft edge and no seam shows.
+    ctx.translate(x - 0.5, top - 0.5);
+    ctx.scale((cellW + 1) / (left + full.actualBoundingBoxRight), (cellH + 1) / (ascent + full.actualBoundingBoxDescent));
+    ctx.fillText(text, left, ascent);
+    ctx.restore();
+    return;
+  }
   const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = ctx.measureText("M");
   ctx.fillText(text, x, top + Math.round((cellH + ascent - descent) / 2));
 }
@@ -327,7 +344,7 @@ export class GlyphAtlas {
     ctx.clearRect(x, y, w, h);
     ctx.fillStyle = "#ffffff";
     ctx.font = deviceFont;
-    fillCellText(ctx, text, x, y, h);
+    fillCellText(ctx, text, x, y, w, h);
     const pixels = ctx.getImageData(x, y, w, h).data;
     let color = false;
     for (let i = 0; i < pixels.length; i += 4) {

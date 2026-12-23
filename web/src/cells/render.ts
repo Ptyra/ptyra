@@ -439,7 +439,7 @@ export function drawRows(
           break;
         }
         if (!useAtlas && !style.attrs.hidden && cell.text !== "") {
-          fillCellText(ctx, cell.text, x, top, metrics.cellH);
+          fillCellText(ctx, cell.text, x, top, metrics.cellW, metrics.cellH);
         }
         if (useAtlas && !style.attrs.hidden && cell.text !== "") {
           const font = fontOf(metrics.font, style);
@@ -509,7 +509,7 @@ export function drawRows(
     ctx.font = glyph.font;
     ctx.fillStyle = glyph.fill;
     ctx.globalAlpha = glyph.alpha;
-    fillCellText(ctx, glyph.text, glyph.x, glyph.y, metrics.cellH);
+    fillCellText(ctx, glyph.text, glyph.x, glyph.y, metrics.cellW, metrics.cellH);
   }
   ctx.globalAlpha = 1;
 

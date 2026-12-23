@@ -511,7 +511,7 @@ export class GlPainter {
     ctx.clearRect(placed.x, placed.y, w, h);
     ctx.fillStyle = "#ffffff";
     ctx.font = deviceFont;
-    fillCellText(ctx, text, placed.x, placed.y, h);
+    fillCellText(ctx, text, placed.x, placed.y, w, h);
     const pixels = ctx.getImageData(placed.x, placed.y, w, h).data;
     let color = false;
     for (let i = 0; i < pixels.length; i += 4) {
