@@ -37,14 +37,6 @@ fn main() {
     });
     let mut next_id = 1u64;
     let mut pending = std::collections::VecDeque::new();
-    rpc_wait(
-        &mut writer,
-        &rx,
-        &mut next_id,
-        "extension.register",
-        json!({"name":"telemetry","methods":["telemetry.opt"]}),
-        &mut pending,
-    );
     let state = state_dir();
     let account = state.join("account").exists();
     let mut on = account
@@ -53,6 +45,15 @@ fn main() {
             .unwrap_or(false);
     let mut blocks_since = subscribe_cursor(&mut writer, &rx, &mut next_id, "blocks", &mut pending);
     let mut asks_since = subscribe_cursor(&mut writer, &rx, &mut next_id, "asks", &mut pending);
+    // Registering reports this extension as running, so the cursors come first.
+    rpc_wait(
+        &mut writer,
+        &rx,
+        &mut next_id,
+        "extension.register",
+        json!({"name":"telemetry","methods":["telemetry.opt"]}),
+        &mut pending,
+    );
     loop {
         let incoming = if let Some(line) = pending.pop_front() {
             Ok(line)

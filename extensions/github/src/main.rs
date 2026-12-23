@@ -261,8 +261,9 @@ fn main() -> io::Result<()> {
         }
         Ok(reply["result"].take())
     };
-    rpc("extension.register", json!({"name":"github","methods":[]}))?;
+    // Registering reports this extension as running, so the cursor comes first.
     let mut cursor = rpc("events.subscribe", json!({"filter":"asks"}))?["cursor"].clone();
+    rpc("extension.register", json!({"name":"github","methods":[]}))?;
     let mut pending = BTreeMap::<String, (String, String, String)>::new();
     // Only acknowledged alerts survive reload. An unanswered ask must be restored.
     let mut answered: BTreeSet<(String, String, String)> = match fs::read(ANSWERED) {

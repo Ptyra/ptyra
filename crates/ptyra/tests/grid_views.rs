@@ -125,13 +125,14 @@ fn second_view_on_a_pane_does_not_resize() {
             json!({"resize":{"rows":rows,"cols":cols}})
         )
         .unwrap();
-        run(&call, &second, "stty size");
-        call("input.release", json!({"pane":second}));
-        let screen = call("pane.read", json!({"target":"live","pane":second})).to_string();
-        assert!(
-            screen.contains(if cols == 70 { "20 80" } else { "30 100" }),
-            "{screen}"
-        );
+        // The resize and the command use different sockets, so either can land first.
+        until(5, || {
+            run(&call, &second, "stty size");
+            call("input.release", json!({"pane":second}));
+            call("pane.read", json!({"target":"live","pane":second}))
+                .to_string()
+                .contains(if cols == 70 { "20 80" } else { "30 100" })
+        });
     }
 }
 #[test]
