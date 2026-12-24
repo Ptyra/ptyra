@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Block, PtyraSource } from "../source.ts";
 
 function duration(ms: number | null): string {
@@ -47,6 +47,23 @@ export function HistoryDrawer({
     (block) => block.state !== "input" && !neverRan(block) && (!pane || block.pane === pane),
   );
 
+  // Follow the newest command, unless the user has scrolled up to read older ones.
+  const list = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const toNewest = () => {
+    if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+  };
+  useLayoutEffect(() => {
+    follow.current = true;
+  }, [pane, query]);
+  useLayoutEffect(toNewest);
+  useEffect(() => {
+    if (!list.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(toNewest);
+    observer.observe(list.current);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section className="drawer" data-testid="history">
       <div className="h">
@@ -78,7 +95,13 @@ export function HistoryDrawer({
           }}
         />
       </div>
-      <div className="history-rows">
+      <div
+        className="history-rows"
+        ref={list}
+        onScroll={({ currentTarget: node }) => {
+          follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8;
+        }}
+      >
         {rows.map((block) => {
           const failed = block.exit !== null && block.exit !== 0;
           return (

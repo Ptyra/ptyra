@@ -208,6 +208,33 @@ describe("desktop app UI", () => {
     expect(screen.getByText(/aborted/)).toBeInTheDocument();
   });
 
+  it("history_follows_the_newest_command_until_scrolled_up", () => {
+    const row = (id: string, pane = "p1"): Block => (
+      { id, pane, command: `run ${id}`, exit: 0, durationMs: 1, via: "client", principal: "native", state: "finished" });
+    const source = createMockSource();
+    const view = (blocks: Block[], pane = "p1") => <HistoryDrawer source={source} pane={pane} blocks={blocks} />;
+    const { container, rerender } = render(view([row("1")]));
+    const list = container.querySelector(".history-rows")!;
+    let height = 200;
+    Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { get: () => height } });
+    rerender(view([row("1"), row("2")]));
+    expect(list.scrollTop).toBe(200);
+    list.scrollTop = 20;
+    fireEvent.scroll(list);
+    height = 220;
+    rerender(view([row("1"), row("2"), row("3")]));
+    expect(list.scrollTop).toBe(20);
+    list.scrollTop = 120;
+    fireEvent.scroll(list);
+    height = 240;
+    rerender(view([row("1"), row("2"), row("3"), row("4")]));
+    expect(list.scrollTop).toBe(240);
+    list.scrollTop = 0;
+    fireEvent.scroll(list);
+    rerender(view([row("5", "p2")], "p2"));
+    expect(list.scrollTop).toBe(240);
+  });
+
   it("principal_that_repeats_via_is_shown_once", () => {
     const blocks: Block[] = [
       { id: "1", pane: "p1", command: "make", exit: 0, durationMs: null, via: "api", principal: "api", state: "finished" },

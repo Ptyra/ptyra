@@ -1207,6 +1207,9 @@ html.light .chat { background: #fff; }
   .chat-foot small { font-size: 9px; }
   .chat-head .btn { padding: 4px; }
 }
+.dock > .drawer { display: flex; flex-direction: column; overflow: hidden; }
+.dock > .drawer .h { flex: none; }
+.dock > .drawer .history-rows { flex: 1; min-height: 0; overflow: auto; }
 .dock:not(.bottom) .drawer :is(.h,.row) {
   flex-direction: column;
   align-items: stretch;
