@@ -10,7 +10,13 @@ app=$!
 cleanup() {
     kill "$app" 2>/dev/null || true
     if [[ -f "$socket.pid" ]]; then
-        kill -TERM "$(cat "$socket.pid")" 2>/dev/null || true
+        server=$(cat "$socket.pid")
+        kill -TERM "$server" 2>/dev/null || true
+        # It saves its state on the way out, into the directory removed below.
+        for i in {1..100}; do
+            kill -0 "$server" 2>/dev/null || break
+            sleep 0.1
+        done
     fi
     wait "$app" 2>/dev/null || true
     rm -rf "$root"
