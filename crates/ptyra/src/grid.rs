@@ -202,7 +202,7 @@ impl Grid {
             .unwrap_or_default();
         Ok(Welcome {
             proto: PROTO,
-            server_version: "0.1.0".to_string(),
+            server_version: env!("CARGO_PKG_VERSION").to_string(),
             connection_id: id,
             caps_accepted,
         })
