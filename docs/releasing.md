@@ -8,8 +8,8 @@ A `v*` tag builds every package and publishes a GitHub release. Pushing the tag 
 4. Tag and push:
 
    ```sh
-   git tag v0.1.1
-   git push origin v0.1.1
+   git tag v0.1.2
+   git push origin v0.1.2
    ```
 
 5. Check the release has these files, plus one archive per extension and platform, and `SHA256SUMS`:
