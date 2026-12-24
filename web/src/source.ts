@@ -63,6 +63,8 @@ export type SourceUpdate = {
   secret?: boolean;
   editor?: string | null;
   scrollback_rows?: number;
+  /// The program in this pane takes the wheel.
+  wheel?: boolean;
 };
 export type ChatFile = { name: string; mime: string; path?: string; preview?: string };
 export type ChatMessage = { from: string; text: string; files?: ChatFile[] };
@@ -83,6 +85,7 @@ export interface PtyraSource {
   openTile(pane: string): Promise<void>;
   closeTile(pane: string): Promise<void>;
   scroll?(pane: string, rows: number, delta: number): Promise<{ top: number; lines: string[]; styles?: HistoryStyle[][] } | null>;
+  wheel?(pane: string, row: number, col: number, lines: number): Promise<void>;
   sendKeys(pane: string, keys: string): Promise<void>;
   paste(pane: string, text: string): Promise<void>;
   answer(pane: string, askId: string, choice: string): Promise<void>;

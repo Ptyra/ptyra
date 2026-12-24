@@ -459,6 +459,30 @@ impl Bus {
         (rpc_ok(id, json!({"moved": delta.unsigned_abs()})), bytes)
     }
 
+    /// `view.wheel { row, col, lines }` turns the wheel over the shown pane's program.
+    /// It writes nothing when the program does not take the wheel or another client
+    /// holds the lease.
+    fn wheel_view(&mut self, id: &Value, params: &Value) -> (String, Vec<u8>) {
+        let at = |key: &str| params[key].as_u64().and_then(|n| u16::try_from(n).ok());
+        let lines = params["lines"].as_i64().and_then(|n| i32::try_from(n).ok());
+        let (Some(row), Some(col), Some(lines)) = (at("row"), at("col"), lines) else {
+            return (rpc_error(id, "Rejected"), Vec::new());
+        };
+        let pane = self
+            .view_pane(params, self.keyboard().unwrap_or(&self.primary))
+            .to_owned();
+        let (Some(live), Some(screen)) = (self.lives.get(&pane), self.screens.get(&pane)) else {
+            return (rpc_error(id, "UnknownPane"), Vec::new());
+        };
+        let bytes = if live.can_write() {
+            screen.lock().expect("screen").wheel(lines, row, col)
+        } else {
+            Vec::new()
+        };
+        self.staged_pane = Some(pane);
+        (rpc_ok(id, json!({"wrote": bytes.len()})), bytes)
+    }
+
     /// A pane's last OSC 7 directory, for a new pane that names no `cwd` (M34).
     fn last_cwd(&self, pane: &str) -> Option<PathBuf> {
         self.lives
@@ -1407,6 +1431,7 @@ impl Bus {
                 | "view.focus"
                 | "view.input"
                 | "view.click"
+                | "view.wheel"
                 | "view.answer"
                 | "view.appearance"
         ) {
@@ -1430,6 +1455,9 @@ impl Bus {
         if method == "view.click" {
             let (response, bytes) = self.click_view(&id, &params, alt, mouse);
             return (response, bytes);
+        }
+        if method == "view.wheel" {
+            return self.wheel_view(&id, &params);
         }
         if method == "view.input" {
             let keys = params
@@ -1541,6 +1569,7 @@ impl Bus {
                 "images": images,
                 "links": links,
                 "pointer": pointer,
+                "wheel": shown_vt.is_some_and(|state| state.wheel),
                 "kitty_flags": kitty_flags,
                 "cursor": cursor,
                 "colors": self.default_colors(),

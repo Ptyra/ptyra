@@ -319,6 +319,8 @@ pub struct VtState {
     pub cursor: (u16, u16),
     /// Mode 1 (DECCKM): arrow keys are `ESC O` rather than `ESC [`.
     pub app_cursor: bool,
+    /// `Screen::takes_wheel`.
+    pub wheel: bool,
     pub bracketed: bool,
 }
 
@@ -641,6 +643,7 @@ impl Screen {
             cursor: self.term.cursor(),
             bracketed: self.term.mode(2004) == Some(true),
             app_cursor: self.term.mode(1) == Some(true),
+            wheel: self.takes_wheel(),
         }
     }
 
@@ -733,6 +736,32 @@ impl Screen {
 
     pub fn mouse_tracking(&self) -> bool {
         self.term.mouse_tracking()
+    }
+
+    /// The program gets the wheel: it took the mouse, or it is full screen and mode 1007
+    /// turns the wheel into arrow keys.
+    pub fn takes_wheel(&self) -> bool {
+        self.mouse_tracking() || (self.alternate_screen() && self.term.mode(1007) == Some(true))
+    }
+
+    /// The bytes of a wheel turn over a cell. Negative `lines` is up.
+    pub fn wheel(&self, lines: i32, row: u16, col: u16) -> Vec<u8> {
+        let up = lines < 0;
+        let step = if self.mouse_tracking() {
+            let at = (row.min(self.rows - 1), col.min(self.cols - 1));
+            self.term.wheel(up, at, (self.rows, self.cols))
+        } else if self.takes_wheel() {
+            let lead = if self.term.mode(1) == Some(true) {
+                "\x1bO"
+            } else {
+                "\x1b["
+            };
+            format!("{lead}{}", if up { 'A' } else { 'B' }).into_bytes()
+        } else {
+            Vec::new()
+        };
+        // One call is one gesture step. The cap keeps a bad client from flooding the PTY.
+        step.repeat(lines.unsigned_abs().min(200) as usize)
     }
 
     /// Logical lines: carriage-return rewrites are already collapsed, and a

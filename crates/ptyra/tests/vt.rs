@@ -685,3 +685,29 @@ mod attach;
 
 #[path = "support/temp.rs"]
 mod temp;
+
+/// The wheel goes to a program in the form it asked for, and nowhere else.
+#[test]
+fn the_wheel_follows_the_programs_modes() {
+    let mut screen = Screen::new(24, 80);
+    assert_eq!(screen.wheel(-2, 4, 9), b"", "the shell");
+    screen.feed(b"\x1b[?1049h");
+    assert!(screen.vt_state().wheel);
+    assert_eq!(screen.wheel(-2, 4, 9), b"\x1b[A\x1b[A");
+    assert_eq!(screen.wheel(1, 4, 9), b"\x1b[B");
+    screen.feed(b"\x1b[?1h");
+    assert_eq!(screen.wheel(1, 4, 9), b"\x1bOB");
+    screen.feed(b"\x1b[?1007l");
+    assert_eq!(screen.wheel(1, 4, 9), b"");
+    screen.feed(b"\x1b[?1000h\x1b[?1006h");
+    assert_eq!(screen.wheel(-2, 4, 9), b"\x1b[<64;10;5M\x1b[<64;10;5M");
+    assert_eq!(
+        screen.wheel(1, 99, 999),
+        b"\x1b[<65;80;24M",
+        "kept on screen"
+    );
+    screen.feed(b"\x1b[?1006l");
+    assert_eq!(screen.wheel(1, 4, 9), b"\x1b[Ma*%");
+    screen.feed(b"\x1b[?1000l\x1b[?1049l");
+    assert!(!screen.vt_state().wheel);
+}

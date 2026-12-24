@@ -370,6 +370,11 @@ impl Live {
         bytes
     }
 
+    /// The human may write to the program now: no other client holds the lease.
+    pub(crate) fn can_write(&self) -> bool {
+        self.gate.can_write(NATIVE)
+    }
+
     pub(crate) fn set_bracketed(&mut self, on: bool) {
         self.gate.set_bracketed(on);
     }

@@ -18,6 +18,16 @@ extern "C" {
     fn ts_scrollback_rows(ts: *mut Ts) -> usize;
     fn ts_alternate(ts: *mut Ts) -> bool;
     fn ts_mouse_tracking(ts: *mut Ts) -> bool;
+    fn ts_wheel(
+        ts: *mut Ts,
+        up: bool,
+        row: u16,
+        col: u16,
+        rows: u16,
+        cols: u16,
+        out: *mut u8,
+        cap: usize,
+    ) -> usize;
     fn ts_cursor(ts: *mut Ts, row: *mut u16, col: *mut u16);
     fn ts_mode(ts: *mut Ts, mode: u16) -> i32;
     fn ts_mouse_shape(ts: *mut Ts) -> i32;
@@ -153,6 +163,24 @@ impl Terminal {
 
     pub fn mouse_tracking(&self) -> bool {
         unsafe { ts_mouse_tracking(self.0) }
+    }
+
+    /// One wheel step over a cell, as the program asked for it. Empty when it did not.
+    pub fn wheel(&self, up: bool, at: (u16, u16), size: (u16, u16)) -> Vec<u8> {
+        let mut out = [0; 64];
+        let len = unsafe {
+            ts_wheel(
+                self.0,
+                up,
+                at.0,
+                at.1,
+                size.0,
+                size.1,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        };
+        out[..len.min(out.len())].to_vec()
     }
 
     /// (row, col)

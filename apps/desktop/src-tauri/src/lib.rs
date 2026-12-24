@@ -110,6 +110,9 @@ fn merge_update(dst: &mut Update, src: Update) {
     if src.scrollback_rows.is_some() {
         dst.scrollback_rows = src.scrollback_rows;
     }
+    if src.wheel.is_some() {
+        dst.wheel = src.wheel;
+    }
     if src.shown.is_some() {
         dst.shown = src.shown;
     }
@@ -169,6 +172,7 @@ fn tag_update(primary: bool, update: Update) -> Update {
         shown: update.shown,
         secret: update.secret,
         scrollback_rows: update.scrollback_rows,
+        wheel: update.wheel,
         editor: update.editor.clone(),
         ..Update::default()
     };
@@ -612,6 +616,19 @@ fn scroll(
 ) -> Result<serde_json::Value, String> {
     state.with_tile(&pane, |session| {
         session.scroll(rows, delta).map_err(|e| e.to_string())
+    })
+}
+
+#[tauri::command]
+fn wheel(
+    pane: String,
+    row: u16,
+    col: u16,
+    lines: i32,
+    state: State<AppState>,
+) -> Result<(), String> {
+    state.with_tile(&pane, |session| {
+        session.wheel(row, col, lines).map_err(|e| e.to_string())
     })
 }
 
@@ -1070,6 +1087,7 @@ pub fn run() {
             open_tile,
             close_tile,
             scroll,
+            wheel,
             send_keys,
             paste,
             answer,

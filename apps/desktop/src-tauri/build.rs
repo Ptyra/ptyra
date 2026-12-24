@@ -10,6 +10,7 @@ fn main() {
             "open_tile",
             "close_tile",
             "scroll",
+            "wheel",
             "send_keys",
             "paste",
             "answer",

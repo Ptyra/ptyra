@@ -1796,6 +1796,7 @@ impl Rpc {
             "view.input"
                 | "view.answer"
                 | "view.click"
+                | "view.wheel"
                 | "view.appearance"
                 | "extension.install"
                 | "extension.uninstall"

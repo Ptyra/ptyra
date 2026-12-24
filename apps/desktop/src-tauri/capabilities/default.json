@@ -11,6 +11,7 @@
     "allow-open-tile",
     "allow-close-tile",
     "allow-scroll",
+    "allow-wheel",
     "allow-send-keys",
     "allow-paste",
     "allow-answer",

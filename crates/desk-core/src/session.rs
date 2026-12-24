@@ -200,6 +200,10 @@ impl Session {
         )?;
         Ok(if rows == 0 { Value::Null } else { page })
     }
+    pub fn wheel(&self, row: u16, col: u16, lines: i32) -> Result<()> {
+        self.view("view.wheel", json!({"row":row,"col":col,"lines":lines}))?;
+        Ok(())
+    }
     pub fn send_keys(&self, keys: &str) -> Result<()> {
         self.view("view.input", json!({"keys":keys}))?;
         Ok(())
@@ -556,6 +560,7 @@ fn read_frames(
             }),
             secret: frame["secret"].as_bool(),
             scrollback_rows: frame["scrollback_rows"].as_u64(),
+            wheel: frame["wheel"].as_bool(),
             editor: frame["status"].as_str().and_then(editor_from_status),
         };
         if tx.send(update).is_err() {

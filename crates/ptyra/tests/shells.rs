@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ptyra::frame::{decode_all, ServerFrame};
-use serde_json::Value;
+use serde_json::{json as value, Value};
 
 const SHELLS: [&str; 5] = ["/bin/bash", "/bin/zsh", "fish", "nu", "elvish"];
 
@@ -109,6 +109,62 @@ fn click_to_move_works_only_at_the_prompt() {
         ),
     );
     assert!(click.contains(r#""moved":0"#), "{click}");
+}
+
+/// The wheel scrolls the page of a full-screen program, by arrow keys in `less` and by
+/// mouse reports in `vim`. At the prompt it writes nothing.
+#[test]
+fn the_wheel_scrolls_full_screen_programs() {
+    let server = Server::start("wheel", Path::new("/bin/zsh"), &[]);
+    let attached = server.rpc("view.attach", "{}");
+    let me = json(&attached)["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let wheel = |lines: i32| {
+        let turn = format!(r#"{{"client":"{me}","row":2,"col":3,"lines":{lines}}}"#);
+        json(&server.rpc("view.wheel", &view::params(&attached, &turn)))
+    };
+    let keys = |keys: &str| {
+        let keys = value!({ "keys": keys }).to_string();
+        server.rpc("view.input", &view::params(&attached, &keys));
+    };
+    let file = temp::dir().join("wheel.txt");
+    fs::write(
+        &file,
+        (1001..1301).map(|n| format!("{n}\n")).collect::<String>(),
+    )
+    .unwrap();
+    let file = file.display();
+    assert_eq!(wheel(3)["result"]["wrote"], 0);
+    // vim moves three lines for each report.
+    for (program, down, quit) in [
+        (format!("less {file}"), 40, "q"),
+        (
+            format!("vim -u NONE -N -c 'set mouse=a' {file}"),
+            13,
+            ":q!\r",
+        ),
+    ] {
+        if find(program.split(' ').next().unwrap()).is_none() {
+            eprintln!("skip {program}: not installed");
+            continue;
+        }
+        keys(&format!("{program}\r"));
+        server.find_text(&me, "1010");
+        wheel(down);
+        server.find_text(&me, "1045");
+        wheel(-200);
+        server.find_text(&me, "1001");
+        keys(quit);
+        wait_until(|| wheel(1)["result"]["wrote"] == 0, "the prompt", 10);
+    }
+    // Without the view's token nothing is written.
+    let bare = server.rpc(
+        "view.wheel",
+        &format!(r#"{{"client":"{me}","row":0,"col":0,"lines":1}}"#),
+    );
+    assert!(bare.contains("Rejected"), "{bare}");
 }
 
 /// Keys typed right after Enter, before the shell starts the command, are

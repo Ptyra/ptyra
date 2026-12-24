@@ -166,6 +166,7 @@ export function CellCanvas({
     let navigation: { bottom?: number; delta: number; busy: boolean } | undefined;
     let pixels = 0;
     let available = 0;
+    let takesWheel = false;
     let offset = 0;
     const rowHeight = () => (metricsRef.current?.cellH ?? 18) * scale;
     const visibleRows = (screen: Screen) => {
@@ -393,12 +394,43 @@ export function CellCanvas({
       offset -= delta;
       if (delta) void scroll(delta);
     };
+    // A full-screen program scrolls its own page, so the wheel and a finger's drag go to it.
+    const toProgram = (event: Event, at: { clientX: number; clientY: number }, deltaY: number) => {
+      const live = rawRef.current;
+      const canvas = canvasRef.current;
+      if (!takesWheel || navigation || !source.wheel || !live?.rows.length || !canvas) return false;
+      event.preventDefault();
+      const height = rowHeight();
+      pixels += deltaY;
+      const lines = Math.trunc(pixels / height);
+      pixels -= lines * height;
+      if (!lines) return true;
+      const rect = canvas.getBoundingClientRect();
+      const cell = (from: number, size: number, count: number) =>
+        Math.max(0, Math.min(count - 1, Math.floor(from / size)));
+      const col = cell(at.clientX - rect.left, (metricsRef.current?.cellW ?? 9) * scale, colsOf(live));
+      const row = cell(at.clientY - rect.top, height, live.rows.length);
+      void source.wheel(targetPane(), row, col, lines).catch(() => {});
+      return true;
+    };
+    let finger = 0;
+    const onTouchStart = (event: TouchEvent) => {
+      finger = event.touches[0].clientY;
+      pixels = 0;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (event.touches.length === 1) toProgram(event, touch, finger - touch.clientY);
+      finger = touch.clientY;
+    };
     const onWheel = (event: WheelEvent) => {
       if (!source.scroll || event.ctrlKey || !event.deltaY) return;
+      const unit = event.deltaMode === 1 ? rowHeight() : event.deltaMode === 2 ? box.height : 1;
+      if (toProgram(event, event, event.deltaY * unit)) return;
       if (available && viewport.scrollHeight > viewport.clientHeight) return;
       event.preventDefault();
       const height = rowHeight();
-      pixels += event.deltaY * (event.deltaMode === 1 ? height : event.deltaMode === 2 ? box.height : 1);
+      pixels += event.deltaY * unit;
       const delta = Math.trunc(pixels / height);
       pixels -= delta * height;
       if (delta) void scroll(delta);
@@ -546,6 +578,8 @@ export function CellCanvas({
     canvas.addEventListener("webglcontextlost", onContextLost);
     viewport.addEventListener("scroll", onScroll);
     wrap.addEventListener("wheel", onWheel, { passive: false });
+    wrap.addEventListener("touchstart", onTouchStart, { passive: true });
+    wrap.addEventListener("touchmove", onTouchMove, { passive: false });
     wrap.addEventListener("mousedown", focusInput);
     clearInput();
     input.addEventListener("beforeinput", onBeforeInput);
@@ -576,6 +610,11 @@ export function CellCanvas({
     const unsub = source.subscribe((update) => {
       const owner = update.pane ?? update.screen?.pane ?? update.shown;
       if (pane && owner && owner !== pane) return;
+      if (update.wheel !== undefined && takesWheel !== update.wheel) {
+        takesWheel = update.wheel;
+        pixels = 0;
+        if (takesWheel) resume();
+      }
       if (update.scrollback_rows !== undefined && available !== update.scrollback_rows) {
         available = update.scrollback_rows;
         if (!navigation && rawRef.current && !update.screen && window.innerWidth < 700) paint(rawRef.current);
@@ -618,6 +657,8 @@ export function CellCanvas({
       window.clearTimeout(timer);
       viewport.removeEventListener("scroll", onScroll);
       wrap.removeEventListener("wheel", onWheel);
+      wrap.removeEventListener("touchstart", onTouchStart);
+      wrap.removeEventListener("touchmove", onTouchMove);
       resume();
       selection.dispose();
       unsub();

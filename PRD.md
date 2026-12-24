@@ -334,6 +334,7 @@ Every other action is a control call on the control socket. A view uses these (s
 | Attach as a view | `view.attach { secret, caps?, appearance? }` returns `id` and `token` |
 | Keys and paste | `view.input { client, token, keys \| paste }` |
 | Click at the prompt | `view.click { client, token, row, col }` |
+| Wheel over a program | `view.wheel { client, token, row, col, lines }` |
 | Read the screen, tree, history, asks, notices | `view.frame { client, after? }` |
 | Scroll, select, copy, search, jump, inspect a cell | `view.scroll`, `view.select`, `view.copy`, `view.search`, `view.jump`, `view.inspect` |
 | Answer an ask | `view.answer { client, token, id, choice }` |
@@ -479,6 +480,8 @@ Any other shell starts with `-i` and stays a raw tty.
 Every integrated shell sends `133;A` before the prompt, `133;B` after it, `633;E` and `133;C` before a command runs, `133;D;<exit>` after it, and OSC 7 at each prompt. zsh puts `A` and `B` inside the prompt string, so a prompt redrawn after a resize sends `A` again. bash prints `A` once before each prompt and marks each prompt line inside the prompt string with `133;P`, as Ghostty does, because `A` starts a fresh line and bash redraws only the last prompt line, from the middle of a row. `A` carries `click_events=1`. bash's `A` also carries `redraw=last`.
 
 `633;E;<cmd>;<nonce>` escapes `\` as `\\`, `;` as `\x3b`, and a newline as `\x0a`. The server decodes them. Each shell start gets a fresh random nonce in `PTYRA_NONCE`. The hooks keep it in a shell variable and remove it from the environment, so programs the shell runs do not inherit it. An ssh the server starts carries the nonce inside its bootstrap, so a program on the remote host that can read the process table could read it there.
+
+Wheel. `view.wheel { client, row, col, lines }` turns the wheel over the shown pane's program. A program that took the mouse gets one wheel report per line, in the tracking mode and format it set. A program on the alternate screen that did not, with mode 1007 on (the default), gets one up or down arrow per line. Otherwise, or while another client holds the lease, it writes nothing. `view.frame` has `wheel: true` when the program takes the wheel, and a client then sends the wheel there instead of scrolling its own history.
 
 Click-to-move. `view.click { client, row, col }` on the text pane moves the cursor at the prompt by writing left or right arrow keys, as many as the columns between the cursor and the click on the cursor's row. It writes only while the pane's block is `prompt` or `input`, its last `A` carried `click_events=1`, the alternate screen is off, the program has not taken the mouse, and no other client holds the lease. Otherwise it writes nothing and returns `moved: 0`. A click on another row writes nothing.
 
@@ -693,6 +696,7 @@ view.attach           { secret, caps?, appearance? }   # returns id and token
 view.frame            { client, after? }
 view.input            { client, token, keys | paste }
 view.click            { client, token, row, col }
+view.wheel            { client, token, row, col, lines }   # negative lines is up
 view.answer           { client, token, id, choice }
 view.appearance       { client, token, appearance: light|dark }
 view.scroll           { client, rows, line | delta }

@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMockSource } from "../mock-source.ts";
-import type { Cell, Color, PtyraSource, Screen } from "../source.ts";
+import type { Cell, Color, PtyraSource, Screen, SourceUpdate } from "../source.ts";
 import { stubSource } from "../stub-source.ts";
 import { CellCanvas, setPaintNotice } from "./CellCanvas.tsx";
 
@@ -410,6 +410,41 @@ it("maps the native scrollbar to retained rows and follows live output at the bo
   viewport.scrollTop = 360;
   viewport.dispatchEvent(new Event("scroll"));
   await waitFor(() => expect(wrap.dataset.scrollback).toBeUndefined());
+});
+
+it("hands the wheel to a program that takes it, and back to history after", async () => {
+  stubCanvas();
+  const source = inputSource();
+  const wheels: unknown[] = [];
+  const scrolls: number[] = [];
+  let publish: (update: SourceUpdate) => void = () => {};
+  const subscribe = source.subscribe;
+  source.subscribe = (listener) => {
+    publish = listener;
+    return subscribe(listener);
+  };
+  source.scroll = async (_pane, rows, delta) => {
+    scrolls.push(delta);
+    return rows ? { top: 10 + delta, lines: ["one", "two", "three", "four"] } : null;
+  };
+  source.wheel = async (...args) => { wheels.push(args); };
+  render(<CellCanvas source={source} />);
+  const input = screen.getByTestId("pane-input");
+  const turn = (deltaY: number) => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  publish({ pane: "p1", wheel: true });
+  expect(turn(-36)).toBe(true);
+  turn(9);
+  turn(9);
+  expect(wheels).toEqual([["p1", 0, 0, -2], ["p1", 0, 0, 1]]);
+  expect(scrolls).toEqual([]);
+  publish({ pane: "p1", wheel: false });
+  turn(-36);
+  await waitFor(() => expect(scrolls).toContain(-2));
+  expect(wheels).toHaveLength(2);
 });
 
 it("fills spare phone rows with history above the live prompt and releases the snapshot", async () => {

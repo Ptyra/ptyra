@@ -51,6 +51,9 @@ pub struct Update {
     pub editor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scrollback_rows: Option<u64>,
+    /// The program in the shown pane takes the wheel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wheel: Option<bool>,
 }
 
 /// Pending prompt-editor text from a `view.frame` `status` string.
