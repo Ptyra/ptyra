@@ -137,14 +137,24 @@ fn the_wheel_scrolls_full_screen_programs() {
     .unwrap();
     let file = file.display();
     assert_eq!(wheel(3)["result"]["wrote"], 0);
-    // vim moves three lines for each report.
-    for (program, down, quit) in [
-        (format!("less {file}"), 40, "q"),
-        (
-            format!("vim -u NONE -N -c 'set mouse=a' {file}"),
-            13,
-            ":q!\r",
-        ),
+    // Small steps, as a hand makes them: with the older mouse format, which vim picks on
+    // some systems, it takes a burst of equal reports as one.
+    let turn_to = |lines: i32, needle: &str, program: &str| {
+        wait_until(
+            || {
+                wheel(lines);
+                let frame = json(&server.rpc("view.frame", &format!(r#"{{"client":"{me}"}}"#)));
+                frame["result"]["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(needle))
+            },
+            &format!("{needle} in {program}"),
+            10,
+        );
+    };
+    for (program, quit) in [
+        (format!("less {file}"), "q"),
+        (format!("vim -u NONE -N -c 'set mouse=a' {file}"), ":q!\r"),
     ] {
         if find(program.split(' ').next().unwrap()).is_none() {
             eprintln!("skip {program}: not installed");
@@ -152,10 +162,8 @@ fn the_wheel_scrolls_full_screen_programs() {
         }
         keys(&format!("{program}\r"));
         server.find_text(&me, "1010");
-        wheel(down);
-        server.find_text(&me, "1045");
-        wheel(-200);
-        server.find_text(&me, "1001");
+        turn_to(2, "1045", &program);
+        turn_to(-2, "1001", &program);
         keys(quit);
         wait_until(|| wheel(1)["result"]["wrote"] == 0, "the prompt", 10);
     }
