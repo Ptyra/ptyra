@@ -391,8 +391,9 @@ it("maps the native scrollbar to retained rows and follows live output at the bo
     listener({ pane: "p1", scrollback_rows: 20 });
     return stop;
   };
+  let top = 20;
   source.scroll = async (_pane, rows, delta) =>
-    rows ? { top: 20 + delta, lines: ["first", "second", "third", "fourth"] } : null;
+    rows ? { top: (top += delta), lines: ["first", "second", "third", "fourth"] } : null;
   render(<CellCanvas source={source} />);
   const wrap = screen.getByTestId("pane-input").parentElement!;
   const viewport = wrap.parentElement!;
@@ -401,6 +402,11 @@ it("maps the native scrollbar to retained rows and follows live output at the bo
   viewport.scrollTop = 180;
   viewport.dispatchEvent(new Event("scroll"));
   await waitFor(() => expect(wrap.dataset.scrollback).toBe("10"));
+  // Part of a row further on, the same swipe continues from where it is.
+  viewport.scrollTop = 157;
+  viewport.dispatchEvent(new Event("scroll"));
+  await waitFor(() => expect(wrap.dataset.scrollback).toBe("11"));
+  expect(viewport.scrollTop).toBe(157);
   viewport.scrollTop = 360;
   viewport.dispatchEvent(new Event("scroll"));
   await waitFor(() => expect(wrap.dataset.scrollback).toBeUndefined());

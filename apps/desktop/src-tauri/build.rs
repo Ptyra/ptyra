@@ -9,6 +9,7 @@ fn main() {
             "wsl_setup",
             "open_tile",
             "close_tile",
+            "scroll",
             "send_keys",
             "paste",
             "answer",

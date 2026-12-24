@@ -10,6 +10,7 @@
     "allow-wsl-setup",
     "allow-open-tile",
     "allow-close-tile",
+    "allow-scroll",
     "allow-send-keys",
     "allow-paste",
     "allow-answer",

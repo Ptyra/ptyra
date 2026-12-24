@@ -202,7 +202,10 @@ export function CellCanvas({
       const extra = live ? live.rows.length - visibleRows(live) : 0;
       const height = rowHeight();
       const total = navigation?.bottom ?? Math.max(0, available + extra);
-      spacer.style.height = total * height + "px";
+      const size = total * height + "px";
+      // Moving a viewport that is already on this row would cut short the swipe that brought it here.
+      if (distance && distance === offset && spacer.style.height === size) return;
+      spacer.style.height = size;
       offset = distance;
       viewport.scrollTop = (total - distance) * height;
     };
@@ -556,6 +559,9 @@ export function CellCanvas({
         ? null
         : new ResizeObserver(() => {
             reportSize();
+            // A zoom or split changes the page size, so scrolled-back rows no longer line up.
+            // A phone's own bars resize the page mid-swipe, so it keeps its place.
+            if (window.innerWidth >= 700) resume();
             if (!navigation) syncScroll(0);
             if (rawRef.current) {
               paint(rawRef.current);
