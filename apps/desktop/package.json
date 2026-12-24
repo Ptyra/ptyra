@@ -1,7 +1,7 @@
 {
   "name": "ptyra-desktop",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "scripts": {
     "tauri": "tauri",
     "prepare-sidecar": "node scripts/prepare-sidecar.mjs",
