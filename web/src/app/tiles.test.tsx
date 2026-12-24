@@ -634,7 +634,7 @@ it("adds a selection to the hidden Chat panel or to an agent on screen, without 
     };
     select();
     const names = within(screen.getByRole("toolbar", { name: "Selected text" })).getAllByRole("button").map(b => b.textContent);
-    expect(names).toEqual(["Copy", "Add to Chat", "Add to builder · p3", "Add to claude · p2"]);
+    expect(names).toEqual(["Copy", "Add to Chat", "Add to claude · p2"]); // p3's occupant does not read its pane
     await user.click(screen.getByRole("button", { name: "Add to claude · p2" }));
     expect(source.calls.paste).toEqual([{ pane: "p2", text: "p1 " }]);
     expect(screen.getByTestId("tile-p2")).toHaveClass("on");

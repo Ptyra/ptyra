@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatFile, ChatMessage, Provider, PtyraSource } from "../source.ts";
 
 type DraftFile = ChatFile & { data: string };
-type Thread = { selection?: string; draft: string; files: DraftFile[]; loaded?: boolean; messages: ChatMessage[]; busy?: boolean; request?: string; error?: string };
-/** Text selected in a pane, and whether an agent runs there. A new object is a new request. */
-export type Quote = { pane: string; text: string; agent: boolean };
+type Thread = { selection?: string; quoted?: boolean; draft: string; files: DraftFile[]; loaded?: boolean; messages: ChatMessage[]; busy?: boolean; request?: string; error?: string };
+/** Text selected in a pane. A new object is a new request. */
+export type Quote = { pane: string; text: string };
 const empty: Thread = { draft: "", files: [], messages: [] };
 export const providerId = (p: Provider) => JSON.stringify([p.name, p.base]);
 export const modelsOf = (p: Provider) => p.models.split(",").map(m => m.trim()).filter(Boolean);
@@ -44,14 +44,16 @@ function quotePath(path: string) {
   return `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
-export function Chat({ pane, title, accent, source, providers, unavailable, configure, quote }: {
+export function Chat({ pane, title, accent, source, providers, unavailable, configure, quote, agent }: {
   pane?: string; title?: string; accent?: string; source: PtyraSource;
-  providers: Provider[]; unavailable: boolean; configure: () => void; quote?: Quote;
+  providers: Provider[]; unavailable: boolean; configure: () => void; quote?: Quote; agent?: boolean;
 }) {
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const id = pane ?? "";
   const thread = threads[id] ?? empty;
-  const selection = thread.selection ?? "";
+  // Screen text must not run in a shell: without an agent reading the pane, an id no
+  // destination has shows "Choose a destination" and holds Send until the user picks.
+  const selection = thread.selection || (thread.quoted && !agent ? "choose" : "");
   const models = providers.flatMap(p => modelsOf(p).map(model => ({
     provider: p, model, id: JSON.stringify([p.base, p.name, model]),
   })));
@@ -94,8 +96,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
     setThreads(old => {
       const was = old[quote.pane] ?? empty;
       return { ...old, [quote.pane]: { ...was, error: undefined,
-        // An id no destination has shows "Choose a destination" and holds Send.
-        selection: was.selection || (quote.agent || was.busy ? "" : "choose"),
+        quoted: true,
         draft: (was.draft && was.draft.trimEnd() + "\n\n") + fence + "\n" + quote.text + "\n" + fence + "\n" } };
     });
     // After the draft and a newly shown panel are on screen.
@@ -131,8 +132,11 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
     const messages = [...thread.messages, { from: target ? "You" : "To " + pane, text, ...(shown.length ? { files: shown } : {}) }];
     update({ busy: true, request, error: undefined });
     // Text added from a pane while this was sending stays in the draft.
-    const sent = (error?: string) => setThreads(old => ({ ...old, [id]: { ...old[id], messages, error,
-      draft: old[id].draft.slice(prompt.length).trimStart(), files: [], busy: false, request: undefined, loaded: true } }));
+    const sent = (error?: string) => setThreads(old => {
+      const draft = old[id].draft.slice(prompt.length).trimStart();
+      return { ...old, [id]: { ...old[id], messages, error, draft, quoted: !!draft && old[id].quoted,
+        files: [], busy: false, request: undefined, loaded: true } };
+    });
     try {
       if (target) {
         if (!source.complete) throw new Error();
@@ -185,7 +189,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
       <button type="button" className="btn g" onClick={configure}>Providers</button>
     </div>
     <select aria-label="Chat destination" className="search" value={selection} disabled={thread.busy}
-      onChange={e => update({ selection: e.target.value, error: undefined })}>
+      onChange={e => update({ selection: e.target.value, quoted: false, error: undefined })}>
       {missing && <option value={selection} disabled>Choose a destination</option>}
       <option value="">Terminal · {pane}</option>
       <optgroup label="Subscriptions">

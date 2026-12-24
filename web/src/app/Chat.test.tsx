@@ -128,7 +128,7 @@ it("adds selected text to the pane's draft, never sends it, and asks who should 
   const view = render(chat());
   const input = screen.getByLabelText("Message");
   await user.type(input, "why?");
-  view.rerender(chat({ pane: "p1", text: "a ``` b", agent: false }));
+  view.rerender(chat({ pane: "p1", text: "a ``` b" }));
   expect(input).toHaveValue("why?\n\n````\na ``` b\n````\n");
   await waitFor(() => expect(input).toHaveFocus());
   expect(screen.getByLabelText("Chat destination")).toHaveDisplayValue("Choose a destination");
@@ -138,13 +138,35 @@ it("adds selected text to the pane's draft, never sends it, and asks who should 
 
   await user.selectOptions(screen.getByLabelText("Chat destination"), "Claude Code");
   await user.click(screen.getByRole("button", { name: "Send" }));
-  view.rerender(chat({ pane: "p1", text: "later", agent: false }));
+  view.rerender(chat({ pane: "p1", text: "later" }));
   finish("because");
   expect(await screen.findByText("because")).toBeVisible();
   expect(input).toHaveValue("```\nlater\n```\n");
   expect(source.complete).toHaveBeenCalledTimes(1);
 
-  view.rerender(chat({ pane: "p2", text: "x", agent: true }));
-  view.rerender(<Chat source={source} pane="p2" providers={[]} unavailable={false} configure={() => {}} />);
-  expect(screen.getByLabelText("Chat destination")).toHaveValue("");
+});
+
+it("holds selected text back from a shell once its agent is gone or a send was in flight", async () => {
+  const source = createMockSource();
+  let pasted!: () => void;
+  source.paste = vi.fn(() => new Promise<void>(resolve => { pasted = resolve; }));
+  source.sendKeys = vi.fn(async () => {});
+  const user = userEvent.setup();
+  const chat = (agent: boolean, quote?: Quote) => <Chat source={source} pane="p1" providers={[]} unavailable={false} configure={() => {}} agent={agent} quote={quote} />;
+  const view = render(chat(false));
+  const input = screen.getByLabelText("Message");
+  const destination = screen.getByLabelText("Chat destination");
+  await user.type(input, "ls{Enter}");
+  const quote = { pane: "p1", text: "rm x" };
+  view.rerender(chat(false, quote));
+  pasted();
+  await waitFor(() => expect(input).toHaveValue("```\nrm x\n```\n"));
+  expect(destination).toHaveDisplayValue("Choose a destination");
+  view.rerender(chat(true, quote));
+  expect(destination).toHaveValue("");
+  view.rerender(chat(false, quote));
+  await user.type(input, "{Enter}");
+  expect(source.paste).toHaveBeenCalledTimes(1);
+  await user.selectOptions(destination, "");
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
 });

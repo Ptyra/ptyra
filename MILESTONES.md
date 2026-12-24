@@ -1204,7 +1204,7 @@ Proof (2026-12-24). `CellCanvas.test.tsx` (popup, explicit copy, output around a
 
 - [x] Releasing a selection opens a popup with Copy, and nothing is copied, sent, or written to a PTY until a button is pressed.
 - [x] Add to Chat shows a hidden Chat panel, appends the fenced text to that pane's draft without sending, keeps an existing draft and one that is being sent, and asks for a destination instead of leaving it at Terminal when the pane has no agent.
-- [x] Each agent on screen is offered by name, and choosing it pastes the text there without Enter and focuses that pane. A plain shell, a pane with an open ask, and a held lease are not offered.
+- [x] Each agent on screen is offered by name, and choosing it pastes the text there without Enter and focuses that pane. A plain shell, an occupant, a pane with an open ask, and a held lease are not offered.
 - [x] The selection survives output elsewhere on the screen, the popup keeps its text when output moves the selection, and Escape closes the popup without reaching the program.
 - [x] In the real web UI on a real server, Copy, Add to Chat, and adding to an agent program in another pane work, recorded here.
 

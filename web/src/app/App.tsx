@@ -12,7 +12,7 @@ import { Dialog } from "./Dialog.tsx";
 import { Switcher } from "./Switcher.tsx";
 import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
-import { agentCli, canSplit, displayAgent, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
+import { agentCli, canSplit, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { Extensions } from "./Extensions.tsx";
@@ -560,7 +560,8 @@ export function App({
     localStorage.setItem("ptyra.chat.hidden", chat ? "yes" : "no");
     setChat(!chat);
   };
-  const agentIn = (id: string) => displayAgent(paneOf(tree, id))?.name
+  // The program reading this pane's keys. An occupant is a separate process: its pane may be at a shell prompt.
+  const agentIn = (id: string) => paneOf(tree, id)?.agent?.name
     ?? agentCli(blocks.find(b => b.pane === id && b.state === "running")?.command);
   const selectionActions = (from: string): SelectionAction[] => {
     const actions: SelectionAction[] = [];
@@ -568,7 +569,7 @@ export function App({
       focusShown(from);
       localStorage.setItem("ptyra.chat.hidden", "no");
       setChat(true);
-      setQuote({ pane: from, text, agent: !!agentIn(from) });
+      setQuote({ pane: from, text });
     } });
     const onScreen = slotsFor(tree, shown, shownBySlot).slots.map(slot => slot.shown);
     for (const id of [from, ...onScreen.filter(id => id !== from)]) {
@@ -670,7 +671,7 @@ export function App({
           return <div key={name} className={"dock " + position} style={{ gridArea: position }} hidden={!visible[i]}>
             {name === "Navigator" ? <Navigator paneColors={paneColors} onRename={setRename} tree={tree} shown={shown} asks={asks} failures={failures} onShow={showPane} />
               : name === "History" ? <HistoryDrawer source={source} title={title} pane={shown} blocks={focusedBlocks} />
-              : <Chat source={source} pane={shown} quote={quote} title={title} accent={shown && paneColors.get(shown)} providers={colors.providers ?? []}
+              : <Chat source={source} pane={shown} quote={quote} agent={!!shown && !!agentIn(shown)} title={title} accent={shown && paneColors.get(shown)} providers={colors.providers ?? []}
                   unavailable={blocked || down || !!status.lease || asks.some(a => a.pane === shown)}
                   configure={() => { setSection(2); setSettings(true); }} />}
             <div className="grip" role="separator" aria-label={"Resize " + name}
