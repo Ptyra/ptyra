@@ -1,5 +1,5 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockSource } from "../mock-source.ts";
 import type { Cell, Color, PtyraSource, Screen, SourceUpdate } from "../source.ts";
 import { stubSource } from "../stub-source.ts";
@@ -475,4 +475,66 @@ it("fills spare phone rows with history above the live prompt and releases the s
     setPaintNotice(null);
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   }
+});
+
+it("offers a selection's text without copying it, through output and until Escape", async () => {
+  stubCanvas();
+  const view = promptScreen();
+  view.rows[0][0] = cell("A");
+  view.rows[1][0] = cell("B");
+  let update!: Parameters<PtyraSource["subscribe"]>[0];
+  const source = inputSource();
+  source.subscribe = (listener) => { update = listener; listener({ screen: view }); return () => {}; };
+  const run = vi.fn();
+  const exec = vi.fn(() => true);
+  document.execCommand = exec;
+  render(<CellCanvas source={source} selectionActions={[{ label: "Add to Chat", run }]} />);
+  const input = screen.getByTestId("pane-input");
+  const select = () => {
+    fireEvent.mouseDown(input, { clientX: 0, clientY: 5 });
+    fireEvent.mouseMove(window, { clientX: 8, clientY: 5 });
+    expect(screen.queryByRole("toolbar", { name: "Selected text" })).toBeNull();
+    fireEvent.mouseUp(window, { clientX: 8, clientY: 5 });
+  };
+  const marks = () => document.querySelectorAll(".terminal-selection > div").length;
+  const output = (row: number, text: string, seq: number) => {
+    const rows = view.rows.map((cells) => cells.slice());
+    rows[row][0] = cell(text);
+    act(() => update({ screen: { ...view, seq, rows } }));
+  };
+  select();
+  expect(exec).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  expect(exec).toHaveBeenCalledWith("copy");
+  expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+
+  output(1, "C", 90);
+  expect(marks()).toBe(1);
+  output(0, "Z", 91);
+  expect(marks()).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "Add to Chat" }));
+  expect(run).toHaveBeenCalledWith("A");
+  expect(screen.queryByRole("toolbar")).toBeNull();
+
+  output(0, "A", 92);
+  select();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.queryByRole("toolbar")).toBeNull();
+  expect(source.sent).toEqual([]);
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(source.sent).toEqual(["\x1b"]);
+
+  // A blank selection has nothing to offer, and its highlight still clears.
+  output(0, " ", 93);
+  fireEvent.mouseDown(input, { clientX: 0, clientY: 5 });
+  fireEvent.mouseUp(window, { clientX: 8, clientY: 5 });
+  expect(marks()).toBe(1);
+  expect(screen.queryByRole("toolbar")).toBeNull();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(marks()).toBe(0);
+
+  output(0, "A", 94);
+  select();
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("toolbar")).toBeNull();
 });

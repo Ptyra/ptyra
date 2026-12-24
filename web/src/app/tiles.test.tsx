@@ -1,10 +1,10 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockSource, type MockInit } from "../mock-source.ts";
 import type { PtyraSource } from "../source.ts";
 import { App } from "./App.tsx";
-import { neighbor, SPLIT_FULL } from "./tiles.ts";
+import { agentCli, neighbor, SPLIT_FULL } from "./tiles.ts";
 
 afterEach(() => {
   cleanup();
@@ -607,5 +607,47 @@ it("pane_borders_and_navigator_dots_follow_each_pane_state", async () => {
     expectState("p4", free);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("names the agent CLI a command line starts", () => {
+  expect(["claude", "cd x && FOO=1 /opt/bin/codex --yolo", "npx grok"].map(agentCli)).toEqual(["claude", "codex", "grok"]);
+  expect(["vim claude", "echo codex", "", undefined].map(agentCli)).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+it("adds a selection to the hidden Chat panel or to an agent on screen, without Enter", async () => {
+  const user = userEvent.setup();
+  const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((kind: string) => kind === "2d"
+    ? new Proxy({}, { get: (_t, key) => key === "measureText" ? () => ({ width: 8 }) : () => {}, set: () => true })
+    : null) as never);
+  localStorage.setItem("ptyra.chat.hidden", "yes");
+  try {
+    const running = { id: "b1", pane: "p2", command: "claude", exit: null, durationMs: null, via: "client", principal: "me", state: "running" };
+    const source = spy(tiled({ blocks: [running] }));
+    render(<App source={source} />);
+    const tile = await screen.findByTestId("tile-p1");
+    const input = within(tile).getByRole("textbox", { name: "Terminal input" });
+    const select = () => {
+      fireEvent.mouseDown(input, { clientX: 0, clientY: 5 });
+      fireEvent.mouseMove(window, { clientX: 16, clientY: 5 });
+      fireEvent.mouseUp(window, { clientX: 16, clientY: 5 });
+    };
+    select();
+    const names = within(screen.getByRole("toolbar", { name: "Selected text" })).getAllByRole("button").map(b => b.textContent);
+    expect(names).toEqual(["Copy", "Add to Chat", "Add to builder · p3", "Add to claude · p2"]);
+    await user.click(screen.getByRole("button", { name: "Add to claude · p2" }));
+    expect(source.calls.paste).toEqual([{ pane: "p2", text: "p1 " }]);
+    expect(screen.getByTestId("tile-p2")).toHaveClass("on");
+
+    select();
+    expect(screen.getByLabelText("Message")).not.toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add to Chat" }));
+    expect(screen.getByLabelText("Message")).toBeVisible();
+    expect(screen.getByLabelText("Message")).toHaveValue("```\np1\n```\n");
+    expect(source.calls.paste).toHaveLength(1);
+    expect(source.calls.sendKeys).toEqual([]);
+  } finally {
+    context.mockRestore();
+    localStorage.removeItem("ptyra.chat.hidden");
   }
 });

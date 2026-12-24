@@ -76,7 +76,17 @@ Chat follows the active pane. Pick a destination from the menu at the top of the
 
 <kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line, and the stop button cancels a reply.
 
-**Models share the pane's conversation.** When you switch from one model to another, the next message carries the pane's earlier Chat messages, about the newest 32,000 characters. The header shows how many are in context. Messages you sent to the terminal stay out. Shell output is never sent to any model, and replies never reach the terminal.
+**Models share the pane's conversation.** When you switch from one model to another, the next message carries the pane's earlier Chat messages, about the newest 32,000 characters. The header shows how many are in context. Messages you sent to the terminal stay out. Shell output is never sent to a model unless you select it and add it yourself, and replies never reach the terminal.
+
+### Ask about something on screen
+
+Drag over text in a pane. When you release the mouse, a small popup offers:
+
+- **Copy** copies the text. Nothing is copied until you press it, or <kbd>Cmd</kbd>+<kbd>C</kbd> on a Mac or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> elsewhere.
+- **Add to Chat** opens Chat and puts the text in the message box, ready for your question. Nothing is sent until you press Enter. If Chat was set to Terminal and no agent runs in that pane, pick who to ask first.
+- **Add to claude**, or whichever agent is on screen, pastes the text into that agent's own prompt and moves the keyboard there. You press Enter.
+
+<kbd>Esc</kbd> closes the popup. The browser terminal has the same popup on a computer. A phone does not.
 
 ### Sign in to a subscription
 

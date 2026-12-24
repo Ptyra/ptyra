@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./cells.css";
-import { terminalSelection } from "./selection.ts";
+import { terminalSelection, type Selected } from "./selection.ts";
 import type { PtyraSource, Screen } from "../source.ts";
 import { keysFromEvent } from "./keys.ts";
 import { createGlPainter, type GlPainter } from "./gl.ts";
@@ -97,19 +97,27 @@ function specialKeys(event: KeyboardEvent): string | null {
   return keys;
 }
 
+export type SelectionAction = { label: string; run: (text: string) => void };
+
 export function CellCanvas({
   source,
   pane,
   screen,
   focused = true,
   focusedRef,
+  selectionActions,
 }: {
   source: PtyraSource;
   pane?: string;
   screen?: Screen;
   focused?: boolean;
   focusedRef?: MutableRefObject<string | undefined>;
+  selectionActions?: SelectionAction[];
 }) {
+  const [selected, setSelected] = useState<Selected | null>(null);
+  const [copied, setCopied] = useState<string>();
+  const selectedRef = useRef<Selected | null>(null);
+  const selectionRef = useRef<ReturnType<typeof terminalSelection> | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -152,7 +160,12 @@ export function CellCanvas({
     const selection = terminalSelection(canvas, input, () => lastRef.current, () => {
       const m = metricsRef.current;
       return m && { ...m, cellW: m.cellW * scale, cellH: m.cellH * scale };
+    }, (next) => {
+      selectedRef.current = next;
+      setSelected(next);
+      setCopied(undefined);
     });
+    selectionRef.current = selection;
     const painter: GlPainter | null = createGlPainter(canvas);
     const ctx = painter ? null : canvas.getContext("2d");
 
@@ -280,7 +293,6 @@ export function CellCanvas({
         last.rows.length !== screen.rows.length ||
         !paletteEqual(last.palette, screen.palette);
 
-      if (full || last?.seq !== screen.seq) selection.clear();
       collectDirtyRows(last, screen, full, dirty);
       if (painter) {
         if (full || dirty.length > 0) {
@@ -299,6 +311,8 @@ export function CellCanvas({
         }
       }
       lastRef.current = screen;
+      if (last && last.pane !== screen.pane) selection.clear();
+      else selection.refresh();
       if (paintNotice) {
         const at = performance.now();
         paintNotice({ screen, drawMs: at - t0, at });
@@ -458,7 +472,12 @@ export function CellCanvas({
         return;
       }
       if (["Control", "Shift", "Alt"].includes(event.key)) return;
+      const popup = selectedRef.current;
       selection.clear();
+      if (popup && event.key === "Escape") {
+        event.preventDefault();
+        return;
+      }
       if (source.scroll && event.shiftKey && (event.key === "PageUp" || event.key === "PageDown")) {
         event.preventDefault();
         void scroll((event.key === "PageUp" ? -1 : 1) * (rawRef.current?.rows.length ?? 1));
@@ -687,6 +706,18 @@ export function CellCanvas({
     }
   }, [focused]);
 
+  useEffect(() => {
+    if (!selected) return;
+    const away = (event: PointerEvent) => {
+      if ((event.target as Element).closest?.(".selection-popup")) return;
+      selectedRef.current = null;
+      setSelected(null);
+    };
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, [selected]);
+
+  const wrap = wrapRef.current;
   return (
     <div className="terminal-viewport">
       <div ref={wrapRef} className="pane-canvas-wrap">
@@ -709,6 +740,33 @@ export function CellCanvas({
           autoCorrect="off"
           spellCheck={false}
         />
+        {selected && wrap ? (
+          <div
+            className="selection-popup"
+            role="toolbar"
+            aria-label="Selected text"
+            style={{
+              // Open toward the roomier side, so it stays inside the pane at any size.
+              ...(selected.x > wrap.clientWidth / 2
+                ? { right: Math.max(4, wrap.clientWidth - selected.x) }
+                : { left: Math.max(4, selected.x) }),
+              ...(selected.y > wrap.clientHeight / 2
+                ? { bottom: Math.max(4, wrap.clientHeight - selected.y + 14) }
+                : { top: Math.max(4, selected.y + 14) }),
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <button type="button" onClick={() => {
+              setCopied(selectionRef.current?.copy() ? "Copied" : "Copy failed");
+            }}>{copied ?? "Copy"}</button>
+            {selectionActions?.map(({ label, run }) => (
+              <button type="button" key={label} onClick={() => {
+                selectionRef.current?.clear();
+                run(selected.text);
+              }}>{label}</button>
+            ))}
+          </div>
+        ) : null}
       </div>
       <div aria-hidden="true" />
     </div>

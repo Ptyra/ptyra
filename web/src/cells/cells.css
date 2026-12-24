@@ -48,3 +48,48 @@
   top: 0;
   height: 100%;
 }
+
+.selection-popup {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #40506e;
+  border-radius: 7px;
+  background: #1b2437;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+}
+
+.selection-popup button {
+  max-width: 28ch;
+  overflow: hidden;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #e0edff;
+  font: 12px/16px system-ui, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.selection-popup button:is(:hover, :focus-visible) {
+  background: #33425f;
+}
+
+html.light .selection-popup {
+  border-color: #c3cad6;
+  background: #fff;
+  box-shadow: 0 6px 18px rgb(20 30 50 / 20%);
+}
+
+html.light .selection-popup button {
+  color: #1c2635;
+}
+
+html.light .selection-popup button:is(:hover, :focus-visible) {
+  background: #e4eaf4;
+}

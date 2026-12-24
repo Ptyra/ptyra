@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { createMockSource } from "../mock-source.ts";
-import { Chat } from "./Chat.tsx";
+import { Chat, type Quote } from "./Chat.tsx";
 
 afterEach(cleanup);
 
@@ -116,4 +116,35 @@ it("keeps only the newest turns that fit the budget", async () => {
   const { context } = await import("./Chat.tsx");
   const messages = [{ from: "You", text: "aaaa" }, { from: "Grok", text: "bbbb" }, { from: "You", text: "cc" }];
   expect(context(messages, 6)).toEqual({ history: [{ role: "assistant", text: "bbbb" }, { role: "user", text: "cc" }], total: 3 });
+});
+
+it("adds selected text to the pane's draft, never sends it, and asks who should get it", async () => {
+  const source = createMockSource();
+  source.paste = vi.fn(async () => {});
+  let finish!: (reply: string) => void;
+  source.complete = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+  const user = userEvent.setup();
+  const chat = (quote?: Quote) => <Chat source={source} pane="p1" providers={[]} unavailable={false} configure={() => {}} quote={quote} />;
+  const view = render(chat());
+  const input = screen.getByLabelText("Message");
+  await user.type(input, "why?");
+  view.rerender(chat({ pane: "p1", text: "a ``` b", agent: false }));
+  expect(input).toHaveValue("why?\n\n````\na ``` b\n````\n");
+  await waitFor(() => expect(input).toHaveFocus());
+  expect(screen.getByLabelText("Chat destination")).toHaveDisplayValue("Choose a destination");
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  await user.type(input, "{Enter}");
+  expect(source.paste).not.toHaveBeenCalled();
+
+  await user.selectOptions(screen.getByLabelText("Chat destination"), "Claude Code");
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  view.rerender(chat({ pane: "p1", text: "later", agent: false }));
+  finish("because");
+  expect(await screen.findByText("because")).toBeVisible();
+  expect(input).toHaveValue("```\nlater\n```\n");
+  expect(source.complete).toHaveBeenCalledTimes(1);
+
+  view.rerender(chat({ pane: "p2", text: "x", agent: true }));
+  view.rerender(<Chat source={source} pane="p2" providers={[]} unavailable={false} configure={() => {}} />);
+  expect(screen.getByLabelText("Chat destination")).toHaveValue("");
 });

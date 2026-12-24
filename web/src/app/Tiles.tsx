@@ -1,6 +1,6 @@
 import type { RenameTarget } from "./RenameDialog.tsx";
 import type { MutableRefObject } from "react";
-import { CellCanvas } from "../cells/CellCanvas.tsx";
+import { CellCanvas, type SelectionAction } from "../cells/CellCanvas.tsx";
 import type { Ask, PtyraSource, Screen, TreeNode } from "../source.ts";
 import { AskBanner } from "./AskBanner.tsx";
 import { TileHeader } from "./TileHeader.tsx";
@@ -34,6 +34,7 @@ export function Tiles({
   focusedRef,
   shownBySlot,
   blocked,
+  selectionActions,
   onFocus,
   onSplit,
   onZoom,
@@ -50,6 +51,7 @@ export function Tiles({
   focusedRef: MutableRefObject<string | undefined>;
   shownBySlot: Record<string, string>;
   blocked: boolean;
+  selectionActions: (pane: string) => SelectionAction[];
   onFocus: (slot: string, shown: string) => void;
   onSplit: (slot: string, direction: "right" | "below") => void;
   onZoom: (pane: string) => void;
@@ -121,6 +123,7 @@ export function Tiles({
                 screen={screens[shown]}
                 focused={isFocused}
                 focusedRef={focusedRef}
+                selectionActions={selectionActions(shown)}
               />
             )}
           </div>

@@ -3,6 +3,8 @@ import type { ChatFile, ChatMessage, Provider, PtyraSource } from "../source.ts"
 
 type DraftFile = ChatFile & { data: string };
 type Thread = { selection?: string; draft: string; files: DraftFile[]; loaded?: boolean; messages: ChatMessage[]; busy?: boolean; request?: string; error?: string };
+/** Text selected in a pane, and whether an agent runs there. A new object is a new request. */
+export type Quote = { pane: string; text: string; agent: boolean };
 const empty: Thread = { draft: "", files: [], messages: [] };
 export const providerId = (p: Provider) => JSON.stringify([p.name, p.base]);
 export const modelsOf = (p: Provider) => p.models.split(",").map(m => m.trim()).filter(Boolean);
@@ -42,9 +44,9 @@ function quotePath(path: string) {
   return `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
-export function Chat({ pane, title, accent, source, providers, unavailable, configure }: {
+export function Chat({ pane, title, accent, source, providers, unavailable, configure, quote }: {
   pane?: string; title?: string; accent?: string; source: PtyraSource;
-  providers: Provider[]; unavailable: boolean; configure: () => void;
+  providers: Provider[]; unavailable: boolean; configure: () => void; quote?: Quote;
 }) {
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const id = pane ?? "";
@@ -84,6 +86,28 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
     });
     return () => { active = false; };
   }, [source, id, thread.loaded]);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!quote) return;
+    const longest = Math.max(2, ...(quote.text.match(/`+/g) ?? []).map(run => run.length));
+    const fence = "`".repeat(longest + 1);
+    setThreads(old => {
+      const was = old[quote.pane] ?? empty;
+      return { ...old, [quote.pane]: { ...was, error: undefined,
+        // An id no destination has shows "Choose a destination" and holds Send.
+        selection: was.selection || (quote.agent || was.busy ? "" : "choose"),
+        draft: (was.draft && was.draft.trimEnd() + "\n\n") + fence + "\n" + quote.text + "\n" + fence + "\n" } };
+    });
+    // After the draft and a newly shown panel are on screen.
+    const frame = requestAnimationFrame(() => {
+      const node = box.current;
+      if (!node) return;
+      node.focus();
+      node.setSelectionRange(node.value.length, node.value.length);
+      node.scrollTop = node.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [quote]);
   async function addFiles(list: FileList | File[]) {
     try {
       const next = [...thread.files];
@@ -106,6 +130,9 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
     const text = prompt.trim() || files.map(file => file.name).join("\n");
     const messages = [...thread.messages, { from: target ? "You" : "To " + pane, text, ...(shown.length ? { files: shown } : {}) }];
     update({ busy: true, request, error: undefined });
+    // Text added from a pane while this was sending stays in the draft.
+    const sent = (error?: string) => setThreads(old => ({ ...old, [id]: { ...old[id], messages, error,
+      draft: old[id].draft.slice(prompt.length).trimStart(), files: [], busy: false, request: undefined, loaded: true } }));
     try {
       if (target) {
         if (!source.complete) throw new Error();
@@ -135,9 +162,9 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
       if (live.current[id] !== request) return;
       try {
         await source.history?.(id, messages.slice(thread.messages.length));
-        update({ messages, draft: "", files: [], busy: false, request: undefined, loaded: true });
+        sent();
       } catch {
-        update({ messages, draft: "", files: [], busy: false, request: undefined, loaded: true, error: "Sent, but chat history could not be saved." });
+        sent("Sent, but chat history could not be saved.");
       }
     } catch {
       if (live.current[id] !== request) return;
@@ -169,7 +196,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
       {!!models.length && <optgroup label="API models">{models.map(m => <option key={m.id} value={m.id}>{m.provider.name} · {m.model}</option>)}</optgroup>}
     </select>
     <div ref={log} role="log" className="chat-log">
-      {!thread.messages.length && <p>{subscription ? "Uses your " + label + " CLI login. This pane's chat goes with each message, so any model can pick up. Replies stay here." : target ? "This pane's chat goes with each message, so any model can pick up. Replies stay here." : "Send text to the active pane. Output appears in the terminal."}</p>}
+      {!thread.messages.length && <p>{subscription ? "Uses your " + label + " CLI login. This pane's chat goes with each message, so any model can pick up. Replies stay here." : target ? "This pane's chat goes with each message, so any model can pick up. Replies stay here." : missing ? "Choose who to ask in the menu above." : "Send text to the active pane. Output appears in the terminal."}</p>}
       {thread.messages.map((message,i) => <div key={i}><strong>{message.from}</strong><div>{message.text}</div>
         {message.files?.map(file => file.preview ? <img key={file.name} className="chat-thumb" alt={file.name} src={file.preview} /> : <div key={file.name}>{file.name}</div>)}
       </div>)}
@@ -180,7 +207,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
       <button type="button" key={file.name + i} className="chat-file" onClick={() => update({ files: thread.files.filter((_,k) => k !== i) })}>
         {file.preview ? <img alt="" src={file.preview} /> : null}{file.name}
       </button>)}</div>}
-    <textarea className="search" aria-label="Message" rows={3} placeholder={target ? "Ask the model…" : "Type a command or message…"}
+    <textarea ref={box} className="search" aria-label="Message" rows={3} placeholder={target ? "Ask the model…" : "Type a command or message…"}
       value={thread.draft} readOnly={thread.busy} onChange={e => update({ draft: e.target.value, error: undefined })}
       onPaste={e => {
         const items = [...(e.clipboardData?.files ?? [])];

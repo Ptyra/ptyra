@@ -12,7 +12,7 @@ macOS on Apple silicon and Intel. Linux builds for x86_64 and ARM64 are in testi
 
 ## Does ptyra send my terminal output to an AI model?
 
-No. Shell output is never sent to any model. Chat sends only the messages you type in Chat, and, when you switch models, the pane's earlier Chat messages. Text you sent to the terminal from Chat stays out of that context too. A model's reply is shown in Chat and never typed into a pane.
+Not unless you choose to. Shell output is never sent to a model on its own. You can select text in a pane and press **Add to Chat**, which puts it in your message for you to send. Chat sends only the messages in Chat, and, when you switch models, the pane's earlier Chat messages. Text you sent to the terminal from Chat stays out of that context too. A model's reply is shown in Chat and never typed into a pane.
 
 ## Does ptyra have telemetry?
 

@@ -1196,6 +1196,18 @@ Final review (2026-12-21). An open extension ask is an alert only, by the user's
 - [x] Without `gh`, or signed out, the extension sets no labels, opens no asks, and its Extensions row says how to sign in. It stores no token and never pushes, comments, merges, or creates a pull request.
 - [x] In the real app, a worktree pane whose pull request has failing checks shows the label and the ask, and Open shows the pull request, recorded here.
 
+## M55 Selected text
+
+Status: done 2026-12-24. PRD section 7, "Selected text (M55)". Asked for by the user on 2026-12-24.
+
+Proof (2026-12-24). `CellCanvas.test.tsx` (popup, explicit copy, output around and over the selection, Escape, blank selection), `Chat.test.tsx` (draft, fence, destination, text added during a send), and `tiles.test.tsx` (offered agents, hidden Chat, no Enter). Real check in headless Chrome against an isolated server with two shells, a stand-in program named `claude` with bracketed paste and a running spinner: Copy raised one copy event with the selected text, Add to Chat filled and focused the message box with Send held until a destination was picked, and the agent received one bracketed paste with no Enter, then the typed words. The highlight stayed through the spinner's output, and Escape sent the agent nothing. The popup stayed inside its pane at the corner, in dark and light. WebKit, the desktop app's engine, refuses a scripted copy without a `beforecopy` claim and allows it with one, checked in a WKWebView.
+
+- [x] Releasing a selection opens a popup with Copy, and nothing is copied, sent, or written to a PTY until a button is pressed.
+- [x] Add to Chat shows a hidden Chat panel, appends the fenced text to that pane's draft without sending, keeps an existing draft and one that is being sent, and asks for a destination instead of leaving it at Terminal when the pane has no agent.
+- [x] Each agent on screen is offered by name, and choosing it pastes the text there without Enter and focuses that pane. A plain shell, a pane with an open ask, and a held lease are not offered.
+- [x] The selection survives output elsewhere on the screen, the popup keeps its text when output moves the selection, and Escape closes the popup without reaching the program.
+- [x] In the real web UI on a real server, Copy, Add to Chat, and adding to an agent program in another pane work, recorded here.
+
 ## Complaint record
 
 Source: [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md). Each row is the complaint people cite when they leave or stay, and the check that carries it. A closed milestone already holds the part that was proved. The rest is an open check above.

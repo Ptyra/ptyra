@@ -4,14 +4,15 @@ import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { Navigator } from "./Navigator.tsx";
 import { SplitDialog } from "./SplitDialog.tsx";
 import { StatusLine } from "./StatusLine.tsx";
-import { Chat } from "./Chat.tsx";
+import type { SelectionAction } from "../cells/CellCanvas.tsx";
+import { Chat, type Quote } from "./Chat.tsx";
 import { BorderSettings, defaultLayout, loadBorders } from "./BorderSettings.tsx";
 import { RenameDialog, type RenameTarget } from "./RenameDialog.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { Switcher } from "./Switcher.tsx";
 import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
-import { canSplit, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
+import { agentCli, canSplit, displayAgent, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { Extensions } from "./Extensions.tsx";
@@ -46,6 +47,7 @@ export function App({
   const [rename, setRename] = useState<RenameTarget | null>(null);
   const [section, setSection] = useState(0);
   const [chat, setChat] = useState(() => localStorage.getItem("ptyra.chat.hidden") !== "yes");
+  const [quote, setQuote] = useState<Quote>();
   const [sizes, setSizes] = useState(() => [216, 288, 156].map((fallback,i) =>
     Number(localStorage.getItem("ptyra.size." + i)) || fallback));
   const [settings, setSettings] = useState(false);
@@ -558,6 +560,28 @@ export function App({
     localStorage.setItem("ptyra.chat.hidden", chat ? "yes" : "no");
     setChat(!chat);
   };
+  const agentIn = (id: string) => displayAgent(paneOf(tree, id))?.name
+    ?? agentCli(blocks.find(b => b.pane === id && b.state === "running")?.command);
+  const selectionActions = (from: string): SelectionAction[] => {
+    const actions: SelectionAction[] = [];
+    if (!narrow && layout.includes("Chat")) actions.push({ label: "Add to Chat", run: text => {
+      focusShown(from);
+      localStorage.setItem("ptyra.chat.hidden", "no");
+      setChat(true);
+      setQuote({ pane: from, text, agent: !!agentIn(from) });
+    } });
+    const onScreen = slotsFor(tree, shown, shownBySlot).slots.map(slot => slot.shown);
+    for (const id of [from, ...onScreen.filter(id => id !== from)]) {
+      const name = agentIn(id);
+      if (!name || status.lease || asks.some(ask => ask.pane === id)) continue;
+      actions.push({ label: "Add to " + name + (id === from ? "" : " · " + (paneOf(tree, id)?.title || id)), run: text => {
+        focusShown(id);
+        // The space keeps the user's next words apart. Enter stays theirs to press.
+        void source.paste(id, text + " ").catch(() => setNotice("Could not add the text to " + name));
+      } });
+    }
+    return actions;
+  };
   const title = paneOf(tree, shown)?.title;
   const focusedBlocks = useMemo(
     () => blocks.filter((block) => !shown || block.pane === shown),
@@ -622,6 +646,7 @@ export function App({
               focusedRef={focusedRef}
               shownBySlot={shownBySlot}
               blocked={blocked}
+              selectionActions={selectionActions}
               onFocus={(_slot, pane) => {
                 focusedRef.current = pane;
                 setFocused(pane);
@@ -645,7 +670,7 @@ export function App({
           return <div key={name} className={"dock " + position} style={{ gridArea: position }} hidden={!visible[i]}>
             {name === "Navigator" ? <Navigator paneColors={paneColors} onRename={setRename} tree={tree} shown={shown} asks={asks} failures={failures} onShow={showPane} />
               : name === "History" ? <HistoryDrawer source={source} title={title} pane={shown} blocks={focusedBlocks} />
-              : <Chat source={source} pane={shown} title={title} accent={shown && paneColors.get(shown)} providers={colors.providers ?? []}
+              : <Chat source={source} pane={shown} quote={quote} title={title} accent={shown && paneColors.get(shown)} providers={colors.providers ?? []}
                   unavailable={blocked || down || !!status.lease || asks.some(a => a.pane === shown)}
                   configure={() => { setSection(2); setSettings(true); }} />}
             <div className="grip" role="separator" aria-label={"Resize " + name}
