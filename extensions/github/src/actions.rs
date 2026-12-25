@@ -120,6 +120,10 @@ fn git(cwd: &str, args: &[&str]) -> Result<String, String> {
     if args[0] != "push" {
         git.args(["-c", "core.hooksPath=/dev/null"]);
     }
+    // In a partial clone, even reading can fetch, through the repository's own `ssh` command.
+    if !matches!(args[0], "push" | "fetch") {
+        git.env("GIT_ALLOW_PROTOCOL", "");
+    }
     git.args(args);
     output(git, "")
 }
@@ -282,13 +286,20 @@ fn refusal(here: &Checkout, data: &Value, commits: &Option<Vec<String>>) -> Opti
 /// only this repository's own config names: opening the dialog must not run it.
 fn changed(cwd: &str) -> Option<usize> {
     let mut config = Command::new("git");
-    config
-        .current_dir(cwd)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .args(["config", "--name-only", "--get-regexp", r"^filter\."]);
-    // Exit 1 means there is none. Anything else is a filter or an unreadable config.
-    if run(config, "").ok()?.status.code() != Some(1) {
+    config.current_dir(cwd).args([
+        "config",
+        "--show-scope",
+        "--name-only",
+        "--get-regexp",
+        r"^filter\.",
+    ]);
+    let filters = run(config, "").ok()?;
+    // The user's own filters (git lfs) are fine. Exit 1 means there are none.
+    let own = String::from_utf8(filters.stdout)
+        .ok()?
+        .lines()
+        .all(|line| line.starts_with("global\t") || line.starts_with("system\t"));
+    if !own || !matches!(filters.status.code(), Some(0 | 1)) {
         return None;
     }
     // A submodule has a config of its own, so its files are not read.

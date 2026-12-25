@@ -31,16 +31,24 @@ pub fn add(cwd: &Path, branch: &str, base: Option<&str>) -> Option<PathBuf> {
     let reference = format!("refs/heads/{branch}");
     git(&["check-ref-format", &reference])?;
     // Only the repository's own config is untrusted: a global filter (git lfs) is the user's.
-    // Only exit 1 means no matching keys. Config read errors must also reject.
+    // Exit 1 means no matching keys. Config read errors must also reject.
     let filters = Command::new("git")
         .current_dir(cwd)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .args(["config", "--name-only", "--get-regexp", r"^filter\."])
+        .args([
+            "config",
+            "--show-scope",
+            "--name-only",
+            "--get-regexp",
+            r"^filter\.",
+        ])
         .stdin(Stdio::null())
         .output()
         .ok()?;
-    if filters.status.code() != Some(1) || !filters.stdout.is_empty() {
+    let own = String::from_utf8(filters.stdout)
+        .ok()?
+        .lines()
+        .all(|line| line.starts_with("global\t") || line.starts_with("system\t"));
+    if !own || !matches!(filters.status.code(), Some(0 | 1)) {
         return None;
     }
     let common = String::from_utf8(git(&[

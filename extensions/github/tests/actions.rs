@@ -202,24 +202,38 @@ fn a_person_creates_merges_reads_failures_and_starts_issues() {
             .unwrap()
             .stdout
     };
-    // Opening the dialog runs no filter or hook of the repository's own.
+    // Opening the dialog runs no filter of the repository's own.
     let ran = dir.join("ran");
-    let hook = repo.join(".git/hooks/post-index-change");
-    fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    script(&hook, &format!("#!/bin/sh\ntouch {}\n", ran.display()));
-    let filter = format!("touch {}; cat", ran.display());
+    let filter = format!("/usr/bin/touch {}; cat", ran.display());
     git(&repo, &["config", "filter.x.clean", &filter]);
     fs::write(repo.join(".git/info/attributes"), "* filter=x\n").unwrap();
     let status = act("github.status", json!({})).unwrap();
     assert!(status["changed"].is_null() && !ran.exists(), "{status}");
     git(&repo, &["config", "--unset", "filter.x.clean"]);
-    fs::remove_file(hook).unwrap();
+    // Nor its `ssh` command, which a partial clone would use to read a missing commit.
+    let marked = format!("/usr/bin/touch {}; false", ran.display());
+    git(&repo, &["config", "core.sshCommand", &marked]);
+    git(&repo, &["config", "remote.origin.promisor", "true"]);
+    git(&repo, &["config", "extensions.partialClone", "origin"]);
+    let start = git(&repo, &["rev-parse", "main"]);
+    let object = repo
+        .join(".git/objects")
+        .join(&start[..2])
+        .join(&start[2..]);
+    let aside = dir.join("aside");
+    fs::rename(&object, &aside).unwrap();
+    let _ = act("github.status", json!({}));
+    assert!(!ran.exists());
+    fs::rename(&aside, &object).unwrap();
+    git(&repo, &["config", "core.sshCommand", ssh.to_str().unwrap()]);
+    for key in ["remote.origin.promisor", "extensions.partialClone"] {
+        git(&repo, &["config", "--unset", key]);
+    }
     // A remote can push somewhere other than the repository shown.
     let elsewhere = "git@github.com:Other/App.git";
     git(&repo, &["config", "remote.origin.pushurl", elsewhere]);
-    assert!(act("github.create", new("fix"))
-        .unwrap_err()
-        .contains("somewhere other"));
+    let refused = act("github.create", new("fix")).unwrap_err();
+    assert!(refused.contains("somewhere other"), "{refused}");
     git(&repo, &["config", "--unset", "remote.origin.pushurl"]);
     assert!(pushed().is_empty() && !dir.join("created").exists());
     let made = act("github.create", new("fix")).unwrap();
@@ -305,7 +319,14 @@ fn a_person_creates_merges_reads_failures_and_starts_issues() {
         act("github.issues", json!({})).unwrap(),
         json!([{"number":7,"title":"Fix the login page"}])
     );
+    // The fetch updates a reference, but the repository's hook for that stays off.
+    let hook = repo.join(".git/hooks/reference-transaction");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let touch = format!("#!/bin/sh\n/usr/bin/touch {}\n", ran.display());
+    script(&hook, &touch);
     let issue = act("github.issue", json!({"number":7})).unwrap();
+    assert!(!ran.exists());
+    fs::remove_file(hook).unwrap();
     assert_eq!(issue["branch"], "issue-7-fix-the-login-page");
     assert!(issue["text"].as_str().unwrap().ends_with("It is broken"));
     let split = rpc(

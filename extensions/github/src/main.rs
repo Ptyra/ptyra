@@ -60,14 +60,12 @@ fn checkout(cwd: &str) -> Option<Checkout> {
     let remotes = git(&["remote", "-v"])?;
     let (_, repo, remote) = remotes
         .lines()
-        .filter(|line| line.ends_with("(fetch)"))
         .filter_map(|line| {
             let (name, url) = line.split_once('\t')?;
-            Some((
-                name != "origin",
-                repository(url.split_whitespace().next()?)?,
-                name.to_owned(),
-            ))
+            // A partial clone adds its filter after "(fetch)".
+            let mut words = url.split_whitespace();
+            let repo = repository(words.next()?)?;
+            (words.next()? == "(fetch)").then(|| (name != "origin", repo, name.to_owned()))
         })
         .min()?;
     let head = git(&["rev-parse", "HEAD"]).unwrap_or_default();
