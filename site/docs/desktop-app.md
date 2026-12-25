@@ -99,6 +99,16 @@ Drag over text in a pane. When you release the mouse, a small popup offers:
 
 <kbd>Esc</kbd> closes the popup. The browser terminal has the same popup on a computer. A phone does not.
 
+### Reuse a past command
+
+Type two or more characters at a prompt and a small menu lists past commands that match, from all your open panes.
+
+- Press <kbd>↓</kbd> to choose one, then <kbd>Tab</kbd> or <kbd>Enter</kbd> to put it on the prompt. A click does the same. It never runs until you press <kbd>Enter</kbd> on the prompt.
+- Keep typing to ignore it. <kbd>Enter</kbd> runs exactly what you typed, <kbd>Tab</kbd> completes and <kbd>↑</kbd> goes to your shell's history, as before.
+- Press <kbd>Esc</kbd> to close it for this command.
+
+The menu uses the commands ptyra ran, not your shell's history file. Start a command with a space to keep it out of the menu. A phone does not show it.
+
 ### Sign in to a subscription
 
 Choose **Providers** at the top of Chat, select Claude Code, Codex or Grok, and choose **Sign in and open**. Finish the provider's sign-in in the new tab. The official CLI must be installed and on your shell's PATH. After that, pick it under **Subscriptions** in Chat.

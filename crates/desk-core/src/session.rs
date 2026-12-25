@@ -69,6 +69,9 @@ impl Rpc {
                 id: text(&b["id"]),
                 pane: pane.into(),
                 command: text(&b["command_typed"]),
+                reported: (b["report_verified"] == true)
+                    .then(|| text(&b["command_reported"]))
+                    .filter(|line| !line.is_empty()),
                 exit: b["exit_code"].as_i64(),
                 duration_ms: b["duration_ms"].as_u64(),
                 via: text(&b["via"]),

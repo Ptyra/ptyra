@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "desk-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "ciborium",
@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "ptyra"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "ciborium",
  "libc",
@@ -2332,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "ptyra-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "block2",
  "desk-core",

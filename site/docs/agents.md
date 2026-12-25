@@ -1,8 +1,10 @@
 # Agent setup
 
-> Connect Claude Code, Codex, OpenCode or Grok so each pane shows when its agent is working, done, or waiting on you.
+> Each pane shows when its agent is working, done, or waiting on you. Claude Code needs no setup. Codex, OpenCode and Grok need a one-time one.
 
-ptyra does not read an agent's screen to guess what it is doing. Instead, the agent's own hooks report its state to the pane it runs in. Each setup below is a one-time paste. ptyra prints the configuration, and never writes into an agent's settings for you.
+ptyra does not read an agent's screen to guess what it is doing. Instead, the agent's own hooks report its state to the pane it runs in. ptyra connects Claude Code for you. The others are a one-time paste: ptyra prints the configuration, and never writes into an agent's settings.
+
+If a pane's header says "no status" next to an agent's name, that agent has not reported anything yet. Until it does, the pane shows only that a command is running, even when the agent is waiting for you.
 
 ## How reports work
 
@@ -20,7 +22,9 @@ The agent state also clears when the shell shows its next prompt, or when the pa
 
 ## Claude Code
 
-Print the hook configuration:
+Type `claude` in a pane. There is nothing to set up. In zsh, bash, fish, nushell and elvish, and in the zsh or bash of an ssh pane, ptyra starts your own `claude` with its hooks added for that run, through Claude Code's `--settings` option. Your settings files are not changed, and your own hooks and `--settings` still apply. To start Claude Code without them, type `command claude`.
+
+Paste the hooks yourself only when `claude` is started some other way, such as by a script, by its full path, or by a `claude` function of your own:
 
 ```sh
 ptyra hooks claude
@@ -45,7 +49,7 @@ It prints a `hooks` object for Claude Code's settings. Merge it into `~/.claude/
 }
 ```
 
-Claude Code then reports `working` when you submit a prompt and around each tool call, `blocked` when it asks permission, `done` when it stops, and `clear` when the session ends. The hooks are plain `printf` lines, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
+Claude Code reports `idle` when a session starts, `working` when you submit a prompt and around each tool call, `blocked` when it asks permission, `done` when it stops, and `clear` when the session ends. It does not report your answer, so ptyra drops `blocked` as soon as you answer: the pane turns busy and shows only the agent's name until the next report. The hooks are plain `printf` lines, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
 
 ## Codex
 

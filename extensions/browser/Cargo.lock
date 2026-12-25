@@ -102,7 +102,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "desk-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64",
  "ciborium",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "ptyra"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "ciborium",
  "libc",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "ptyra-browser-ext"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "desk-core",
  "libc",

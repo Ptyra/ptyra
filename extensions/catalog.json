@@ -7,43 +7,43 @@
       "kind": "service",
       "platforms": {
         "macos-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/hello-macos-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/hello-macos-aarch64.tar.gz",
           "sha256": "0264a320cca3ac353c00583e6601cdf153d1566a352716944b898c8382831e1f"
         },
         "macos-x86_64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/hello-macos-x86_64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/hello-macos-x86_64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "linux-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/hello-linux-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/hello-linux-aarch64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "linux-x86_64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/hello-linux-x86_64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/hello-linux-x86_64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       }
     },
     {
       "name": "browser",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "description": "The browser terminal, including phone access over Tailscale.",
       "kind": "view",
       "platforms": {
         "macos-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/browser-macos-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/browser-macos-aarch64.tar.gz",
           "sha256": "4f74ae903ce9b59181a13b7f8bd8aec3f4ac18c261016614fe8e75a51bbf8769"
         },
         "macos-x86_64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/browser-macos-x86_64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/browser-macos-x86_64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "linux-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/browser-linux-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/browser-linux-aarch64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "linux-x86_64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/browser-linux-x86_64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/browser-linux-x86_64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       }
@@ -55,7 +55,7 @@
       "kind": "service",
       "platforms": {
         "macos-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/tasks-macos-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/tasks-macos-aarch64.tar.gz",
           "sha256": "f56beb62d6b741cf469e41f946971726a13a1b52311facf82c62be4222b5f5fb"
         }
       }
@@ -67,7 +67,7 @@
       "kind": "service",
       "platforms": {
         "macos-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/subagents-macos-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/subagents-macos-aarch64.tar.gz",
           "sha256": "9290734cbea2b6aa7f3ffc9193b883863d40cf0aad7b541a83e6b1cff6525ef7"
         }
       }
@@ -79,7 +79,7 @@
       "kind": "service",
       "platforms": {
         "macos-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/telemetry-macos-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/telemetry-macos-aarch64.tar.gz",
           "sha256": "6039288d2099acde10337b1a27f4c75438386388b1cee3873082d8e19fdcc6e5"
         }
       }
@@ -91,7 +91,7 @@
       "kind": "view",
       "platforms": {
         "macos-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/window-macos-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/window-macos-aarch64.tar.gz",
           "sha256": "7442aca33c4607484967a5c9124c879648e5eba9525d7a47170c0b6c88e5f7a7"
         }
       }
@@ -103,19 +103,19 @@
       "kind": "service",
       "platforms": {
         "macos-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/github-macos-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/github-macos-aarch64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "macos-x86_64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/github-macos-x86_64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/github-macos-x86_64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "linux-aarch64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/github-linux-aarch64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/github-linux-aarch64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "linux-x86_64": {
-          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.4/github-linux-x86_64.tar.gz",
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.5/github-linux-x86_64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       }

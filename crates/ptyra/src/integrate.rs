@@ -52,6 +52,14 @@ __term_preexec() {
 typeset -ga precmd_functions preexec_functions
 precmd_functions=(__term_precmd ${precmd_functions:#__term_precmd} __term_mark)
 preexec_functions+=(__term_preexec)
+# Claude Code reports its state (M57). Not when it runs itself: that is the outer one's turn.
+functions claude >/dev/null 2>&1 || function claude {
+  if [[ -n ${PTYRA_CLAUDE_SETTINGS-} && -z ${CLAUDECODE-} ]]; then
+    command claude --settings "$PTYRA_CLAUDE_SETTINGS" "$@"
+  else
+    command claude "$@"
+  fi
+}
 if [[ -n ${PTYRA_SUDO-} ]]; then
   sudo() { command sudo --preserve-env=TERM,TERMINFO "$@"; }
 fi
@@ -114,6 +122,14 @@ PROMPT_COMMAND="__term_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND};__term_mark"
 if [[ -z $(trap -p DEBUG) ]]; then
   trap '__term_preexec' DEBUG
 fi
+# Claude Code reports its state (M57). Not when it runs itself: that is the outer one's turn.
+declare -F claude >/dev/null 2>&1 || function claude {
+  if [[ -n ${PTYRA_CLAUDE_SETTINGS-} && -z ${CLAUDECODE-} ]]; then
+    command claude --settings "$PTYRA_CLAUDE_SETTINGS" "$@"
+  else
+    command claude "$@"
+  fi
+}
 if [[ -n ${PTYRA_SUDO-} ]]; then
   sudo() { command sudo --preserve-env=TERM,TERMINFO "$@"; }
 fi
@@ -151,6 +167,11 @@ end
 function __term_postexec --on-event fish_postexec
     printf '\e]133;D;%s\a' $status
 end
+if not functions -q claude
+    function claude --wraps claude
+        command claude --settings "$PTYRA_CLAUDE_SETTINGS" $argv
+    end
+end
 if set -q PTYRA_SUDO
     function sudo --wraps sudo
         command sudo --preserve-env=TERM,TERMINFO $argv
@@ -170,6 +191,9 @@ $env.config.hooks.pre_execution = ($env.config.hooks.pre_execution? | default []
   let line = (commandline | str replace -a '\' '\\' | str replace -a ';' '\x3b' | str replace -a "\n" '\x0a')
   print -n $"\e]633;E;($line);($__term_nonce)\a"
 })
+def --wrapped claude [...rest] {
+  ^claude --settings ($env.PTYRA_CLAUDE_SETTINGS? | default "{}") ...$rest
+}
 "#;
 
 /// elvish rc (M34), given with `-rc`. It evaluates the user's `rc.elv` and adds its
@@ -200,6 +224,7 @@ set edit:after-command = [$@edit:after-command {|info|
   }
   printf "\e]133;D;%s\a" $ec
 }]
+edit:add-var claude~ {|@rest| e:claude --settings $E:PTYRA_CLAUDE_SETTINGS $@rest }
 "#;
 
 /// Hooks kept on disk for the life of the shell.
@@ -347,6 +372,11 @@ pub fn remote_command(skip_user_rc: bool, nonce: &str, report: &str) -> String {
     }
     if report.chars().all(|ch| ch.is_ascii_alphanumeric()) && !report.is_empty() {
         skip.push_str(&format!("export PTYRA_REPORT={report}\n"));
+        let settings = crate::report::claude_settings().to_string();
+        skip.push_str(&format!(
+            "export PTYRA_CLAUDE_SETTINGS='{}'\n",
+            settings.replace('\'', "'\\''")
+        ));
         skip.push_str("t=$(tty 2>/dev/null) && export PTYRA_TTY=\"$t\"\n");
     }
     let script = format!(

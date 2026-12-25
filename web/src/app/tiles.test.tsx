@@ -494,6 +494,39 @@ describe("tiled desktop UI", () => {
     expect(screen.getByTestId("tile-agent-p1")).toHaveAttribute("data-state", "working");
   });
 
+  it("says_when_a_running_agent_does_not_report", async () => {
+    const source = tiled({
+      panes: [{ id: "p1" }, { id: "p2" }, { id: "p3" }],
+      blocks: [
+        { id: "b1", pane: "p1", command: "claude --continue", exit: null, durationMs: null, via: "human", principal: "", state: "running" },
+        { id: "b2", pane: "p2", command: "sleep 9", exit: null, durationMs: null, via: "human", principal: "", state: "running" },
+      ],
+    });
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    const note = await screen.findByText("claude: no status");
+    expect(note).toHaveAttribute("href", "https://ptyra.com/docs/agents");
+    expect(screen.getAllByText(/no status/)).toHaveLength(1);
+    act(() => source.setAgent("p1", { name: "claude", state: "idle" }));
+    expect(screen.queryByText(/no status/)).toBeNull();
+    expect(screen.getByTestId("tile-agent-p1")).toHaveTextContent("claude idle");
+    // Its question was answered and it has not reported since: busy, with no state to name.
+    act(() => source.setAgent("p1", { name: "claude", state: "unknown" }));
+    expect(screen.getByTestId("tile-agent-p1").textContent).toBe("claude");
+  });
+
+  it("offers_commands_from_every_pane", async () => {
+    const source = tiled({ panes: [{ id: "p1" }, { id: "p2" }, { id: "p3" }], blocks: [] });
+    const read = vi.fn(async (pane: string) => [
+      { id: pane === "p3" ? "3" : "1", pane, command: "make " + pane, exit: 0, durationMs: 1, via: "client", principal: "", state: "finished" },
+    ]);
+    source.searchBlocks = read;
+    source.subscribe = ((next) => (listener) => next((u) => listener(u.screen ? { ...u, editor: "make", screen: { ...u.screen, cursor: { row: 0, col: 0, visible: true } } } : u)))(source.subscribe);
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    act(() => source.setAgent("p1", null));
+    await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Past commands" })).getAllByRole("option").map((row) => row.textContent)).toEqual(["make p3", "make p1", "make p2"]));
+  });
+
   it("navigator_prefers_occupant_state", async () => {
     render(
       <App
@@ -589,6 +622,12 @@ it("pane_borders_and_navigator_dots_follow_each_pane_state", async () => {
   act(() => source.setAgent("p1", { name: "claude", state: "unknown" }));
   expectState("p1", free);
   expectState("p2", busy);
+  expectState("p4", busy);
+
+  // Its program is still running, but the agent says it has nothing to do.
+  act(() => source.setAgent("p4", { name: "claude", state: "idle" }));
+  expectState("p4", free);
+  act(() => source.setAgent("p4", null));
   expectState("p4", busy);
 
   act(() => source.setAgent("p1", { name: "claude", state: "blocked" }));

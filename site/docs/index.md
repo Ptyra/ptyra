@@ -92,7 +92,7 @@ Linux packages are written under `target/release/bundle/deb` and `target/release
 2. **Split it.** Press <kbd>Cmd</kbd>+<kbd>D</kbd> to split right and <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to split down. On Linux and Windows, use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>. A tab holds up to four panes.
 3. **Start an agent.** Type `claude` (or `codex`, `grok`, `opencode`) in one pane. It runs exactly as it would in any terminal.
 4. **Run something slow in another.** Try `sleep 5; echo finished`. The border turns yellow while it runs, then purple for a few seconds when it succeeds. A command that fails turns the border red until you look at it.
-5. **Connect your agent's hooks** so its pane shows when it is working, done, or waiting on you. This takes one paste. See [Agent setup](agents.html).
+5. **Run your agent.** Claude Code's pane shows when it is working, done, or waiting on you, with no setup. Codex, OpenCode and Grok need a one-time setup first. See [Agent setup](agents.html).
 6. **Close the window.** Open the app again. Your panes, their shells and their scrollback are still there.
 
 ## How ptyra works

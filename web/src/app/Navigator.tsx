@@ -73,7 +73,7 @@ export function Navigator({
                             data-testid={`agent-state-${agent.name}`}
                             data-state={state}
                           >
-                            {state}
+                            {pane.occupant || state !== "unknown" ? state : ""}
                           </span>
                         ) : null}
                         {pane.labels?.map((label) =>

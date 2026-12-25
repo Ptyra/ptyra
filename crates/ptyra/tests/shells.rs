@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -42,6 +43,66 @@ fn every_shell_reports_blocks_cwd_and_a_verified_command() {
         // A name every remote host has. nu and elvish spell $TERM differently, so sh reads it.
         let term = server.run("/bin/sh -c 'test $TERM = xterm-256color'");
         assert_eq!(term["block"]["exit_code"], 0, "{name}: {term}");
+    }
+}
+
+/// `claude` runs the user's own program with ptyra's settings, then the user's arguments (M57).
+#[test]
+fn claude_is_connected_in_every_shell() {
+    let dir = scratch("claude-bin");
+    fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("claude");
+    fs::write(
+        &program,
+        "#!/bin/sh\nfor a; do printf '%s\\0' \"$a\"; done > \"$CLAUDE_ARGS\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = dir.join("args");
+    let out = out.to_str().unwrap();
+    let ran = |name: &str, shell: &Path, env: &[(&str, &str)]| -> Vec<String> {
+        let _ = fs::remove_file(out);
+        let mut all = vec![("PATH", path.as_str()), ("CLAUDE_ARGS", out)];
+        all.extend_from_slice(env);
+        let server = Server::start(&format!("claude-{name}"), shell, &all);
+        let run = server.run("claude mcp 'two words' --x=1");
+        assert_eq!(run["block"]["exit_code"], 0, "{name}: {run}");
+        let text = fs::read_to_string(out).unwrap_or_else(|e| panic!("{name}: {e} {run}"));
+        text.split_terminator('\0').map(str::to_owned).collect()
+    };
+    let typed = ["mcp", "two words", "--x=1"];
+    for name in SHELLS {
+        let Some(shell) = find(name) else {
+            eprintln!("skip {name}: not installed");
+            continue;
+        };
+        let args = ran(base(name), &shell, &[("CLAUDECODE", "")]);
+        assert_eq!(args[0], "--settings", "{name}: {args:?}");
+        let settings: Value = serde_json::from_str(&args[1]).unwrap();
+        assert_eq!(settings, ptyra::report::claude_settings(), "{name}");
+        assert_eq!(args[2..], typed, "{name}");
+    }
+    for (name, rc) in [("zsh", ".zshrc"), ("bash", ".bashrc")] {
+        let shell = PathBuf::from(format!("/bin/{name}"));
+        // Claude Code's own shell: a nested run must not report over the outer one.
+        let args = ran(&format!("nested-{name}"), &shell, &[("CLAUDECODE", "1")]);
+        assert_eq!(args, typed, "{name}");
+        // An alias still reaches ptyra's function, and the user's own function wins.
+        let home = dir.join(name);
+        fs::create_dir_all(&home).unwrap();
+        let mine = [
+            ("HOME", home.to_str().unwrap()),
+            ("PTYRA_SKIP_USER_RC", ""),
+            ("CLAUDECODE", ""),
+        ];
+        fs::write(home.join(rc), "alias claude='claude --mine'\n").unwrap();
+        let args = ran(&format!("alias-{name}"), &shell, &mine);
+        assert_eq!(args[0], "--settings", "{name}: {args:?}");
+        assert_eq!(args[2..], ["--mine", "mcp", "two words", "--x=1"], "{name}");
+        fs::write(home.join(rc), "claude() { command claude own \"$@\"; }\n").unwrap();
+        let args = ran(&format!("own-{name}"), &shell, &mine);
+        assert_eq!(args, ["own", "mcp", "two words", "--x=1"], "{name}");
     }
 }
 

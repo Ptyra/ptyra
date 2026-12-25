@@ -123,7 +123,7 @@ export function displayAgent(pane: TreePane | undefined): { name: string; state:
 
 const AGENT_CLIS = new Set(["claude", "codex", "grok", "opencode", "gemini", "aider"]);
 
-/** The agent CLI a running command line starts, if any. It names a paste target, never a state. */
+/** The agent CLI a running command line starts, if any. It names a program, never a state. */
 export function agentCli(command: string | undefined): string | undefined {
   const words = (command ?? "").split(/&&|\|\||[;|]/).at(-1)!.trim().split(/\s+/);
   const program = words.find((word) => !/^\w+=/.test(word) && !["npx", "bunx", "exec", "command"].includes(word));

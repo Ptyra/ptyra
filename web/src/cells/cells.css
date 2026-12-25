@@ -49,6 +49,49 @@
   height: 100%;
 }
 
+.command-menu {
+  position: absolute;
+  box-sizing: border-box;
+  z-index: 3;
+  padding: 3px;
+  border: 1px solid #40506e;
+  border-radius: 7px;
+  background: #1b2437;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+}
+
+.command-menu button {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #e0edff;
+  font: 12px/17px ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: pre;
+  cursor: pointer;
+}
+
+.command-menu button:hover {
+  background: #243049;
+}
+
+.command-menu button[aria-selected="true"] {
+  background: #3a4c70;
+}
+
+.command-menu p {
+  margin: 3px 0 0;
+  padding: 3px 9px 2px;
+  border-top: 1px solid #33425f;
+  color: #9fb0cc;
+  font: 11px/15px system-ui, sans-serif;
+}
+
 .selection-popup {
   position: absolute;
   z-index: 3;
@@ -92,4 +135,27 @@ html.light .selection-popup button {
 
 html.light .selection-popup button:is(:hover, :focus-visible) {
   background: #e4eaf4;
+}
+
+html.light .command-menu {
+  border-color: #c3cad6;
+  background: #fff;
+  box-shadow: 0 6px 18px rgb(20 30 50 / 20%);
+}
+
+html.light .command-menu button {
+  color: #1c2635;
+}
+
+html.light .command-menu button:hover {
+  background: #f0f3f9;
+}
+
+html.light .command-menu button[aria-selected="true"] {
+  background: #d9e3f5;
+}
+
+html.light .command-menu p {
+  border-color: #e4eaf4;
+  color: #5a6880;
 }

@@ -383,6 +383,17 @@ impl Bus {
         }
     }
 
+    /// A person's answer makes a `blocked` report stale, and no agent says it was answered.
+    fn note_answer(&mut self, pane: &str, answer: bool) {
+        let Some(live) = self.lives.get_mut(pane).filter(|_| answer) else {
+            return;
+        };
+        let before = live.agent_pair();
+        live.unblock_agent();
+        let after = live.agent_pair();
+        self.note_agent(pane, before, after);
+    }
+
     fn note_agent(
         &mut self,
         pane: &str,
@@ -654,6 +665,10 @@ impl Bus {
                 live.set_report_token(&token);
             }
             env.insert("PTYRA_REPORT".to_string(), token);
+            env.insert(
+                "PTYRA_CLAUDE_SETTINGS".to_string(),
+                crate::report::claude_settings().to_string(),
+            );
         }
         env
     }
@@ -1508,6 +1523,10 @@ impl Bus {
             } else {
                 self.handle_key_on(&pane, keys, alt, mouse)
             };
+            if !bytes.is_empty() {
+                let answer = params["paste"].is_string() || crate::report::answers(keys);
+                self.note_answer(&pane, answer);
+            }
             self.staged_pane = Some(pane);
             return (rpc_ok(&id, json!({"wrote": bytes.len()})), bytes);
         }

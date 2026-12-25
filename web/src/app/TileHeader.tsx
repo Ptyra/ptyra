@@ -15,6 +15,7 @@ export function TileHeader({
   onClose,
   onTerminalKey,
   onGitHub,
+  silentAgent,
 }: {
   onRename: (target: RenameTarget) => void;
   pane: TreePane | undefined;
@@ -27,6 +28,8 @@ export function TileHeader({
   onTerminalKey: (key: string) => void;
   onClose: () => void;
   onGitHub?: () => void;
+  /** An agent CLI is running here. Shown only while nothing has reported. */
+  silentAgent?: string;
 }) {
   const agent = displayAgent(pane);
   const host = paneWhere(pane);
@@ -46,8 +49,14 @@ export function TileHeader({
           data-testid={`tile-agent-${shown}`}
           data-state={state}
         >
-          {agent.name} {state}
+          {/* A reported agent is unknown once its question is answered: nothing is worth naming. */}
+          {pane?.occupant || state !== "unknown" ? agent.name + " " + state : agent.name}
         </span>
+      ) : silentAgent ? (
+        <a key={silentAgent} className="agent-state agent-silent" href="https://ptyra.com/docs/agents" target="_blank" rel="noreferrer"
+          title={`${silentAgent} has not told ptyra what it is doing, so this pane only shows that it is running. Open the setup page.`}>
+          {silentAgent}: no status
+        </a>
       ) : null}
       {pane?.labels?.map((label) =>
         label.url ? (

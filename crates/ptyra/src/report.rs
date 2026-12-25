@@ -1,10 +1,20 @@
 //! Agent reports (M44): `ESC ] 7701 ; token ; name ; state` ended by BEL or ST.
 //! Every such sequence is taken out of pane output, whatever its token.
 
+use serde_json::json;
+
 /// Body bytes after `ESC ]` one sequence may hold. A longer one is dropped.
 pub const REPORT_CAP: usize = 256;
 
 const PREFIX: &[u8] = b"7701;";
+
+/// Whether typed `keys` can answer an agent's question. Moving through its choices
+/// (arrows, Tab, Space) and editing (Backspace) do not. Esc and Ctrl-C do.
+pub fn answers(keys: &str) -> bool {
+    !keys.starts_with("\x1b[")
+        && !keys.starts_with("\x1bO")
+        && keys.chars().any(|key| !matches!(key, '\t' | ' ' | '\x7f'))
+}
 
 /// Output split around report sequences. Text goes on to the emulator and the log.
 pub enum Part {
@@ -182,4 +192,33 @@ pub fn parse(body: &[u8]) -> Option<(&str, &str, &str)> {
 
 pub fn valid_state(state: &str) -> bool {
     matches!(state, "working" | "idle" | "blocked" | "done" | "clear")
+}
+
+/// The hook command that reports `state` for `name`. Plain `printf`, so it needs no ptyra binary.
+pub fn hook_printf(name: &str, state: &str) -> String {
+    format!(
+        "printf '\\033]7701;%s;{name};{state}\\007' \"$PTYRA_REPORT\" > \"${{PTYRA_TTY:-/dev/tty}}\" 2>/dev/null || true"
+    )
+}
+
+/// Claude Code settings that report its state (M44). Panes pass them with `--settings` (M57).
+pub fn claude_settings() -> serde_json::Value {
+    let on = |state: &str| json!({"hooks": [{"type": "command", "command": hook_printf("claude", state)}]});
+    let when = |matcher: &str, state: &str| {
+        let mut entry = on(state);
+        entry["matcher"] = json!(matcher);
+        entry
+    };
+    json!({"hooks": {
+        // Not on `compact`, which happens in the middle of a turn.
+        "SessionStart": [when("startup|resume|clear", "idle")],
+        "UserPromptSubmit": [on("working")],
+        "PreToolUse": [on("working")],
+        "PostToolUse": [on("working")],
+        "PermissionRequest": [on("blocked")],
+        // Not idle_prompt or auth notices: those are not the agent waiting on the human.
+        "Notification": [when("permission_prompt,elicitation_dialog,elicitation_url_dialog", "blocked")],
+        "Stop": [on("done")],
+        "SessionEnd": [on("clear")],
+    }})
 }

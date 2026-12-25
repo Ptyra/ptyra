@@ -342,7 +342,8 @@ impl Index {
             return Vec::new();
         }
         let mut stmt = self.conn.prepare(
-            "SELECT id, state, command_typed, exit_code, fullscreen, via, principal, routed_by
+            "SELECT id, state, command_typed, exit_code, fullscreen, via, principal, routed_by,
+                    command_reported, report_verified
              FROM blocks WHERE CAST(id AS INTEGER) > ?1 AND CAST(id AS INTEGER) <= ?2
              AND (?3 IS NULL OR pane_id = ?3) AND (?4 IS NULL OR workspace_id = ?4)
              AND (?5 IS NULL OR state = ?5 OR (?5 = 'failed' AND state = 'finished' AND exit_code != 0))
@@ -358,6 +359,8 @@ impl Index {
                 "via": row.get::<_, Option<String>>(5)?,
                 "principal": row.get::<_, Option<String>>(6)?,
                 "routed_by": row.get::<_, Option<String>>(7)?.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()),
+                "command_reported": row.get::<_, Option<String>>(8)?,
+                "report_verified": row.get::<_, bool>(9)?,
             }))
         }).expect("list history").collect::<Result<_,_>>().expect("read history")
     }

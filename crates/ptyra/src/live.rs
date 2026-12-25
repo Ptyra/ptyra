@@ -175,6 +175,13 @@ impl Live {
         self.agent.clone()
     }
 
+    /// The agent's question was answered, so its state is unknown until it reports again.
+    pub(crate) fn unblock_agent(&mut self) {
+        if let Some((_, state)) = self.agent.as_mut().filter(|(_, state)| state == "blocked") {
+            *state = "unknown".to_string();
+        }
+    }
+
     /// Applies one OSC 7701 body. Returns the event body when `agent` changed.
     pub(crate) fn apply_report(&mut self, body: &[u8]) -> Option<String> {
         let (token, name, state) = crate::report::parse(body)?;

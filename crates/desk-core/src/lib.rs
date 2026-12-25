@@ -157,6 +157,8 @@ pub struct Block {
     pub id: String,
     pub pane: String,
     pub command: String,
+    /// The whole line as the shell reported it, when the report is verified.
+    pub reported: Option<String>,
     pub exit: Option<i64>,
     pub duration_ms: Option<u64>,
     pub via: String,

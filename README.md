@@ -77,6 +77,8 @@ In Settings, choose AI providers and add a name, base URL and comma-separated mo
 
 Drag over text in a pane to open a popup with Copy, Add to Chat, and Add to each agent on screen. Add to Chat puts the text in that pane's message box, and adding to an agent pastes it at the agent's prompt. Neither one presses Enter.
 
+Typing at a prompt lists matching past commands from every open pane. Down chooses one, and Tab, Enter, or a click puts it on the prompt without running it. Esc closes the list.
+
 Every model in a pane shares that pane's conversation. When you switch from one model or subscription to another, the next request carries the pane's earlier Chat messages from every model, so it picks up where the last one left off. The newest messages that fit about 32,000 characters go along, and the header shows how many are in context. Messages sent to the terminal stay out, and earlier attachments are mentioned by name only.
 
 ## Desktop and browser scrollback
@@ -91,7 +93,7 @@ Inside a Git repository, choose **Pane > Split right in worktree** or **Split do
 
 A pane that received an authenticated agent report in the week before shutdown offers **Resume** or **Skip** at its first restored prompt. Typing dismisses the offer. Resume asks Claude Code, Codex, Grok or OpenCode for its latest session in that directory. The CLI chooses the session, so two panes in one directory can resume the same conversation.
 
-Run `ptyra hooks claude` or `ptyra hooks codex` for hook settings. For OpenCode, save the output of `ptyra hooks opencode` as `.opencode/plugins/ptyra.js` with ptyra on PATH. A Grok hook can call `ptyra report grok working` or `ptyra report grok done`. Starting a CLI alone does not register a report.
+Claude Code reports its state with no setup when you type `claude` in a pane. Run `ptyra hooks codex` for Codex's hook settings. For OpenCode, save the output of `ptyra hooks opencode` as `.opencode/plugins/ptyra.js` with ptyra on PATH. A Grok hook can call `ptyra report grok working` or `ptyra report grok done`. Starting a CLI alone does not register a report.
 
 ## Browser terminal
 

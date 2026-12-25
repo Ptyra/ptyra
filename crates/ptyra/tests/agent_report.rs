@@ -66,6 +66,43 @@ fn report_with_token_sets_pane_agent() {
     server.rpc("input.release", "{}");
 }
 
+/// No agent says its question was answered. A person's answer makes `blocked` stale at once,
+/// and moving through the choices or an API key does not.
+#[test]
+fn an_answer_ends_blocked() {
+    let server = Server::start("answer");
+    let token = server.token();
+    let attached: serde_json::Value =
+        serde_json::from_str(&server.rpc("view.attach", "{}")).expect("attach");
+    let (client, view) = (&attached["result"]["id"], &attached["result"]["token"]);
+    server.run_nowait(&format!(
+        "printf '\\033]7701;%s;claude;blocked\\007' '{token}'; read -r x; sleep 1; printf '\\033]7701;%s;claude;blocked\\007' '{token}'; sleep 5"
+    ));
+    let is = |state: &str| agent_of(&server.tree()).as_deref() == Some(state);
+    let press = |keys: &str| {
+        server.rpc(
+            "view.input",
+            &serde_json::json!({"client": client, "token": view, "keys": keys}).to_string(),
+        )
+    };
+    wait_until(|| is("claude:blocked"), "blocked");
+    server.rpc("input.release", "{}");
+    for keys in ["\x1b[B", "\t", " ", "\x7f"] {
+        let wrote = press(keys);
+        assert!(
+            !wrote.contains("\"wrote\":0") && wrote.contains("wrote"),
+            "{wrote}"
+        );
+        assert!(is("claude:blocked"), "{keys:?} is not an answer");
+    }
+    press("\r");
+    assert!(!is("claude:blocked"), "Enter answered it");
+    // The next question is a new report.
+    wait_until(|| is("claude:blocked"), "blocked again");
+    press("\x1b");
+    assert!(is("claude:unknown"), "Esc answered it: {}", server.tree());
+}
+
 /// A wrong token, a bad name, or an unknown state changes nothing.
 /// Agents run hooks with no controlling terminal, where `/dev/tty` cannot be opened. The
 /// pane's `PTYRA_TTY` still reaches it, for `ptyra report` and the printed hook line.
@@ -426,6 +463,12 @@ fn ssh_pane_reports_through_the_bootstrap() {
     )
     .unwrap();
     chmod_x(&ssh);
+    // The remote host's own Claude Code gets the same settings (M57).
+    let claude = bin.join("claude");
+    let args = fake.join("args");
+    let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display());
+    fs::write(&claude, script).unwrap();
+    chmod_x(&claude);
     let path = format!(
         "{}:{}",
         bin.display(),
@@ -437,6 +480,21 @@ fn ssh_pane_reports_through_the_bootstrap() {
     wait_pane_prompt(&server, &pane);
     let token = pane_token(&server, &pane);
     assert!(!token.is_empty(), "bootstrap did not export PTYRA_REPORT");
+    let hi = serde_json::json!({"pane": pane, "command": "CLAUDECODE= claude hi", "wait": true});
+    wait_until(
+        || rpc(&server.socket, "block.run", &hi.to_string()).contains("\"result\""),
+        "claude over ssh",
+    );
+    let settings = ptyra::report::claude_settings();
+    assert_eq!(
+        fs::read_to_string(&args).unwrap(),
+        format!("--settings\n{settings}\nhi\n")
+    );
+    rpc(
+        &server.socket,
+        "input.release",
+        &format!(r#"{{"pane":"{pane}"}}"#),
+    );
     let params = serde_json::json!({
         "pane": pane,
         "command": format!("printf '\\033]7701;%s;claude;working\\007' '{token}'; sleep 3"),

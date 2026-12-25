@@ -103,12 +103,6 @@ fn report_cli(args: Vec<String>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn hook_printf(name: &str, state: &str) -> String {
-    format!(
-        "printf '\\033]7701;%s;{name};{state}\\007' \"$PTYRA_REPORT\" > \"${{PTYRA_TTY:-/dev/tty}}\" 2>/dev/null || true"
-    )
-}
-
 /// Prints hook configuration the user pastes. Never writes agent settings.
 fn hooks_cli(agent: Option<&str>) -> ExitCode {
     match agent {
@@ -117,22 +111,7 @@ fn hooks_cli(agent: Option<&str>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("claude") => {
-            let cmd = |state: &str| hook_printf("claude", state);
-            let body = serde_json::json!({
-                "hooks": {
-                    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
-                    "PreToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
-                    "PostToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
-                    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
-                    // Not idle_prompt or auth notices: those are not the agent waiting on the human.
-                    "Notification": [{
-                        "matcher": "permission_prompt,elicitation_dialog,elicitation_url_dialog",
-                        "hooks": [{ "type": "command", "command": cmd("blocked") }]
-                    }],
-                    "Stop": [{ "hooks": [{ "type": "command", "command": cmd("done") }] }],
-                    "SessionEnd": [{ "hooks": [{ "type": "command", "command": cmd("clear") }] }],
-                }
-            });
+            let body = ptyra::report::claude_settings();
             println!(
                 "{}",
                 serde_json::to_string_pretty(&body).unwrap_or_default()
@@ -140,7 +119,7 @@ fn hooks_cli(agent: Option<&str>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("codex") => {
-            let cmd = |state: &str| hook_printf("codex", state);
+            let cmd = |state: &str| ptyra::report::hook_printf("codex", state);
             println!(
                 "# Codex hooks.json (user or project). Paste; ptyra does not write this file."
             );

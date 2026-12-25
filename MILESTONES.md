@@ -63,6 +63,8 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M54 GitHub | done | A GitHub extension labels each pane with its pull request and asks when checks fail. |
 | M55 Selected text | done | Selecting text in a pane offers Copy, Add to Chat, and Add to an agent. |
 | M56 GitHub actions | done | From a pane, a person creates or merges its pull request, hands failed checks to an agent, or starts work on an issue. |
+| M57 Claude Code connects by itself | done | `claude` in a pane reports its state with no setup, and a pane whose agent does not report says so. |
+| M58 Past commands while typing | done | Typing at a prompt lists matching past commands at the cursor, and a pick never runs one. |
 
 ## How to read this
 
@@ -1223,6 +1225,30 @@ Proof (2026-12-24). `a_view_method_needs_a_token_the_extension_never_sees` (toke
 - [x] Choosing an issue opens a worktree pane on a new branch from the fetched default branch and puts the issue's text in that pane's Chat draft, unsent.
 - [x] The button shows only on local panes while the extension runs, and the dialog works with the keyboard, in dark and light, and at a phone's width.
 - [x] On a real GitHub repository, all four actions work from the real web UI, recorded here.
+
+## M57 Claude Code connects by itself
+
+Status: done 2026-12-25. PRD section 11, "Claude Code connects by itself (M57)". Asked for by the user on 2026-12-25, after panes stayed yellow while Claude Code waited on them or had finished: its hooks had never been set up, and nothing said so.
+
+Proof (2026-12-25). `claude_is_connected_in_every_shell` (five shells, arguments, nested run, alias, own function), `ssh_pane_reports_through_the_bootstrap`, and in web/src/app/tiles.test.tsx `says_when_a_running_agent_does_not_report` and the state colors test (an idle agent is drawn free). Real Claude Code 2.1.358, typed as `claude` in a pane of the real web UI on a scratch server, with a home folder whose settings had no hooks: free at the start (3 s), working, needs attention at "Do you want to proceed?" with the pane under Needs you, done, needs attention at an AskUserQuestion, and done. The same program started with `command claude` showed "claude: no status". Its folder-trust screen comes before any hook, so it shows that note too. Claude Code sent no event in 85 s after Esc at a permission prompt, and none after Yes until the approved command finished (23 s in one run), so a person's answer now ends `blocked` at once: `an_answer_ends_blocked`, and with real Claude Code the pane turned busy and left Needs you 0.16 s after Enter while the approved command ran on, and also after Esc. Repeated `--settings` flags both applied, and `mcp list`, `auth status`, and `--version` worked with the flag in front.
+
+- [x] In zsh, bash, fish, nushell, and elvish, and in an ssh pane, `claude` runs the user's own program with the hook settings and then the user's arguments, unchanged. A `claude` function in the user's zsh, bash, or fish config is left alone.
+- [x] A nested run started by Claude Code adds nothing.
+- [x] A session's start reports `idle`, and an idle agent's pane is drawn free while its command runs.
+- [x] An agent CLI that has not reported for a few seconds shows "no status" with a link to the setup page, and the note goes when it reports.
+- [x] A person's answer to a blocked agent turns its pane busy at once, and moving through the choices does not.
+- [x] Real Claude Code, typed as `claude` in a pane of the real app with no hooks in its settings, shows free at the start, working, needs attention for a permission prompt and for a question, and done, recorded here.
+
+## M58 Past commands while typing
+
+Status: done 2026-12-25. PRD section 7, "Past commands while typing (M58)". Asked for by the user on 2026-12-25, who chose a menu at the cursor.
+
+Proof (2026-12-25). `CellCanvas.test.tsx` (order, once each, what is left out, Down, Up, Tab, click, Escape, a pick that waits for the server) and `tiles.test.tsx` `offers_commands_from_every_pane`. Real check in headless Chrome against an isolated server and zsh: the menu opened beside the cursor inside its pane, near the top and at the bottom row, in dark and light, with a command longer than the pane cut short. Tab, Enter, and a click filled the prompt and ran nothing until the next Enter, `echo plain` ran as typed after Escape, Tab with nothing highlighted reached the shell, a command finished with Tab was offered in full, and nothing opened inside `cat`.
+
+- [x] Two typed characters at a prompt list at most six matching past commands from every open pane, newest first and once each, without commands typed with a leading space or not found by the shell.
+- [x] Tab, Enter, or a click puts the highlighted command on the prompt in place of the typed text and does not run it.
+- [x] With nothing highlighted, Enter, Tab, and Up do what they did before, and Escape closes the menu without reaching the shell.
+- [x] In the real web UI on a real server, the menu opens at the cursor inside its pane, in dark and light, and picking and running a command works, recorded here.
 
 ## Complaint record
 

@@ -233,6 +233,16 @@ html.light .top .brand {
   font-size: 10px;
 }
 
+/* An agent reports as it starts, so the note waits a few seconds. */
+.tile-header .agent-silent {
+  flex-shrink: 0;
+  text-decoration: underline dotted;
+  animation: agent-silent 0s 8s both;
+}
+@keyframes agent-silent {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
 .agent-state[data-state="unknown"] {
   color: #9aa3b2;
   font-style: italic;

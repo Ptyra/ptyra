@@ -5,6 +5,7 @@ import { Navigator } from "./Navigator.tsx";
 import { SplitDialog } from "./SplitDialog.tsx";
 import { StatusLine } from "./StatusLine.tsx";
 import type { SelectionAction } from "../cells/CellCanvas.tsx";
+import { pastCommands } from "../cells/commands.ts";
 import { Chat, type Quote } from "./Chat.tsx";
 import { BorderSettings, defaultLayout, loadBorders } from "./BorderSettings.tsx";
 import { RenameDialog, type RenameTarget } from "./RenameDialog.tsx";
@@ -78,6 +79,7 @@ export function App({
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [asks, setAsks] = useState<Ask[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
+  const [earlier, setEarlier] = useState<Block[]>([]);
   const [status, setStatus] = useState<Status>({ lease: null, server: "starting" });
   const [focused, setFocused] = useState<string | undefined>();
   const [shownBySlot, setShownBySlot] = useState<Record<string, string>>({});
@@ -546,6 +548,17 @@ export function App({
     };
   }, [source]);
 
+  // A tile reports its own pane's blocks. Read each other pane's once, so its commands are offered too.
+  const paneIds = tree.flatMap(node => node.tabs).flatMap(tab => tab.panes).map(pane => pane.id).join(" ");
+  const readRef = useRef(new Set<string>());
+  useEffect(() => {
+    for (const id of paneIds.split(" ").filter(id => id && !readRef.current.has(id))) {
+      readRef.current.add(id);
+      source.searchBlocks(id, "").then(found => setEarlier(old => [...old, ...found]), () => readRef.current.delete(id));
+    }
+  }, [source, paneIds]);
+  const commands = useMemo(() => pastCommands([...earlier, ...blocks]), [earlier, blocks]);
+
   const failures = unseen
     .filter(n => n.kind === "failed" && paneOf(tree, n.pane))
     .map(n => n.pane);
@@ -557,7 +570,7 @@ export function App({
     for (const pane of tab.panes) {
       const report = pane.occupant ? pane.state : pane.agent?.state;
       const needs = attention.has(pane.id) || report === "blocked" || report === "waiting";
-      const busy = report === "working" || running.has(pane.id);
+      const busy = report === "working" || (report !== "idle" && running.has(pane.id));
       const state = needs ? 3 : report === "done" ? 2 : busy ? 1 : done[pane.id] ? 2 : 0;
       const shownIndex = slots.findIndex(slot => shownBySlot[slot] === pane.id);
       const index = shownIndex >= 0 ? shownIndex : Math.max(0, slots.indexOf(pane.id));
@@ -694,7 +707,9 @@ export function App({
               focusedRef={focusedRef}
               shownBySlot={shownBySlot}
               blocked={blocked}
+              agentIn={agentIn}
               selectionActions={selectionActions}
+              commands={commands}
               onFocus={(_slot, pane) => {
                 focusedRef.current = pane;
                 setFocused(pane);

@@ -35,6 +35,8 @@ export function Tiles({
   shownBySlot,
   blocked,
   selectionActions,
+  commands,
+  agentIn,
   onFocus,
   onSplit,
   onZoom,
@@ -53,6 +55,8 @@ export function Tiles({
   shownBySlot: Record<string, string>;
   blocked: boolean;
   selectionActions: (pane: string) => SelectionAction[];
+  commands?: string[];
+  agentIn?: (pane: string) => string | undefined;
   onFocus: (slot: string, shown: string) => void;
   onSplit: (slot: string, direction: "right" | "below") => void;
   onZoom: (pane: string) => void;
@@ -104,6 +108,7 @@ export function Tiles({
             onMouseDown={() => onFocus(slot, shown)}
           >
             <TileHeader
+              silentAgent={agentIn?.(shown)}
               onTerminalKey={key => { if (!blocked) void source.sendKeys(shown, key); }}
               onRename={onRename}
               pane={pane}
@@ -127,6 +132,7 @@ export function Tiles({
                 focused={isFocused}
                 focusedRef={focusedRef}
                 selectionActions={selectionActions(shown)}
+                commands={commands}
               />
             )}
           </div>

@@ -4,6 +4,7 @@ import { createMockSource } from "../mock-source.ts";
 import type { Cell, Color, PtyraSource, Screen, SourceUpdate } from "../source.ts";
 import { stubSource } from "../stub-source.ts";
 import { CellCanvas, setPaintNotice } from "./CellCanvas.tsx";
+import { pastCommands } from "./commands.ts";
 
 const originalGetContext = HTMLCanvasElement.prototype.getContext;
 const originalDpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
@@ -537,4 +538,70 @@ it("offers a selection's text without copying it, through output and until Escap
   select();
   fireEvent.pointerDown(document.body);
   expect(screen.queryByRole("toolbar")).toBeNull();
+});
+
+it("lists past commands while typing, and only a pick changes the prompt", async () => {
+  stubCanvas();
+  const block = (id: number, command: string, exit = 0) =>
+    ({ id: String(id), pane: "p1", command, exit, durationMs: 1, via: "client", principal: "", state: "finished" });
+  const commands = pastCommands([
+    block(1, "git status"), { ...block(8, "echo g\t"), reported: "echo git" }, block(10, "git push"), block(11, "git status"),
+    block(12, "gti push", 127), block(13, " git secret"), block(14, "git \x1b[A"), { ...block(15, "git input"), state: "input" },
+  ]);
+  expect(commands).toEqual(["git status", "git push", "echo git"]);
+  let update!: Parameters<PtyraSource["subscribe"]>[0];
+  const source = inputSource();
+  source.subscribe = (listener) => { update = listener; listener({ screen: promptScreen(), editor: "" }); return () => {}; };
+  render(<CellCanvas source={source} commands={commands} />);
+  const input = screen.getByTestId("pane-input");
+  const typed = (editor: string | null) => act(() => update({ editor }));
+  const rows = () => screen.queryAllByRole("option").map((row) => row.textContent);
+  const marked = () => screen.queryByRole("option", { selected: true })?.textContent;
+  const press = (key: string) => fireEvent.keyDown(input, { key });
+
+  typed("g");
+  expect(rows()).toEqual([]);
+  typed("gi");
+  expect(rows()).toEqual(["git status", "git push", "echo git"]);
+
+  // With nothing highlighted, every key but Down still goes to the shell.
+  for (const key of ["Tab", "ArrowUp", "Enter"]) press(key);
+  expect(source.sent.splice(0)).toEqual(["\t", "\x1b[A", "\r"]);
+
+  // The screen may be older than the keys just sent: a pick waits for the server.
+  press("ArrowDown");
+  press("Tab");
+  expect(source.sent).toEqual([]);
+  typed("gi");
+  press("ArrowDown");
+  expect(marked()).toBe("git push");
+  press("ArrowUp");
+  press("ArrowUp");
+  expect(marked()).toBeUndefined();
+  press("ArrowDown");
+  press("Tab");
+  expect(source.sent.splice(0)).toEqual(["\x7f\x7fgit status"]);
+  expect(rows()).toEqual([]);
+  typed("git status");
+  expect(rows()).toEqual([]);
+
+  typed("");
+  typed("PUSH");
+  expect(rows()).toEqual(["git push"]);
+  fireEvent.click(screen.getByRole("option"));
+  expect(source.sent.splice(0)).toEqual(["\x7f\x7f\x7f\x7fgit push"]);
+
+  // Escape closes it until the next empty prompt, and the shell does not see it.
+  typed("");
+  typed("git");
+  press("Escape");
+  expect(source.sent).toEqual([]);
+  typed("git p");
+  expect(rows()).toEqual([]);
+  typed("");
+  typed("git p");
+  expect(rows()).toEqual(["git push"]);
+  // Away from the prompt there is nothing to complete.
+  typed(null);
+  expect(rows()).toEqual([]);
 });

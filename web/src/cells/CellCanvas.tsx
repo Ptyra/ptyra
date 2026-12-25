@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./cells.css";
 import { terminalSelection, type Selected } from "./selection.ts";
 import type { PtyraSource, Screen } from "../source.ts";
+import { matchCommands } from "./commands.ts";
 import { keysFromEvent } from "./keys.ts";
 import { createGlPainter, type GlPainter } from "./gl.ts";
 import { collectDirtyRows, defaultBackground, drawRows, historyScreen, withEditor, type Metrics } from "./render.ts";
@@ -97,6 +98,9 @@ function specialKeys(event: KeyboardEvent): string | null {
   return keys;
 }
 
+/** Past commands matching what is typed. `at` is the highlighted one, or -1. `x`, `y` and `height` place the cursor. */
+type Menu = { typed: string; items: string[]; at: number; x: number; y: number; height: number };
+
 export type SelectionAction = { label: string; run: (text: string) => void };
 
 export function CellCanvas({
@@ -106,6 +110,7 @@ export function CellCanvas({
   focused = true,
   focusedRef,
   selectionActions,
+  commands,
 }: {
   source: PtyraSource;
   pane?: string;
@@ -113,7 +118,14 @@ export function CellCanvas({
   focused?: boolean;
   focusedRef?: MutableRefObject<string | undefined>;
   selectionActions?: SelectionAction[];
+  /** Past commands, newest first, offered while typing at the prompt. */
+  commands?: string[];
 }) {
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const menuRef = useRef<Menu | null>(null);
+  const pickRef = useRef<(index: number) => void>(() => {});
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
   const [selected, setSelected] = useState<Selected | null>(null);
   const [copied, setCopied] = useState<string>();
   const selectedRef = useRef<Selected | null>(null);
@@ -223,6 +235,63 @@ export function CellCanvas({
       offset = distance;
       viewport.scrollTop = (total - distance) * height;
     };
+    const showMenu = (next: Menu | null) => {
+      if (next === menuRef.current) return;
+      menuRef.current = next;
+      setMenu(next);
+    };
+    // Text the menu stays closed for: what a pick replaced, or everything after Escape.
+    let quiet: string[] | "all" = [];
+    // A key went out that the server has not answered, so the text on screen may be old.
+    let stale = false;
+    const updateMenu = (screen: Screen) => {
+      const typed = editorRef.current ?? "";
+      if (!typed) quiet = [];
+      const m = metricsRef.current;
+      const cursor = screen.cursor;
+      const items = history || !m || !cursor || quiet === "all" || quiet.includes(typed)
+        ? [] : matchCommands(commandsRef.current ?? [], typed);
+      if (!items.length) return showMenu(null);
+      const old = menuRef.current;
+      const x = canvas.offsetLeft + cursor!.col * m!.cellW * scale;
+      const y = canvas.offsetTop + cursor!.row * m!.cellH * scale;
+      const height = m!.cellH * scale;
+      const same = old?.typed === typed && old.items.join("\n") === items.join("\n");
+      if (same && old.x === x && old.y === y && old.height === height) return;
+      showMenu({ typed, items, at: same ? old.at : -1, x, y, height });
+    };
+    const pickCommand = (index: number) => {
+      const open = menuRef.current;
+      const command = open?.items[index];
+      const target = targetPane();
+      if (!open || !command || stale || !target) return;
+      quiet = [open.typed, command];
+      showMenu(null);
+      send(target, "\x7f".repeat([...open.typed].length) + command);
+      input.focus();
+    };
+    pickRef.current = pickCommand;
+    /** Whether the open menu took this key. Only Down enters the list, so every other key still means what it did. */
+    const menuKey = (event: KeyboardEvent): boolean => {
+      const open = menuRef.current;
+      if (!open || event.ctrlKey || event.altKey || event.shiftKey || !keysAllowed()) return false;
+      if (event.key === "Escape") {
+        quiet = "all";
+        showMenu(null);
+      } else if (event.key === "ArrowDown") {
+        showMenu({ ...open, at: Math.min(open.at + 1, open.items.length - 1) });
+      } else if (open.at < 0) {
+        return false;
+      } else if (event.key === "ArrowUp") {
+        showMenu({ ...open, at: open.at - 1 });
+      } else if (event.key === "Tab" || event.key === "Enter") {
+        pickCommand(open.at);
+      } else {
+        return false;
+      }
+      event.preventDefault();
+      return true;
+    };
     const paint = (screen: Screen) => {
       rawRef.current = screen;
       screen = history ?? withEditor(screen, editorRef.current);
@@ -267,6 +336,7 @@ export function CellCanvas({
         wrap.style.background = bg;
         lastBg = bg;
       }
+      updateMenu(screen);
       const last = lastRef.current;
       let resized = false;
       if (!painter && !ctx) {
@@ -456,13 +526,17 @@ export function CellCanvas({
       }
       return focused;
     };
+    const send = (target: string, keys: string) => {
+      stale = true;
+      void source.sendKeys(target, keys);
+    };
     const sendText = (text: string) => {
       resume();
       if (text && keysAllowed()) {
         const target = targetPane();
         if (target) {
           if (window.innerWidth < 700) void source.paste(target, text);
-          else void source.sendKeys(target, text);
+          else send(target, text);
         }
       }
       clearInput();
@@ -483,6 +557,7 @@ export function CellCanvas({
         void scroll((event.key === "PageUp" ? -1 : 1) * (rawRef.current?.rows.length ?? 1));
         return;
       }
+      if (menuKey(event)) return;
       if (navigation && (event.key === "Escape" || event.key === "End")) {
         event.preventDefault();
         resume();
@@ -501,7 +576,7 @@ export function CellCanvas({
       }
       const target = targetPane();
       if (target) {
-        void source.sendKeys(target, keys);
+        send(target, keys);
       }
     };
     const mobileText = () => input.value.startsWith(prefix) ? input.value.slice(prefix.length) : input.value;
@@ -640,6 +715,7 @@ export function CellCanvas({
         if (!navigation) syncScroll(0);
       }
       if (update.editor !== undefined) {
+        stale = false;
         editorRef.current = update.editor;
       } else if (update.shown !== undefined || update.status !== undefined) {
         editorRef.current = null;
@@ -673,6 +749,7 @@ export function CellCanvas({
     }
     return () => {
       disposed = true;
+      showMenu(null);
       window.clearTimeout(timer);
       viewport.removeEventListener("scroll", onScroll);
       wrap.removeEventListener("wheel", onWheel);
@@ -740,6 +817,29 @@ export function CellCanvas({
           autoCorrect="off"
           spellCheck={false}
         />
+        {menu && focused && wrap && !selected ? (
+          <div
+            className="command-menu"
+            style={{
+              ...(menu.x > wrap.clientWidth / 2
+                ? { right: Math.max(4, wrap.clientWidth - menu.x) }
+                : { left: Math.max(4, menu.x) }),
+              maxWidth: `min(64ch, ${Math.max(menu.x, wrap.clientWidth - menu.x) - 4}px)`,
+              ...(menu.y > wrap.clientHeight / 2
+                ? { bottom: Math.max(4, wrap.clientHeight - menu.y + 4) }
+                : { top: menu.y + menu.height + 4 }),
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <div role="listbox" aria-label="Past commands">
+              {menu.items.map((command, index) => (
+                <button type="button" role="option" tabIndex={-1} key={command} title={command}
+                  aria-selected={index === menu.at} onClick={() => pickRef.current(index)}>{command}</button>
+              ))}
+            </div>
+            <p>{menu.at < 0 ? "↓ choose · Esc close" : "Tab use · Esc close"}</p>
+          </div>
+        ) : null}
         {selected && wrap ? (
           <div
             className="selection-popup"

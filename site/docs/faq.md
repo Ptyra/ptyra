@@ -36,7 +36,7 @@ The app is signed but not notarized by Apple yet. Open **System Settings**, then
 
 ## A pane's agent shows unknown
 
-That agent has not sent a report. Add its hooks: see [Agent setup](agents.html). ptyra never guesses an agent's state from the screen, so `unknown` means exactly that, and it is never treated as idle.
+That agent has not sent a report. Claude Code connects by itself when you type `claude` in a pane. Other agents need their hooks: see [Agent setup](agents.html). ptyra never guesses an agent's state from the screen, so `unknown` means exactly that, and it is never treated as idle.
 
 ## My script gets Busy
 
