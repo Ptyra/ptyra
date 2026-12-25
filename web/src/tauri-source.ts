@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Block, Notification, PtyraSource, Screen, SourceUpdate } from "./source.ts";
 
@@ -47,6 +47,17 @@ export function screenListener(listener: Listener) {
 
 export function createTauriSource(): PtyraSource {
   return {
+    updates: {
+      status: () => invoke("update_status"),
+      setAutoCheck: enabled => invoke("set_auto_check", { enabled }),
+      check: () => invoke("check_update"),
+      install(version, onProgress) {
+        const progress = new Channel<string>();
+        progress.onmessage = onProgress;
+        return invoke("install_update", { version, progress });
+      },
+      restartServer: () => invoke("restart_server"),
+    },
     rename: (kind, id, title) => invoke("rename", { kind, id, title }),
     history: (pane, append) => invoke("chat_action", { action: { kind: "history", pane, append } }),
     storeKey: (name, base, key) => invoke("chat_action", { action: { kind: "key", name, base, key } }),

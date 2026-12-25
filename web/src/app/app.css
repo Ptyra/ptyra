@@ -1143,12 +1143,17 @@ html:not(.light) .app :is(.side, .drawer, .top, .status, .tile:not(.on) .tile-he
 .dialog-back[data-testid="border-settings"] .color-grid th:nth-child(5) { color: var(--settings-alert, #ff5263); }
 .dialog-back[data-testid="border-settings"] .dialog-actions { margin-top: auto; }
 
+[data-testid="update"] .dialog,
 [data-testid="close-tab"] .dialog {
   max-width: min(50ch, calc(100vw - 54px));
   max-height: calc(100dvh - 54px);
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.update-settings { display: grid; justify-items: start; gap: 12px; overflow-wrap: anywhere; }
+.update-settings > *, .update-settings input { margin-left: 0; }
+[data-testid="update"] a { color: var(--cyan, #69dcff); }
+[data-testid="update"] h2,
 [data-testid="close-tab"] h2,
 .dialog-back[data-testid="rename"] h2,
 .dialog-back[data-testid="border-settings"] h2 { margin: 0; font-size: 15px; }

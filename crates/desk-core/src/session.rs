@@ -83,6 +83,7 @@ impl Rpc {
 }
 
 pub struct Session {
+    pub server_version: Option<String>,
     location: Location,
     rpc: Mutex<Rpc>,
     client: String,
@@ -135,7 +136,8 @@ impl Session {
         let reply = rpc.call("view.attach", params)?;
         let client: String = serde_json::from_value(reply["id"].clone())?;
         let token: String = serde_json::from_value(reply["token"].clone())?;
-        let (reader, proto) = server::grid(loc, json!({"view":client,"view_token":token}))?;
+        let (reader, proto, server_version) =
+            server::grid(loc, json!({"view":client,"view_token":token}))?;
         if proto != server::PROTO {
             return Err(Error::other("grid protocol mismatch"));
         }
@@ -144,6 +146,7 @@ impl Session {
         let frames = Rpc::connect(loc)?;
         let (tx, rx) = mpsc::channel();
         let session = Self {
+            server_version,
             location: loc.clone(),
             rpc: Mutex::new(rpc),
             client: client.clone(),

@@ -9,6 +9,7 @@ import { pastCommands } from "../cells/commands.ts";
 import { Chat, type Quote } from "./Chat.tsx";
 import { BorderSettings, defaultLayout, loadBorders } from "./BorderSettings.tsx";
 import { RenameDialog, type RenameTarget } from "./RenameDialog.tsx";
+import { UpdateDialog, useUpdates } from "./Updates.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { Switcher } from "./Switcher.tsx";
 import { badgeCount, message, Reactions } from "./notify.ts";
@@ -284,6 +285,8 @@ export function App({
   const shown = focused;
   const tabs = tree.flatMap(node => node.tabs).filter(tab => tab.panes.length > 0);
   const closingTab = tabs.find(tab => tab.id === closeTabId);
+  const updates = useUpdates(source.updates, status.server === "running" ? tabs.length > 0 : status.server !== "starting",
+    !!(asks.length || split || switcherOpen || confirmClose || closingTab || rename || settings || githubPane || extensions));
   useEffect(() => {
     if (!closingTab) setCloseTabId(null);
   }, [closingTab]);
@@ -407,7 +410,7 @@ export function App({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (settings || extensions || rename || githubPane || !event.metaKey) {
+      if (updates.question || settings || extensions || rename || githubPane || !event.metaKey) {
         return;
       }
       if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
@@ -470,7 +473,7 @@ export function App({
 
   useEffect(() => {
     return source.onMenu?.((payload) => {
-      if (settings || extensions || rename || githubPane) return;
+      if (updates.question || settings || extensions || rename || githubPane) return;
       const slot = slotOf(focusedRef.current);
       if ((payload === "work-right" || payload === "work-down") && slot) {
         openSplit(slot, payload === "work-right" ? "right" : "below", true);
@@ -492,7 +495,7 @@ export function App({
         setSwitcherOpen((open) => !open);
       }
     });
-  }, [source, tiles, shownBySlot, blocks, settings, rename, githubPane]);
+  }, [source, tiles, shownBySlot, blocks, settings, extensions, rename, githubPane, updates.question]);
 
   // A destination is remembered once a shell there reports its host (OSC 7), so a typo or
   // an offline machine is not kept. A pane that ends first gets a notice: its tile closes
@@ -629,6 +632,10 @@ export function App({
   // The program reading this pane's keys. An occupant is a separate process: its pane may be at a shell prompt.
   const agentIn = (id: string) => paneOf(tree, id)?.agent?.name
     ?? agentCli(blocks.find(b => b.pane === id && b.state === "running")?.command);
+  const runningIn = ({ id }: { id: string }) => {
+    const name = agentIn(id) ?? blocks.find(b => b.pane === id && b.state === "running")?.command;
+    return name && <p key={id}>{name} is running in {paneOf(tree, id)?.title ?? id}.</p>;
+  };
   const startIssue = async (pane: string, number: number) => {
     const slot = slotOf(pane);
     const direction = (["right", "below"] as const).find(way => slot && canSplit(tabOf(tree, slot)?.tiles, slot, way));
@@ -831,19 +838,18 @@ export function App({
       <Dialog label={`Close tab ${closingTab.title}?`} testId="close-tab" onCancel={() => setCloseTabId(null)} onSubmit={closeTab}>
         <h2>Close tab {closingTab.title}?</h2>
         <p>{closingTab.panes.length === 1 ? "This ends its shell." : `This ends its ${closingTab.panes.length} shells.`}</p>
-        {closingTab.panes.map(({ id }) => {
-          const name = agentIn(id) ?? blocks.find(b => b.pane === id && b.state === "running")?.command;
-          return name && <p key={id}>{name} is running in {id}.</p>;
-        })}
+        {closingTab.panes.map(runningIn)}
         <div className="dialog-actions">
           <button type="button" className="btn g" autoFocus onClick={() => setCloseTabId(null)}>Cancel</button>
           <button type="submit" className="btn">Close tab</button>
         </div>
       </Dialog>
     )}
+    {updates.question && source.updates && <UpdateDialog updates={source.updates} question={updates.question}
+      panes={tabs.flatMap(tab => tab.panes)} runningIn={runningIn} close={updates.close} />}
     {rename && <RenameDialog target={rename} source={source} close={() => setRename(null)} />}
     {settings && (
-      <BorderSettings start={section} source={source} onLaunch={async pane => { await source.openTile(pane); focusShown(pane); }} colors={colors} preview={setColors} save={source.borders} close={() => setSettings(false)} />
+      <BorderSettings onRelease={updates.offer} start={section} source={source} onLaunch={async pane => { await source.openTile(pane); focusShown(pane); }} colors={colors} preview={setColors} save={source.borders} close={() => setSettings(false)} />
     )}
     {githubPane && <GitHub key={githubPane} source={source} pane={githubPane} actions={selectionActions(githubPane)}
       onIssue={number => startIssue(githubPane, number)} close={() => setGithubPane(null)} />}

@@ -23,6 +23,8 @@ pub use extension::open_extension;
 pub use location::*;
 pub use notifications::Notifications;
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+pub use server::stop_server;
 pub use server::{find_or_start, Start};
 pub use session::Session;
 pub use std::io::Error;

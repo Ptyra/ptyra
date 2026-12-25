@@ -1,3 +1,4 @@
+import { stubUpdates } from "./stub-source.ts";
 import type {
   Agent,
   Ask,
@@ -432,6 +433,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
         (block) => block.pane === pane && block.command.toLowerCase().includes(needle),
       );
     },
+    updates: stubUpdates(),
     async restart() {},
     onNotification(listener) {
       notificationListeners.add(listener);

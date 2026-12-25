@@ -42,7 +42,10 @@ fn validate(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn grid(loc: &Location, mut hello: Value) -> Result<(BufReader<Stream>, u32)> {
+pub(crate) fn grid(
+    loc: &Location,
+    mut hello: Value,
+) -> Result<(BufReader<Stream>, u32, Option<String>)> {
     #[cfg(unix)]
     let mut socket = {
         let pid = fs::read_to_string(loc.control.with_added_extension("pid"))?;
@@ -72,7 +75,7 @@ pub(crate) fn grid(loc: &Location, mut hello: Value) -> Result<(BufReader<Stream
     let welcome: Value = serde_json::from_str(&line)?;
     match welcome["error"].as_str() {
         // The server speaks another proto and does not say which: 0 is unknown.
-        Some("ProtocolMismatch") => return Ok((reader, 0)),
+        Some("ProtocolMismatch") => return Ok((reader, 0, None)),
         Some(error) => {
             return Err(Error::new(
                 ErrorKind::PermissionDenied,
@@ -82,13 +85,17 @@ pub(crate) fn grid(loc: &Location, mut hello: Value) -> Result<(BufReader<Stream
         None => {}
     }
     let proto = serde_json::from_value(welcome["proto"].clone())?;
-    Ok((reader, proto))
+    Ok((
+        reader,
+        proto,
+        welcome["server_version"].as_str().map(String::from),
+    ))
 }
 #[cfg(windows)]
 pub fn find_or_start(loc: &Location, _: &Path) -> Result<Start> {
     match grid(loc, json!({}))? {
-        (_, PROTO) => Ok(Start::Attached),
-        (_, server) => Ok(Start::Mismatch { server, app: PROTO }),
+        (_, PROTO, _) => Ok(Start::Attached),
+        (_, server, _) => Ok(Start::Mismatch { server, app: PROTO }),
     }
 }
 
@@ -138,8 +145,8 @@ pub fn find_or_start(loc: &Location, ptyra: &Path) -> Result<Start> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match UnixStream::connect(&loc.control).and_then(|_| grid(loc, json!({}))) {
-            Ok((_, PROTO)) => return Ok(start),
-            Ok((_, server)) => return Ok(Start::Mismatch { server, app: PROTO }),
+            Ok((_, PROTO, _)) => return Ok(start),
+            Ok((_, server, _)) => return Ok(Start::Mismatch { server, app: PROTO }),
             Err(e)
                 // The server listens before it can answer, so a hello can also time out.
                 if matches!(
@@ -158,4 +165,58 @@ pub fn find_or_start(loc: &Location, ptyra: &Path) -> Result<Start> {
             Err(e) => return Err(e),
         }
     }
+}
+
+#[cfg(unix)]
+pub fn stop_server(loc: &Location) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let socket = UnixStream::connect(&loc.control)?;
+    #[cfg(target_os = "macos")]
+    let (level, option, mut peer) = (libc::SOL_LOCAL, libc::LOCAL_PEERPID, 0i32);
+    #[cfg(target_os = "linux")]
+    let (level, option, mut peer) = (
+        libc::SOL_SOCKET,
+        libc::SO_PEERCRED,
+        libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        },
+    );
+    let size = size_of_val(&peer) as libc::socklen_t;
+    let mut len = size;
+    if unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            level,
+            option,
+            std::ptr::addr_of_mut!(peer).cast(),
+            &mut len,
+        )
+    } != 0
+    {
+        return Err(Error::last_os_error());
+    }
+    #[cfg(target_os = "macos")]
+    let pid = peer;
+    #[cfg(target_os = "linux")]
+    let pid = peer.pid;
+    if len != size || pid <= 1 || pid as u32 == std::process::id() {
+        return Err(Error::other("Invalid server process"));
+    }
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        return Err(Error::last_os_error());
+    }
+    // The process, not its socket: it saves the panes before it exits, and the next server reads them.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return Ok(());
+        }
+    }
+    Err(Error::new(
+        ErrorKind::TimedOut,
+        "Timed out waiting for the server to stop",
+    ))
 }

@@ -71,7 +71,24 @@ export type ChatMessage = { from: string; text: string; files?: ChatFile[] };
 export type Provider = { saved?: boolean; name: string; base: string; models: string };
 export type PanelName = "Navigator" | "Chat" | "History" | "Hidden";
 export type Borders = { layout?: PanelName[]; providers?: Provider[]; active: number; profiles: { name: string; colors: string[] }[] };
+export type UpdateStatus = {
+  app: string;
+  server: string | null;
+  autoCheck: boolean;
+  canInstall: boolean;
+  canRestart: boolean;
+};
+export type Release = { version: string; notes: string };
+export interface Updates {
+  status(): Promise<UpdateStatus>;
+  setAutoCheck(enabled: boolean): Promise<void>;
+  check(): Promise<Release | null>;
+  install(version: string, progress: (message: string) => void): Promise<void>;
+  restartServer(): Promise<void>;
+}
+
 export interface PtyraSource {
+  updates?: Updates;
   history?(pane: string, append?: ChatMessage[]): Promise<ChatMessage[]>;
   storeKey?(name: string, base: string, key: string): Promise<void>;
   subscription?(provider: string, login: boolean): Promise<string>;

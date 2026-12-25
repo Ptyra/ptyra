@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import type { Borders, PanelName, PtyraSource } from "../source.ts";
+import { UpdateSettings, type Offer } from "./Updates.tsx";
 import { Dialog } from "./Dialog.tsx";
 
 import { modelsOf, providerId } from "./Chat.tsx";
@@ -22,7 +23,8 @@ export function loadBorders(saved: Borders | (string | null)[] = []): Borders {
   return { active: 0, profiles };
 }
 
-export function BorderSettings({ colors, preview, save, close, start, source, onLaunch }: {
+export function BorderSettings({ colors, preview, save, close, start, source, onLaunch, onRelease }: {
+  onRelease?: Offer;
   colors: Borders;
   start: number;
   source: PtyraSource;
@@ -115,9 +117,10 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
         "--settings-done": profile.colors[2],
         "--settings-alert": profile.colors[3],
       } as CSSProperties}>
-      <div className="settings-tabs">{sections.map((name,i) =>
+      <div className="settings-tabs">{(source.updates ? [...sections, "Updates"] : sections).map((name,i) =>
         <button type="button" key={name} className={section === i ? "btn" : "btn g"} onClick={() => setSection(i)}>{name}</button>)}</div>
       <div className="settings-body">
+      {section === 3 && source.updates && <UpdateSettings updates={source.updates} onRelease={onRelease} />}
       {section === 1 && <div className="layout-settings">
         {["Left", "Right", "Bottom"].map((position,i) => <label key={position}>{position}
           <select className="search" value={layout[i]} onChange={e => {
@@ -193,7 +196,7 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
       </div>
       {error && <p className="dialog-error" role="alert">Could not save settings. Try again.</p>}
       <div className="dialog-actions">
-        {section !== 2 && <button className="btn g" type="button" disabled={saving} onClick={() => section === 0 ? edit({ ...profile, colors: defaults }) : preview({ ...colors, layout: defaultLayout })}>Reset defaults</button>}
+        {section < 2 && <button className="btn g" type="button" disabled={saving} onClick={() => section === 0 ? edit({ ...profile, colors: defaults }) : preview({ ...colors, layout: defaultLayout })}>Reset defaults</button>}
         <span className="spacer" />
         <button className="btn g" type="button" disabled={saving} onClick={cancel}>Cancel</button>
         <button className="btn" type="submit" autoFocus disabled={saving || invalid || providerError}>Save</button>

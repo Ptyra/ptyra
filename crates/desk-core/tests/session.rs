@@ -742,3 +742,17 @@ fn worktree_split_create_reject_close_and_restart() {
     restarted.send_keys("git branch --show-current\r").unwrap();
     wait_until(6, || live_text(&s, id).contains("feature/demo"));
 }
+
+#[test]
+fn stop_uses_the_listening_peer() {
+    let server = Server::new();
+    assert!(stop_server(&server.0).is_err());
+    let session = server.session();
+    assert_eq!(
+        session.server_version.as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    stop_server(&server.0).unwrap();
+    assert!(UnixStream::connect(&server.0.control).is_err());
+    assert!(stop_server(&server.0).is_err());
+}

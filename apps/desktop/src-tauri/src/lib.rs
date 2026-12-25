@@ -1,6 +1,7 @@
 mod bench;
 #[cfg(target_os = "macos")]
 mod notify;
+mod update;
 #[cfg(any(windows, test))]
 mod wsl;
 
@@ -70,6 +71,7 @@ struct PaneUpdate {
 }
 
 pub struct AppState {
+    updates: update::Updates,
     loc: Location,
     notification_poller: Once,
     ptyra: PathBuf,
@@ -294,6 +296,9 @@ fn spawn_updates(app: AppHandle, pane: String, session: &Session) {
             let Some(state) = app.try_state::<AppState>() else {
                 break;
             };
+            if state.updates.stopping() {
+                continue;
+            }
             if let Some(secret) = update.secret {
                 if let Ok(mut inner) = state.inner.lock() {
                     inner.secrets.insert(pane.clone(), secret);
@@ -359,6 +364,10 @@ fn open_tile_now(app: &AppHandle, state: &AppState, pane: &str) -> Result<(), St
 fn poll_notifications(app: AppHandle) {
     let state = app.state::<AppState>();
     loop {
+        if state.updates.stopping() {
+            thread::sleep(Duration::from_secs(1));
+            continue;
+        }
         if let Ok(mut stream) = Notifications::open(&state.loc) {
             loop {
                 thread::sleep(Duration::from_millis(500));
@@ -1004,6 +1013,11 @@ async fn wsl_setup(
 
 #[tauri::command]
 fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let _guard = state
+        .updates
+        .pending
+        .try_lock()
+        .map_err(|_| "Update in progress")?;
     if state.inner.lock().map_err(|e| e.to_string())?.refused {
         return Ok(());
     }
@@ -1014,6 +1028,7 @@ fn restart(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             notify::setup(app.handle());
@@ -1042,6 +1057,7 @@ pub fn run() {
                     .join("panels.json")
             };
             let state = AppState {
+                updates: update::Updates::default(),
                 loc,
                 notification_poller: Once::new(),
                 ptyra: locate_ptyra(),
@@ -1130,6 +1146,11 @@ pub fn run() {
             set_badge,
             notify,
             restart,
+            update::update_status,
+            update::set_auto_check,
+            update::check_update,
+            update::install_update,
+            update::restart_server,
             bench::bench_mode,
             bench::bench_push,
             bench::bench_done,

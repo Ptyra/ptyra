@@ -125,6 +125,14 @@ Chat history is kept per pane in `chat.sqlite`, readable only by you.
 
 Open **Settings**, then **Panels**, to put Navigator, Chat and History on the left, right or bottom, or hide one. Drag a panel's inner edge to resize it. The left, right and bottom buttons in the toolbar show or hide whatever is there.
 
+## Updates
+
+A few seconds after the desktop app opens, it checks GitHub once for a newer release. The check sends nothing about you, your computer's name or your panes. In **Settings > Updates**, you can see the app and server versions, turn off **Check for updates when ptyra opens**, or choose **Check now**. If GitHub is unreachable, only a manual check shows the error.
+
+The question shows the new version, release notes, shell count and running agents and commands. **Later** leaves everything running and asks again next time. On macOS and AppImage, **Install** downloads and verifies the signed update, replaces the app and restarts the server and app. On Windows and Debian packages, **Download** opens the release page for a manual install.
+
+Restarting the server ends every shell and the programs in it. Save your work first. Panes reopen in their directories and supported agents offer to resume. If a manual install left an older compatible server running on macOS or Linux, ptyra asks whether to restart it. Choose **Later** to keep it running.
+
 ## Restarts and resuming agents
 
 Quitting the app leaves the server running, so nothing restarts. When the server itself stops cleanly, for example when you restart your Mac, it saves each open pane's directory, shell and recent screen text. The next start opens a fresh shell in each pane, with the saved text above it. Saved text is never typed into the shell. A crash or force quit can lose output since the last clean stop.

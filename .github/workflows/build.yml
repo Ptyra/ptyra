@@ -41,6 +41,7 @@ jobs:
           npm --prefix apps/desktop run prepare-sidecar
           cargo build --workspace --locked
           cargo build --locked --manifest-path extensions/browser/Cargo.toml
+      - run: python3 scripts/release-updates.py --test
       - run: PATH="$PWD/target/debug:$PATH" npm --prefix web test -- --maxWorkers=2
       - if: runner.os == 'macOS'
         run: cargo test --workspace --locked --no-fail-fast -- --test-threads=2
@@ -52,15 +53,25 @@ jobs:
             cargo test --workspace --locked --no-fail-fast -- --test-threads=2
           '
       - if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 scripts/release-extensions.py
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: |
-          python3 scripts/release-extensions.py
+          [[ "$TAURI_SIGNING_PRIVATE_KEY" =~ [^[:space:]] ]] || { echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY"; exit 1; }
           npm --prefix apps/desktop run package
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: |
           cd target/release/bundle
           arch=$(uname -m)
           if [ "$RUNNER_OS" = Linux ]; then
             cp deb/*.deb "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.deb"
             cp appimage/*.AppImage "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.AppImage"
+            cp appimage/*.AppImage.sig "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.AppImage.sig"
           else
+            cp macos/*.app.tar.gz "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.app.tar.gz"
+            cp macos/*.app.tar.gz.sig "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.app.tar.gz.sig"
             cp dmg/*.dmg "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.dmg"
           fi
       - if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
@@ -78,6 +89,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     uses: ./.github/workflows/windows.yml
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, windows]
@@ -85,11 +98,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
           path: release
       - run: |
+          python3 scripts/release-updates.py
           cd release
           sha256sum * > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --notes "Made by [Michael Chau](https://chaumichael.com)." *
