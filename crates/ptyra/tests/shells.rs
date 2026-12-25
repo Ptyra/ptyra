@@ -61,16 +61,17 @@ fn claude_is_connected_in_every_shell() {
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
     let out = dir.join("args");
     let out = out.to_str().unwrap();
-    let ran = |name: &str, shell: &Path, env: &[(&str, &str)]| -> Vec<String> {
+    let ran_after = |before: &str, name: &str, shell: &Path, env: &[(&str, &str)]| -> Vec<String> {
         let _ = fs::remove_file(out);
         let mut all = vec![("PATH", path.as_str()), ("CLAUDE_ARGS", out)];
         all.extend_from_slice(env);
         let server = Server::start(&format!("claude-{name}"), shell, &all);
-        let run = server.run("claude mcp 'two words' --x=1");
+        let run = server.run(&format!("{before}claude mcp 'two words' --x=1"));
         assert_eq!(run["block"]["exit_code"], 0, "{name}: {run}");
         let text = fs::read_to_string(out).unwrap_or_else(|e| panic!("{name}: {e} {run}"));
         text.split_terminator('\0').map(str::to_owned).collect()
     };
+    let ran = |name: &str, shell: &Path, env: &[(&str, &str)]| ran_after("", name, shell, env);
     let typed = ["mcp", "two words", "--x=1"];
     for name in SHELLS {
         let Some(shell) = find(name) else {
@@ -86,8 +87,14 @@ fn claude_is_connected_in_every_shell() {
     for (name, rc) in [("zsh", ".zshrc"), ("bash", ".bashrc")] {
         let shell = PathBuf::from(format!("/bin/{name}"));
         // Claude Code's own shell: a nested run must not report over the outer one.
-        let args = ran(&format!("nested-{name}"), &shell, &[("CLAUDECODE", "1")]);
+        let nested = "export CLAUDECODE=1; ";
+        let args = ran_after(nested, &format!("nested-{name}"), &shell, &[]);
         assert_eq!(args, typed, "{name}");
+        // A server that was itself started from Claude Code still gives its panes a clean start.
+        let session = [("CLAUDECODE", "1"), ("CLAUDE_CODE_SESSION_ID", "outer")];
+        let clean = "test -z \"$CLAUDE_CODE_SESSION_ID$CLAUDECODE\" && ";
+        let args = ran_after(clean, &format!("inherited-{name}"), &shell, &session);
+        assert_eq!(args[0], "--settings", "{name}: {args:?}");
         // An alias still reaches ptyra's function, and the user's own function wins.
         let home = dir.join(name);
         fs::create_dir_all(&home).unwrap();

@@ -168,7 +168,31 @@ fn dump(args: Vec<String>) -> ExitCode {
     }
 }
 
+/// A server started from inside Claude Code inherits that session's variables. Its panes are
+/// new terminals, not part of that session: their `claude` would act as its child and report nothing.
+fn leave_claude_session() {
+    if env::var_os("CLAUDECODE").is_none_or(|value| value.is_empty()) {
+        return;
+    }
+    for (name, _) in env::vars_os() {
+        let text = name.to_string_lossy();
+        if text.starts_with("CLAUDE_CODE_")
+            || matches!(
+                &*text,
+                "CLAUDECODE"
+                    | "CLAUDE_PID"
+                    | "CLAUDE_EFFORT"
+                    | "CLAUDE_AGENT_SDK_VERSION"
+                    | "AI_AGENT"
+            )
+        {
+            env::remove_var(&name);
+        }
+    }
+}
+
 fn serve() -> ExitCode {
+    leave_claude_session();
     ptyra::interactive();
     let wake = Arc::new(Wake::default());
     let mut fds = [-1; 2];
