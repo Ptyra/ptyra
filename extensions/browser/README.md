@@ -9,6 +9,13 @@ npm --prefix web run build
 cargo build --release --manifest-path extensions/browser/Cargo.toml
 ```
 
+To install that local build, copy the web files beside it first:
+
+```sh
+rsync -a --delete web/dist/ extensions/browser/ui/
+ptyra extension install --from extensions/browser
+```
+
 The archive includes `ui/` with the built web files. Start it from the Extensions page, or:
 
 ```sh

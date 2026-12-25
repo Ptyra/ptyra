@@ -34,7 +34,7 @@ pub mod blocks;
 mod bus;
 pub mod extensions;
 mod worktree;
-pub use bus::WorktreeFinish;
+pub use bus::{ExtCall, WorktreeFinish};
 pub mod frame;
 mod gate;
 mod ghostty;

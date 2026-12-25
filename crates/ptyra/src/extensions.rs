@@ -21,6 +21,8 @@ pub struct Manifest {
     pub kind: String,
     pub run: Vec<String>,
     pub methods: Vec<String>,
+    /// The methods only a person's view may call (M56).
+    pub view_methods: Vec<String>,
     pub platforms: Vec<String>,
     pub build: Vec<String>,
 }
@@ -139,6 +141,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         kind,
         run,
         methods: string_list(value.get("methods")),
+        view_methods: string_list(value.get("view_methods")),
         platforms: string_list(value.get("platforms")),
         build: string_list(value.get("build")),
     })

@@ -699,12 +699,13 @@ fn split(
     direction: String,
     ssh: Option<String>,
     branch: Option<String>,
+    base: Option<String>,
     state: State<AppState>,
 ) -> Result<String, String> {
     let dest = ssh.as_deref().filter(|dest| !dest.is_empty());
     state.with_any(|session| {
         session
-            .split(&pane, &direction, dest, branch.as_deref())
+            .split(&pane, &direction, dest, branch.as_deref(), base.as_deref())
             .map_err(|e| split_error(&e.to_string()))
     })
 }
@@ -839,6 +840,16 @@ fn open_external(url: &tauri::Url) {
 fn extension(action: String, name: String, state: State<AppState>) -> Result<(), String> {
     let change = state.with_any(|s| s.extension(&action, &name).map_err(|e| e.to_string()))?;
     change().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn github(
+    action: String,
+    params: serde_json::Value,
+    state: State<AppState>,
+) -> Result<serde_json::Value, String> {
+    let call = state.with_any(|s| s.github(&action, params).map_err(|e| e.to_string()))?;
+    call().map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -1108,6 +1119,7 @@ pub fn run() {
             extensions,
             extension,
             extension_events,
+            github,
             open_extension,
             get_panels,
             set_panels,

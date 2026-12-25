@@ -540,11 +540,18 @@ fn serve() -> ExitCode {
                 peer::outside(peer, &live, &inside, peer::info)
             };
             bus.set_origin(outside, origin.fd3.clone(), origin.conn);
-            if let Some(owner) = bus.claimed_method(&line) {
+            if let Some(call) = bus.claimed_call(&line) {
+                let call = match call {
+                    Ok(call) => call,
+                    Err(refused) => {
+                        let _ = reply.send(refused);
+                        continue;
+                    }
+                };
                 let hub = Arc::clone(&extensions);
                 let wake = Arc::clone(&wake);
                 thread::spawn(move || {
-                    let response = ExtHub::forward_shared(&hub, &owner, &line);
+                    let response = ExtHub::forward_shared(&hub, &call);
                     let _ = reply.send(response);
                     wake.wake();
                 });
@@ -2163,9 +2170,8 @@ impl ExtHub {
             .min()
     }
 
-    fn forward_shared(hub: &Arc<Mutex<Self>>, owner: &str, line: &str) -> String {
-        let value: serde_json::Value =
-            serde_json::from_str(line).unwrap_or(serde_json::Value::Null);
+    fn forward_shared(hub: &Arc<Mutex<Self>>, call: &ptyra::ExtCall) -> String {
+        let value = &call.request;
         let id = value.get("id").cloned().unwrap_or(serde_json::Value::Null);
         let method = value.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = value
@@ -2176,22 +2182,22 @@ impl ExtHub {
             let mut hub = hub.lock().expect("extensions");
             let call_id = hub.next_call;
             hub.next_call += 1;
-            let Some(proc) = hub.running.get_mut(owner) else {
+            let Some(proc) = hub.running.get_mut(&call.owner) else {
                 return ptyra_unavailable(&id);
             };
             (Arc::clone(&proc.pending), Arc::clone(&proc.write), call_id)
         };
         let (tx, rx) = mpsc::channel();
         pending.lock().expect("pending").insert(call_id, tx);
-        let call = serde_json::json!({"extension_call":{"id": call_id, "method": method, "params": params}});
+        let message = serde_json::json!({"extension_call":{"id": call_id, "method": method, "params": params}});
         // Calls and replies share fd 3. Keep each JSON line intact without
         // holding the hub lock while the extension processes a request.
-        let sent = writeln!(write.lock().expect("extension writer"), "{call}");
+        let sent = writeln!(write.lock().expect("extension writer"), "{message}");
         if sent.is_err() {
             pending.lock().expect("pending").remove(&call_id);
             return ptyra_unavailable(&id);
         }
-        match rx.recv_timeout(Duration::from_secs(5)) {
+        match rx.recv_timeout(call.timeout) {
             Ok(reply) => {
                 let reply: serde_json::Value =
                     serde_json::from_str(&reply).unwrap_or(serde_json::Value::Null);

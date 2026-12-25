@@ -1,10 +1,14 @@
+mod actions;
+
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::FromRawFd;
 use std::os::unix::net::UnixStream;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn repository(url: &str) -> Option<String> {
@@ -28,8 +32,15 @@ fn repository(url: &str) -> Option<String> {
         .then(|| path.to_ascii_lowercase())
 }
 
-/// The GitHub repository, branch, and commit checked out at `cwd`.
-fn checkout(cwd: &str) -> Option<(String, String, String)> {
+/// What is checked out in a pane's directory.
+struct Checkout {
+    repo: String,
+    remote: String,
+    branch: String,
+    head: String,
+}
+
+fn checkout(cwd: &str) -> Option<Checkout> {
     if !std::path::Path::new(cwd).is_absolute() {
         return None;
     }
@@ -47,7 +58,7 @@ fn checkout(cwd: &str) -> Option<(String, String, String)> {
     };
     let branch = git(&["symbolic-ref", "--quiet", "--short", "HEAD"])?;
     let remotes = git(&["remote", "-v"])?;
-    let repo = remotes
+    let (_, repo, remote) = remotes
         .lines()
         .filter(|line| line.ends_with("(fetch)"))
         .filter_map(|line| {
@@ -55,12 +66,17 @@ fn checkout(cwd: &str) -> Option<(String, String, String)> {
             Some((
                 name != "origin",
                 repository(url.split_whitespace().next()?)?,
+                name.to_owned(),
             ))
         })
-        .min()?
-        .1;
+        .min()?;
     let head = git(&["rev-parse", "HEAD"]).unwrap_or_default();
-    Some((repo, branch.trim().into(), head.trim().into()))
+    Some(Checkout {
+        repo,
+        remote,
+        branch: branch.trim().into(),
+        head: head.trim().into(),
+    })
 }
 
 enum Fetched {
@@ -89,22 +105,18 @@ fn fetch(repo: &str, branches: &[&str]) -> Fetched {
         );
     }
     let query = format!("query({args}){{repository(owner:$owner,name:$name){{{fields}}}}}");
-    let Ok(mut child) = Command::new("gh")
-        .args(["api", "graphql", "--hostname", "github.com", "--input", "-"])
-        .env("GH_PROMPT_DISABLED", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-    else {
-        return Fetched::NoAccess;
-    };
-    let _ = writeln!(
-        child.stdin.take().unwrap(),
-        "{}",
-        json!({"query":query,"variables":vars})
-    );
-    let Ok(output) = child.wait_with_output() else {
-        return Fetched::Failed;
+    graphql(&query, vars)
+}
+
+/// Runs one query on a repository and returns that repository.
+fn graphql(query: &str, vars: Value) -> Fetched {
+    let mut gh = Command::new("gh");
+    gh.args(["api", "graphql", "--hostname", "github.com", "--input", "-"]);
+    let input = json!({"query":query,"variables":vars}).to_string() + "\n";
+    let output = match actions::run(gh, &input) {
+        Ok(output) => output,
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => return Fetched::Failed,
+        Err(_) => return Fetched::NoAccess,
     };
     // gh exits 4 when it needs a sign-in.
     if output.status.code() == Some(4) {
@@ -114,7 +126,10 @@ fn fetch(repo: &str, branches: &[&str]) -> Fetched {
         Ok(mut response) if output.status.success() => {
             Fetched::Data(response["data"]["repository"].take())
         }
-        _ => Fetched::Failed,
+        _ => {
+            eprint!("{}", String::from_utf8_lossy(&output.stderr));
+            Fetched::Failed
+        }
     }
 }
 
@@ -185,7 +200,10 @@ fn record(status: &mut Status, pane: &str, repo: &str, branch: &str, pr: &Value)
 fn labels(panes: &[(String, String, String)]) -> Status {
     let mut repos = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
     for (id, cwd, _) in panes {
-        if let Some((repo, branch, head)) = checkout(cwd) {
+        if let Some(Checkout {
+            repo, branch, head, ..
+        }) = checkout(cwd)
+        {
             repos
                 .entry(repo)
                 .or_default()
@@ -238,18 +256,57 @@ const ANSWERED: &str = "../../github-answered.json";
 
 fn main() -> io::Result<()> {
     // Clone with close-on-exec so git and gh never inherit the bus.
-    let mut stream = unsafe { UnixStream::from_raw_fd(3) }.try_clone()?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut rpc = |method: &str, params: Value| -> io::Result<Value> {
+    let stream = unsafe { UnixStream::from_raw_fd(3) }.try_clone()?;
+    let reader = BufReader::new(stream.try_clone()?);
+    let stream = Arc::new(Mutex::new(stream));
+    let local = Arc::new(Mutex::new(BTreeMap::<String, String>::new()));
+    let refresh = Arc::new(AtomicBool::new(false));
+    let (replies, answers) = mpsc::channel();
+    {
+        let (stream, local, refresh) = (stream.clone(), local.clone(), refresh.clone());
+        // A person's call arrives between replies and can take a while, so each has a thread.
+        std::thread::spawn(move || {
+            for line in reader.lines().map_while(Result::ok) {
+                let call = match serde_json::from_str::<Value>(&line) {
+                    Ok(mut value) if !value["extension_call"].is_null() => {
+                        value["extension_call"].take()
+                    }
+                    _ if replies.send(line).is_ok() => continue,
+                    _ => return,
+                };
+                let (stream, refresh) = (stream.clone(), refresh.clone());
+                let pane = call["params"]["pane"].as_str().unwrap_or_default();
+                let cwd = local.lock().unwrap().get(pane).cloned();
+                std::thread::spawn(move || {
+                    let method = call["method"].as_str().unwrap_or_default();
+                    let done = cwd
+                        .ok_or_else(|| "This pane is not on this computer.".to_string())
+                        .and_then(|cwd| actions::call(method, &call["params"], &cwd));
+                    if matches!(method, "github.create" | "github.merge") {
+                        refresh.store(true, Ordering::Relaxed);
+                    }
+                    let reply = match done {
+                        Ok(result) => json!({"id":call["id"],"result":result}),
+                        Err(error) => json!({"id":call["id"],"error":error}),
+                    };
+                    let _ = writeln!(
+                        stream.lock().unwrap(),
+                        "{}",
+                        json!({"extension_reply":reply})
+                    );
+                });
+            }
+        });
+    }
+    let rpc = |method: &str, params: Value| -> io::Result<Value> {
         writeln!(
-            stream,
+            stream.lock().unwrap(),
             "{}",
             json!({"jsonrpc":"2.0","id":1,"method":method,"params":params})
         )?;
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
+        let line: String = answers
+            .recv()
+            .map_err(|_| io::Error::from(io::ErrorKind::UnexpectedEof))?;
         let mut reply: Value = serde_json::from_str(&line)?;
         if reply.get("error").is_some()
             && !matches!(
@@ -263,7 +320,10 @@ fn main() -> io::Result<()> {
     };
     // Registering reports this extension as running, so the cursor comes first.
     let mut cursor = rpc("events.subscribe", json!({"filter":"asks"}))?["cursor"].clone();
-    rpc("extension.register", json!({"name":"github","methods":[]}))?;
+    rpc(
+        "extension.register",
+        json!({"name":"github","methods":actions::METHODS}),
+    )?;
     let mut pending = BTreeMap::<String, (String, String, String)>::new();
     // Only acknowledged alerts survive reload. An unanswered ask must be restored.
     let mut answered: BTreeSet<(String, String, String)> = match fs::read(ANSWERED) {
@@ -298,6 +358,7 @@ fn main() -> io::Result<()> {
             .as_array()
             .into_iter()
             .flatten()
+            .filter(|p| p["ssh"].is_null())
             .filter_map(|p| {
                 Some((
                     p["id"].as_str()?.into(),
@@ -307,7 +368,11 @@ fn main() -> io::Result<()> {
             })
             .collect();
         panes.sort();
-        if previous != panes || Instant::now() >= due {
+        *local.lock().unwrap() = panes
+            .iter()
+            .map(|(id, cwd, _)| (id.clone(), cwd.clone()))
+            .collect();
+        if previous != panes || refresh.swap(false, Ordering::Relaxed) || Instant::now() >= due {
             let Status {
                 labels: mut next,
                 alerts,

@@ -61,6 +61,8 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M52 Linux | done | The server, desktop app, and extensions build, test, and package on Linux, and releases are built by CI. |
 | M53 Windows through WSL2 | done | A Windows desktop app runs panes in a WSL2 server through a stdio bridge. |
 | M54 GitHub | done | A GitHub extension labels each pane with its pull request and asks when checks fail. |
+| M55 Selected text | done | Selecting text in a pane offers Copy, Add to Chat, and Add to an agent. |
+| M56 GitHub actions | done | From a pane, a person creates or merges its pull request, hands failed checks to an agent, or starts work on an issue. |
 
 ## How to read this
 
@@ -1207,6 +1209,20 @@ Proof (2026-12-24). `CellCanvas.test.tsx` (popup, explicit copy, output around a
 - [x] Each agent on screen is offered by name, and choosing it pastes the text there without Enter and focuses that pane. A plain shell, an occupant, a pane with an open ask, and a held lease are not offered.
 - [x] The selection survives output elsewhere on the screen, the popup keeps its text when output moves the selection, and Escape closes the popup without reaching the program.
 - [x] In the real web UI on a real server, Copy, Add to Chat, and adding to an agent program in another pane work, recorded here.
+
+## M56 GitHub actions
+
+Status: done 2026-12-24. PRD section 7, "GitHub actions (M56)". Asked for by the user on 2026-12-24.
+
+Proof (2026-12-24). `a_view_method_needs_a_token_the_extension_never_sees` (token), `extensions/github/tests/actions.rs` (create, merge, refusals, failed checks, issue, a slow reply, on a real server with real git and stand-in `gh` and `ssh`), the unit tests in `extensions/github/src/actions.rs`, and `GitHub.test.tsx` (dialog, keyboard, handoffs without Enter). Real check in headless Chrome against public GitHub, reading only: the create form for cli/go-gh, its issue list, an issue opened as a worktree pane with the text unsent in Chat, and the failed checks and logs of microsoft/vscode pull request 354607, in dark, light, and at a phone's width. Then on a private scratch repository with a real GitHub Actions check, all from the real web UI: Push and create opened pull request 2, its failing check withheld Merge, the failed log's end was shown without control characters and added to Chat, a fixing push turned the check green, a squash merge landed on `main`, and choosing issue 1 opened a worktree pane on `issue-1-say-goodbye-too` from the merged `main` with the issue unsent in Chat. That run showed the dialog offering the squash-merged branch again. It now answers "#2 already merged this commit.", checked in the test and on the same repository.
+
+- [x] A method listed under `view_methods` is forwarded only with a view's token, which the extension never receives. A call without one is `Rejected`, and a 6 s reply still arrives.
+- [x] Create pushes the pane's branch without force and opens a pull request with the given title, description, base and draft state. The default branch, a branch without commits, an already merged commit, a fork, and a pane that moved on are refused with the reason, and nothing is pushed.
+- [x] Merge is offered and accepted only for a ready pull request with passing or no checks, uses a method the repository allows, and names the commit shown. A new commit, failing or pending checks, a draft, or a requested change is refused.
+- [x] Failed checks show each GitHub Actions log's end without control characters and can be copied, added to Chat, or added to an agent on screen, without Enter.
+- [x] Choosing an issue opens a worktree pane on a new branch from the fetched default branch and puts the issue's text in that pane's Chat draft, unsent.
+- [x] The button shows only on local panes while the extension runs, and the dialog works with the keyboard, in dark and light, and at a phone's width.
+- [x] On a real GitHub repository, all four actions work from the real web UI, recorded here.
 
 ## Complaint record
 

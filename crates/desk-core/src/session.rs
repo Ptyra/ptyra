@@ -272,6 +272,27 @@ impl Session {
             Ok(())
         })
     }
+    /// A person's GitHub action (M56), to run off any lock like `extension`.
+    pub fn github(
+        &self,
+        action: &str,
+        mut params: Value,
+    ) -> Result<impl FnOnce() -> Result<Value> + Send + 'static> {
+        if !params.is_object() {
+            return Err(Error::other("Invalid GitHub action"));
+        }
+        let method = format!("github.{action}");
+        let loc = self.location.clone();
+        params["client"] = json!(self.client);
+        params["token"] = json!(self.token);
+        Ok(move || {
+            let mut rpc = Rpc::connect(&loc)?;
+            rpc.0
+                .get_ref()
+                .set_read_timeout(Some(Duration::from_secs(65)))?;
+            rpc.call(&method, params)
+        })
+    }
     pub fn create_tab(&self) -> Result<String> {
         let mut rpc = self.rpc.lock().unwrap();
         let tab = rpc.call("tab.create", json!({}))?;
@@ -303,13 +324,14 @@ impl Session {
         direction: &str,
         ssh: Option<&str>,
         branch: Option<&str>,
+        base: Option<&str>,
     ) -> Result<String> {
         let mut params = json!({"pane": pane, "direction": direction});
         if let Some(dest) = ssh {
             params["ssh"] = json!([dest]);
         }
         let reply = if let Some(branch) = branch {
-            params["worktree"] = json!({"branch":branch});
+            params["worktree"] = json!({"branch":branch,"base":base});
             let mut rpc = Rpc::connect(&self.location)?;
             rpc.0
                 .get_mut()

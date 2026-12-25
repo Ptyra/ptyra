@@ -20,24 +20,56 @@ use std::{
 #[derive(Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase")]
 enum CommandKind {
-    Rename { kind: String, id: String, title: String },
-    Borders { save: Option<desk_core::Borders> },
+    Rename {
+        kind: String,
+        id: String,
+        title: String,
+    },
+    Borders {
+        save: Option<desk_core::Borders>,
+    },
     OpenTile,
     CloseTile,
     Focus,
-    Scroll { rows: u16, delta: i32 },
-    Wheel { row: u16, col: u16, lines: i32 },
-    SendKeys { keys: String },
-    Paste { text: String },
-    Answer { id: String, choice: String },
-    Resize { rows: u16, cols: u16 },
-    Split { direction: String, ssh: Option<String>, branch: Option<String> },
+    Scroll {
+        rows: u16,
+        delta: i32,
+    },
+    Wheel {
+        row: u16,
+        col: u16,
+        lines: i32,
+    },
+    SendKeys {
+        keys: String,
+    },
+    Paste {
+        text: String,
+    },
+    Answer {
+        id: String,
+        choice: String,
+    },
+    Resize {
+        rows: u16,
+        cols: u16,
+    },
+    Split {
+        direction: String,
+        ssh: Option<String>,
+        branch: Option<String>,
+        base: Option<String>,
+    },
     ClosePane,
     Zoom,
     CreateTab,
-    SearchBlocks { query: String },
+    SearchBlocks {
+        query: String,
+    },
     Extensions,
-    ExtensionEvents { since: Option<u64> },
+    ExtensionEvents {
+        since: Option<u64>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -106,7 +138,9 @@ fn main() -> Result<()> {
     }
     let listener = match TcpListener::bind((address.as_str(), 0)) {
         Ok(listener) => listener,
-        Err(error) if address != "127.0.0.1" && error.kind() == std::io::ErrorKind::AddrNotAvailable => {
+        Err(error)
+            if address != "127.0.0.1" && error.kind() == std::io::ErrorKind::AddrNotAvailable =>
+        {
             eprintln!("Tailscale address unavailable. Using loopback.");
             TcpListener::bind(("127.0.0.1", 0))?
         }
@@ -141,9 +175,13 @@ fn hold_registration() {
             held = register_view().ok();
             continue;
         };
-        let disabled = list["extensions"].as_array().into_iter().flatten().any(|row| {
-            row["name"] == "browser" && (row["enabled"] == false || row["installed"] == false)
-        });
+        let disabled = list["extensions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|row| {
+                row["name"] == "browser" && (row["enabled"] == false || row["installed"] == false)
+            });
         if disabled {
             std::process::exit(0);
         }
@@ -232,7 +270,10 @@ fn serve_client(mut stream: TcpStream, key: &str, host: &str, ui: &Path) -> Resu
         let accept = sha1::base64(&sha1::sha1(
             format!(
                 "{}258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
-                headers.get("sec-websocket-key").cloned().unwrap_or_default()
+                headers
+                    .get("sec-websocket-key")
+                    .cloned()
+                    .unwrap_or_default()
             )
             .as_bytes(),
         ));
@@ -316,17 +357,36 @@ fn websocket_session(stream: TcpStream) -> Result<()> {
         let slow = match request["method"].as_str() {
             Some("extension") => {
                 let session = tiles.values().next();
-                let change = session.ok_or_else(|| Error::other("no session")).and_then(|session| {
-                    session.extension(
-                        request["action"].as_str().unwrap_or(""),
-                        request["name"].as_str().unwrap_or(""),
-                    )
-                });
-                Some(Box::new(move || change?().map(|()| Value::Null)) as Box<dyn FnOnce() -> Result<Value> + Send>)
+                let change =
+                    session
+                        .ok_or_else(|| Error::other("no session"))
+                        .and_then(|session| {
+                            session.extension(
+                                request["action"].as_str().unwrap_or(""),
+                                request["name"].as_str().unwrap_or(""),
+                            )
+                        });
+                Some(Box::new(move || change?().map(|()| Value::Null))
+                    as Box<dyn FnOnce() -> Result<Value> + Send>)
+            }
+            Some("github") => {
+                let session = tiles.values().next();
+                let action =
+                    session
+                        .ok_or_else(|| Error::other("no session"))
+                        .and_then(|session| {
+                            session.github(
+                                request["action"].as_str().unwrap_or(""),
+                                request["params"].clone(),
+                            )
+                        });
+                Some(Box::new(move || action?()) as _)
             }
             Some("openExtension") => {
                 let name = request["name"].as_str().unwrap_or("").to_owned();
-                Some(Box::new(move || desk_core::open_extension(&location(), &name).map(Value::String)) as _)
+                Some(Box::new(move || {
+                    desk_core::open_extension(&location(), &name).map(Value::String)
+                }) as _)
             }
             _ => None,
         };
@@ -341,7 +401,9 @@ fn websocket_session(stream: TcpStream) -> Result<()> {
             });
             continue;
         }
-        if request["method"] == "complete" || request["method"] == "chatAction" || request["method"] == "cancel"
+        if request["method"] == "complete"
+            || request["method"] == "chatAction"
+            || request["method"] == "cancel"
         {
             let emit = emit.clone();
             thread::spawn(move || {
@@ -373,7 +435,11 @@ fn websocket_session(stream: TcpStream) -> Result<()> {
     Ok(())
 }
 
-fn open(tiles: &mut Tiles, target: Option<&str>, emit: &(impl Fn(Value) -> Result<()> + Clone + Send + 'static)) -> Result<()> {
+fn open(
+    tiles: &mut Tiles,
+    target: Option<&str>,
+    emit: &(impl Fn(Value) -> Result<()> + Clone + Send + 'static),
+) -> Result<()> {
     let session = Session::attach(&location())?;
     let pane = if let Some(id) = target {
         session.show(id)?;
@@ -454,7 +520,9 @@ fn run(
         Focus | OpenTile if !tiles.contains_key(&pane) => open(tiles, Some(&pane), emit)?,
         _ => {}
     }
-    let session = tiles.get(&pane).ok_or_else(|| Error::other("tile closed"))?;
+    let session = tiles
+        .get(&pane)
+        .ok_or_else(|| Error::other("tile closed"))?;
     match command {
         OpenTile => (),
         Focus => session.focus()?,
@@ -464,15 +532,30 @@ fn run(
         Paste { text } => session.paste(&text)?,
         Answer { id, choice } => session.answer(&id, &choice)?,
         Resize { rows, cols } => session.resize(rows, cols)?,
-        Split { direction, ssh, branch } => {
+        Split {
+            direction,
+            ssh,
+            branch,
+            base,
+        } => {
             return session
-                .split(&pane, &direction, ssh.as_deref(), branch.as_deref())
+                .split(
+                    &pane,
+                    &direction,
+                    ssh.as_deref(),
+                    branch.as_deref(),
+                    base.as_deref(),
+                )
                 .map(Value::String)
         }
         ClosePane => session.close_pane(&pane)?,
         Zoom => session.zoom(&pane)?,
         SearchBlocks { query } => return Ok(json!(session.search_pane(&pane, &query)?)),
-        CloseTile | CreateTab | Rename { .. } | Borders { .. } | Extensions
+        CloseTile
+        | CreateTab
+        | Rename { .. }
+        | Borders { .. }
+        | Extensions
         | ExtensionEvents { .. } => unreachable!(),
     }
     Ok(Value::Null)

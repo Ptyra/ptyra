@@ -66,6 +66,17 @@ Inside a Git repository, choose **Pane** > **Split right in worktree** or **Spli
 
 Use this to let two agents work on the same repository without touching each other's files. Closing the pane leaves the checkout and the branch in place. Remove them with `git worktree remove` when you are done.
 
+## GitHub from a pane
+
+Install the `github` extension from the Extensions page and sign in with `gh auth login`. Each pane on this computer then has a **GitHub** button in its header. It opens that pane's branch:
+
+- **Create a pull request.** Check the title, description and base branch, then press **Push and create**. ptyra pushes your commits, never by force, and opens the pull request. Uncommitted changes stay where they are.
+- **Merge.** When the checks have passed and GitHub says it is ready, pick how to merge and press **Merge**. ptyra merges only the commit it showed you, and leaves the branch in place.
+- **Send failed checks to an agent.** Press **Show what failed** to read the end of each failed GitHub Actions log, then **Add to Chat** or **Add to** an agent on screen. You press Enter.
+- **Start from an issue.** Under **Issues**, choose one to open a new worktree pane on its own branch, started from the latest default branch. The issue's text waits in that pane's Chat box, unsent. This one needs room for another pane in the tab.
+
+Only you can press these. An agent in a pane cannot use them through ptyra, though it can still run `gh` itself. Pull requests from a fork are not supported yet: open those on github.com.
+
 ## Chat
 
 Chat follows the active pane. Pick a destination from the menu at the top of the panel:

@@ -111,8 +111,8 @@ export function createTauriSource(): PtyraSource {
     resize(pane, rows, cols) {
       return invoke("resize", { pane, rows, cols });
     },
-    split(pane, direction, ssh, branch) {
-      return invoke<string>("split", { pane, direction, ssh: ssh ?? null, branch: branch ?? null });
+    split(pane, direction, ssh, branch, base) {
+      return invoke<string>("split", { pane, direction, ssh: ssh ?? null, branch: branch ?? null, base: base ?? null });
     },
     closePane(pane) {
       return invoke("close_pane", { pane });
@@ -135,6 +135,7 @@ export function createTauriSource(): PtyraSource {
     extensions: () => invoke("extensions"),
     extension: (action, name) => invoke("extension", { action, name }),
     extensionEvents: (since) => invoke("extension_events", { since }),
+    github: (action, params) => invoke("github", { action, params }),
     openExtension: (name) => invoke("open_extension", { name }),
     restart() {
       return invoke("restart");

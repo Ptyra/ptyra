@@ -98,8 +98,8 @@
     },
     {
       "name": "github",
-      "version": "0.1.0",
-      "description": "Show pull requests and checks on panes. Install gh and run gh auth login to sign in.",
+      "version": "0.2.0",
+      "description": "Pull requests, checks and issues on your panes. Install gh and run gh auth login to sign in.",
       "kind": "service",
       "platforms": {
         "macos-aarch64": {

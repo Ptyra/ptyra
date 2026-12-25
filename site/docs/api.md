@@ -130,6 +130,7 @@ rpc pane.split '{"pane":"p3","direction":"right"}'
 
 ```sh
 rpc pane.split '{"pane":"p3","direction":"below","worktree":{"branch":"fix-login"}}'   # in a new Git worktree
+rpc pane.split '{"pane":"p3","direction":"below","worktree":{"branch":"fix-signup","base":"origin/main"}}'   # started from a fetched branch
 rpc pane.create '{"cwd":"/Users/you/web"}'                                             # in the current tab
 rpc pane.create '{"ssh":["-p","2222","dev@build-box"]}'                                # over ssh, with integration
 rpc pane.rename '{"pane":"p4","title":"tests"}'

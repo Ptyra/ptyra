@@ -201,7 +201,8 @@ impl Gate {
             return Ok(text.as_bytes().to_vec());
         }
         let mut bytes = b"\x1b[200~".to_vec();
-        bytes.extend_from_slice(text.as_bytes());
+        // An escape in the text could end the paste early and turn the rest into typing.
+        bytes.extend(text.bytes().filter(|&byte| byte != 0x1b));
         bytes.extend_from_slice(b"\x1b[201~");
         Ok(bytes)
     }

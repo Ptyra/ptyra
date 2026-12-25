@@ -13,6 +13,7 @@ import { Switcher } from "./Switcher.tsx";
 import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
 import { agentCli, canSplit, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
+import { GitHub } from "./GitHub.tsx";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { Extensions } from "./Extensions.tsx";
@@ -48,6 +49,8 @@ export function App({
   const [section, setSection] = useState(0);
   const [chat, setChat] = useState(() => localStorage.getItem("ptyra.chat.hidden") !== "yes");
   const [quote, setQuote] = useState<Quote>();
+  const [github, setGithub] = useState(false);
+  const [githubPane, setGithubPane] = useState<string | null>(null);
   const [sizes, setSizes] = useState(() => [216, 288, 156].map((fallback,i) =>
     Number(localStorage.getItem("ptyra.size." + i)) || fallback));
   const [settings, setSettings] = useState(false);
@@ -119,6 +122,29 @@ export function App({
       if (live) setColors(loadBorders(saved));
     }).catch(() => { if (live) setNotice("Could not load border colors"); });
     return () => { live = false; };
+  }, [source, status.server]);
+
+  // The header's GitHub button comes and goes with the extension that serves it.
+  useEffect(() => {
+    if (status.server !== "running" || !source.extensionEvents || !source.github) return;
+    let cursor: number | undefined;
+    let live = true;
+    const tick = async () => {
+      try {
+        const page = await source.extensionEvents!(cursor);
+        const changed = cursor === undefined || !!page.events?.length;
+        cursor = page.cursor;
+        const rows = page.snapshot?.extensions ?? (changed ? (await source.extensions?.())?.extensions : undefined);
+        if (live && rows) setGithub(rows.some(row => row.claimed.includes("github.status")));
+      } catch { /* The status line already says when the server is gone. */ }
+    };
+    void tick();
+    const timer = window.setInterval(() => void tick(), 2000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      setGithub(false);
+    };
   }, [source, status.server]);
 
   useEffect(() => {
@@ -353,7 +379,7 @@ export function App({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (settings || extensions || rename || !event.metaKey) {
+      if (settings || extensions || rename || githubPane || !event.metaKey) {
         return;
       }
       if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
@@ -416,7 +442,7 @@ export function App({
 
   useEffect(() => {
     return source.onMenu?.((payload) => {
-      if (settings || extensions || rename) return;
+      if (settings || extensions || rename || githubPane) return;
       const slot = slotOf(focusedRef.current);
       if ((payload === "work-right" || payload === "work-down") && slot) {
         openSplit(slot, payload === "work-right" ? "right" : "below", true);
@@ -438,7 +464,7 @@ export function App({
         setSwitcherOpen((open) => !open);
       }
     });
-  }, [source, tiles, shownBySlot, blocks, settings, rename]);
+  }, [source, tiles, shownBySlot, blocks, settings, rename, githubPane]);
 
   // A destination is remembered once a shell there reports its host (OSC 7), so a typo or
   // an offline machine is not kept. A pane that ends first gets a notice: its tile closes
@@ -563,6 +589,27 @@ export function App({
   // The program reading this pane's keys. An occupant is a separate process: its pane may be at a shell prompt.
   const agentIn = (id: string) => paneOf(tree, id)?.agent?.name
     ?? agentCli(blocks.find(b => b.pane === id && b.state === "running")?.command);
+  const startIssue = async (pane: string, number: number) => {
+    const slot = slotOf(pane);
+    const direction = (["right", "below"] as const).find(way => slot && canSplit(tabOf(tree, slot)?.tiles, slot, way));
+    if (slot !== pane) throw new Error("Open this pane in a tile of its own first.");
+    if (!direction) throw new Error("This tab is full. Close a pane or use another tab.");
+    const issue = await source.github!<{ branch: string; base: string; text: string }>("issue", { pane, number });
+    let made: string;
+    try {
+      made = await source.split(pane, direction, undefined, issue.branch, issue.base);
+    } catch {
+      throw new Error("Could not create the worktree " + issue.branch + ". It may already exist.");
+    }
+    openedRef.current.add(made);
+    await source.openTile(made);
+    focusShown(made);
+    if (!narrow && layout.includes("Chat")) {
+      localStorage.setItem("ptyra.chat.hidden", "no");
+      setChat(true);
+    }
+    setQuote({ pane: made, text: issue.text, quiet: true });
+  };
   const selectionActions = (from: string): SelectionAction[] => {
     const actions: SelectionAction[] = [];
     if (!narrow && layout.includes("Chat")) actions.push({ label: "Add to Chat", run: text => {
@@ -591,7 +638,7 @@ export function App({
 
   return (
     <>
-    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={settings || extensions || !!rename}>
+    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={settings || extensions || !!rename || !!githubPane}>
       <TopBar
         onRename={setRename}
         onSettings={() => { setSection(0); setSettings(true); }}
@@ -654,6 +701,7 @@ export function App({
                 void source.focus(pane);
               }}
               onSplit={openSplit}
+              onGitHub={github ? setGithubPane : undefined}
               onZoom={zoomPane}
               onClose={requestClose}
               onAnswer={(pane, id, choice) => void source.answer(pane, id, choice)}
@@ -740,6 +788,8 @@ export function App({
     {settings && (
       <BorderSettings start={section} source={source} onLaunch={async pane => { await source.openTile(pane); focusShown(pane); }} colors={colors} preview={setColors} save={source.borders} close={() => setSettings(false)} />
     )}
+    {githubPane && <GitHub key={githubPane} source={source} pane={githubPane} actions={selectionActions(githubPane)}
+      onIssue={number => startIssue(githubPane, number)} close={() => setGithubPane(null)} />}
     {extensions && <Extensions source={source} colors={colors} close={() => setExtensions(false)} />}
     </>
   );

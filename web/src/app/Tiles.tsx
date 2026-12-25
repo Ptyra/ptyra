@@ -40,6 +40,7 @@ export function Tiles({
   onZoom,
   onClose,
   onAnswer,
+  onGitHub,
 }: {
   onRename: (target: RenameTarget) => void;
   source: PtyraSource;
@@ -57,6 +58,7 @@ export function Tiles({
   onZoom: (pane: string) => void;
   onClose: (pane: string) => void;
   onAnswer: (pane: string, askId: string, choice: string) => void;
+  onGitHub?: (pane: string) => void;
 }) {
   const { tab, slots, zoomed } = slotsFor(tree, focused, shownBySlot);
   const tiles = tab?.tiles ?? undefined;
@@ -112,6 +114,7 @@ export function Tiles({
               onSplit={(direction) => onSplit(slot, direction)}
               onZoom={() => onZoom(shown)}
               onClose={() => onClose(shown)}
+              onGitHub={onGitHub && pane?.cwd && !pane.ssh ? () => onGitHub(shown) : undefined}
             />
             {ask ? (
               <AskBanner ask={ask} onAnswer={(id, choice) => onAnswer(shown, id, choice)} />

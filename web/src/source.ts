@@ -91,7 +91,7 @@ export interface PtyraSource {
   answer(pane: string, askId: string, choice: string): Promise<void>;
   focus(pane: string): Promise<void>;
   resize(pane: string, rows: number, cols: number): Promise<void>;
-  split(pane: string, direction: string, ssh?: string, branch?: string): Promise<string>;
+  split(pane: string, direction: string, ssh?: string, branch?: string, base?: string): Promise<string>;
   closePane(pane: string): Promise<void>;
   zoom(pane: string): Promise<void>;
   recentDestinations(): Promise<string[]>;
@@ -101,6 +101,8 @@ export interface PtyraSource {
   extensions?(): Promise<{ extensions: ExtensionRow[] }>;
   extension?(action: "install" | "uninstall" | "enable" | "disable" | "reload", name: string): Promise<void>;
   extensionEvents?(since?: number): Promise<{ cursor: number; events?: { id: number }[]; snapshot?: { extensions: ExtensionRow[] } }>;
+  /** A person's action through the GitHub extension (M56). */
+  github?<T>(action: "status" | "create" | "merge" | "failures" | "issues" | "issue", params: { pane: string } & Record<string, unknown>): Promise<T>;
   openExtension?(name: string): Promise<string>;
   restart?(): Promise<void>;
   /** Enables the app menu's split items (desktop only). */

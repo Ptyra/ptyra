@@ -45,7 +45,8 @@ pub fn install(socket: &str, name: &str, executable: &str) {
     );
     assert!(!reply.contains("\"error\""), "{reply}");
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(15) {
+    // macOS scans each newly copied program before its first run, for a minute or more.
+    while start.elapsed() < Duration::from_secs(300) {
         let listed = rpc_account(socket, "extension.list", "{}", account.as_deref());
         if listed.contains(&format!("\"name\":\"{name}\""))
             && listed.contains(if name == "window" {
@@ -58,7 +59,10 @@ pub fn install(socket: &str, name: &str, executable: &str) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("{name} did not start");
+    panic!(
+        "{name} did not start: {}",
+        rpc_account(socket, "extension.list", "{}", account.as_deref())
+    );
 }
 
 fn account_of(socket: &str) -> Option<String> {

@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-pub fn add(cwd: &Path, branch: &str) -> Option<PathBuf> {
+/// `base` is a remote-tracking branch, such as `origin/main`, to start a new branch from.
+pub fn add(cwd: &Path, branch: &str, base: Option<&str>) -> Option<PathBuf> {
     let run = |args: &[&str]| {
         Command::new("git")
             .current_dir(cwd)
@@ -68,7 +69,26 @@ pub fn add(cwd: &Path, branch: &str) -> Option<PathBuf> {
     if git(&["show-ref", "--verify", "--quiet", &reference]).is_some() {
         git(&["worktree", "add", "--", dest, branch])?;
     } else {
-        git(&["worktree", "add", "-b", branch, "--", dest, "HEAD"])?;
+        let start = match base {
+            Some(base) => {
+                let base = format!("refs/remotes/{base}");
+                git(&["check-ref-format", &base])?;
+                git(&["show-ref", "--verify", "--quiet", &base])?;
+                base
+            }
+            None => "HEAD".into(),
+        };
+        // Tracking the base would aim a later `git push` at it.
+        git(&[
+            "worktree",
+            "add",
+            "--no-track",
+            "-b",
+            branch,
+            "--",
+            dest,
+            &start,
+        ])?;
     }
     Some(path)
 }
@@ -97,20 +117,32 @@ fn sibling_worktrees_and_filter_rejection() {
     };
     git(&["init"]);
     git(&["commit", "--allow-empty", "-m", "initial"]);
-    let first = add(&repo, "first").unwrap();
-    let second = add(&first, "second").unwrap();
+    let first = add(&repo, "first", None).unwrap();
+    let second = add(&first, "second", None).unwrap();
     assert_eq!(
         second,
         base.canonicalize().unwrap().join("repo.worktrees/second")
     );
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&["commit", "--allow-empty", "-m", "local work"]);
+    let issue = add(&first, "issue-1", Some("origin/main")).unwrap();
+    let count = Command::new("git")
+        .current_dir(&issue)
+        .args(["rev-list", "--count", "HEAD"])
+        .output()
+        .unwrap();
+    assert_eq!(count.stdout, b"1\n", "starts at the base, not at HEAD");
+    for bad in ["origin/none", "../heads/first", "-x"] {
+        assert!(add(&repo, "bad", Some(bad)).is_none(), "{bad}");
+    }
     let global = base.join("global.gitconfig");
     std::fs::write(&global, "[filter \"lfs\"]\n\tsmudge = cat\n").unwrap();
     std::env::set_var("GIT_CONFIG_GLOBAL", &global);
-    let lfs = add(&repo, "lfs");
+    let lfs = add(&repo, "lfs", None);
     std::env::remove_var("GIT_CONFIG_GLOBAL");
     assert!(lfs.is_some(), "a global filter must not block a worktree");
     git(&["config", "filter.x.smudge", "cat"]);
-    assert!(add(&repo, "filtered").is_none());
+    assert!(add(&repo, "filtered", None).is_none());
     assert!(!base.join("repo.worktrees/filtered").exists());
     std::fs::remove_dir_all(base).unwrap();
 }

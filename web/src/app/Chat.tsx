@@ -3,8 +3,8 @@ import type { ChatFile, ChatMessage, Provider, PtyraSource } from "../source.ts"
 
 type DraftFile = ChatFile & { data: string };
 type Thread = { selection?: string; quoted?: boolean; draft: string; files: DraftFile[]; loaded?: boolean; messages: ChatMessage[]; busy?: boolean; request?: string; error?: string };
-/** Text selected in a pane. A new object is a new request. */
-export type Quote = { pane: string; text: string };
+/** Text for a pane's draft. A new object is a new request, and a quiet one leaves the keyboard alone. */
+export type Quote = { pane: string; text: string; quiet?: boolean };
 const empty: Thread = { draft: "", files: [], messages: [] };
 export const providerId = (p: Provider) => JSON.stringify([p.name, p.base]);
 export const modelsOf = (p: Provider) => p.models.split(",").map(m => m.trim()).filter(Boolean);
@@ -99,6 +99,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
         quoted: true,
         draft: (was.draft && was.draft.trimEnd() + "\n\n") + fence + "\n" + quote.text + "\n" + fence + "\n" } };
     });
+    if (quote.quiet) return;
     // After the draft and a newly shown panel are on screen.
     const frame = requestAnimationFrame(() => {
       const node = box.current;

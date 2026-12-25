@@ -30,6 +30,7 @@ fn main() {
             "extensions",
             "extension",
             "extension_events",
+            "github",
             "open_extension",
             "rename",
             "get_panels",

@@ -1251,3 +1251,46 @@ html.light .chat { background: #fff; }
     border-radius: 5px;
   }
 }
+
+.dialog-back[data-testid="github"] .dialog { width: min(560px, calc(100vw - 24px)); box-sizing: border-box; max-height: min(680px, calc(100dvh - 24px)); }
+.dialog-back[data-testid="github"] h2 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 15px; }
+.dialog-back[data-testid="github"] h2 small { min-width: 0; overflow: hidden; color: #9ca9c2; font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.dialog-back[data-testid="github"] .settings-tabs .btn { flex: 1; margin: 0; }
+.github-body { display: flex; flex-direction: column; gap: 9px; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+.github-body a { color: inherit; }
+.github-body .search { width: 100%; min-width: 0; box-sizing: border-box; }
+.dialog .github-body label { flex-direction: column; align-items: stretch; gap: 4px; }
+.dialog .github-body .github-check { flex-direction: row; align-items: center; }
+.github-body textarea { resize: vertical; }
+.github-body ul { margin: 0; padding-left: 18px; }
+.github-body pre { flex: none; max-height: 220px; margin: 0; padding: 8px; overflow: auto; border-radius: 5px; background: #0d1323; color: #d6dae2; font-size: 11px; white-space: pre-wrap; }
+.github-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.github-row .btn { margin: 0; }
+.github-row select.search { flex: 1; width: auto; }
+.github-body > .btn { align-self: flex-start; margin: 0; }
+.github-warn { color: #e5b567; }
+.github-done, .github-checks.passing { color: #4ec98b; }
+.github-checks.failing { color: #ff6879; }
+.github-issues { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.github-issues button { flex: none; padding: 7px 6px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.github-issues button:is(:hover, :focus-visible) { background: #8394bb2e; }
+.github-issues button span { color: #9ca9c2; }
+html.light .github-warn { color: #8a5a00; }
+html.light :is(.github-done, .github-checks.passing) { color: #12734a; }
+html.light .github-checks.failing { color: #b3261e; }
+html.light :is(.github-issues button span, .dialog-back[data-testid="github"] h2 small) { color: #5b6475; }
+@media (width < 700px) {
+  .app .tile-btn.github-open { display: block; flex: none; padding: 7px 10px; }
+  .dialog-back[data-testid="github"] .dialog { min-width: 0; }
+}
+
+/* The names give way first, so every button stays on the header of a narrow tile. */
+.tile { container-type: inline-size; }
+.tile-header > :is(.tile-btn, .interrupt) { flex: none; }
+.tile-header > :is(.git-branch, .pane-ext-label, .tile-id) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-header > .tile-id { flex-shrink: 0.2; min-width: 2ch; }
+@container (width < 480px) {
+  .tile-header { gap: 4px; }
+  .tile-btn { text-transform: capitalize; }
+  .tile-header .wide, .tile-header > .tile-host { display: none; }
+}

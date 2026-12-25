@@ -25,6 +25,8 @@ pub struct PaneInfo {
     pub title: Option<String>,
     pub tab_title: Option<String>,
     pub cwd: Option<String>,
+    /// The destination of a pane the server started with ssh. Its `cwd` is not on this machine.
+    pub ssh: Option<String>,
     pub ended: bool,
     pub aborted: bool,
     pub tiles: Value,
@@ -490,6 +492,7 @@ impl Layout {
                     .find(|tab| tab.id == pane.tab)
                     .and_then(|tab| tab.title.clone()),
                 cwd: pane.cwd.clone(),
+                ssh: pane.ssh.as_ref().and_then(|args| args.last().cloned()),
                 ended: pane.ended,
                 aborted: pane.aborted,
                 tiles: self.tiles_value(&pane.tab),

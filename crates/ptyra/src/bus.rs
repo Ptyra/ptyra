@@ -108,6 +108,19 @@ struct View {
 /// Bytes of primary-screen text kept per pane for `view.search`.
 const PRIMARY_LOG_CAP: usize = 4 << 20;
 
+struct Claim {
+    owner: String,
+    /// Only a view's token may call it (M56).
+    view_only: bool,
+}
+
+/// A call on its way to the extension that claims its method.
+pub struct ExtCall {
+    pub owner: String,
+    pub request: Value,
+    pub timeout: Duration,
+}
+
 pub struct Bus {
     view_secret: String,
     layout: Layout,
@@ -137,7 +150,7 @@ pub struct Bus {
     state_dir: PathBuf,
     installed: HashMap<String, crate::extensions::Installed>,
     ext_state: HashMap<String, String>,
-    claims: HashMap<String, String>,
+    claims: HashMap<String, Claim>,
     labels: HashMap<String, Vec<Value>>,
     origin_fd3: Option<String>,
     origin_conn: u64,
@@ -256,10 +269,24 @@ impl Bus {
         std::mem::take(&mut self.ext_jobs)
     }
 
-    pub fn claimed_method(&self, request: &str) -> Option<String> {
-        let value: Value = serde_json::from_str(request).ok()?;
-        let method = value.get("method")?.as_str()?;
-        self.claims.get(method).cloned()
+    /// The call to forward when an extension claims this method, or the reply that refuses it.
+    pub fn claimed_call(&self, request: &str) -> Option<Result<ExtCall, String>> {
+        let mut request: Value = serde_json::from_str(request).ok()?;
+        let claim = self.claims.get(request.get("method")?.as_str()?)?;
+        if claim.view_only {
+            if !self.view_token_ok(&request["params"]) {
+                return Some(Err(rpc_error(&request["id"], "Rejected")));
+            }
+            // The extension must not learn a view's token.
+            let params = request["params"].as_object_mut()?;
+            params.remove("client");
+            params.remove("token");
+        }
+        Some(Ok(ExtCall {
+            owner: claim.owner.clone(),
+            request,
+            timeout: Duration::from_secs(if claim.view_only { 60 } else { 5 }),
+        }))
     }
 
     pub fn extension_disconnected(&mut self, name: &str) {
@@ -271,7 +298,7 @@ impl Bus {
     }
 
     pub fn extension_stopped(&mut self, name: &str) {
-        self.claims.retain(|_, owner| owner != name);
+        self.claims.retain(|_, claim| claim.owner != name);
         self.clear_extension_ui(name);
         self.registered.retain(|_, owner| owner != name);
     }
@@ -1819,6 +1846,7 @@ impl Bus {
             .as_str()
             .unwrap_or_default()
             .to_owned();
+        let base = params["worktree"]["base"].as_str().map(str::to_owned);
         let id = request["id"].clone();
         let source = if split || params.get("pane").is_some() {
             self.resolve(params).ok()
@@ -1839,7 +1867,7 @@ impl Bus {
             })
             .and_then(|pane| self.last_cwd(pane));
         Some(Box::new(move || {
-            let path = cwd.and_then(|cwd| crate::worktree::add(&cwd, &branch));
+            let path = cwd.and_then(|cwd| crate::worktree::add(&cwd, &branch, base.as_deref()));
             Box::new(move |bus| {
                 let Some(path) = path else {
                     return rpc_error(&id, "Rejected");
@@ -1904,7 +1932,7 @@ impl Bus {
                         .get(&pane.id)
                         .map(|live| live.agent_json())
                         .unwrap_or(Value::Null);
-                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "title": pane.title, "cwd": pane.cwd, "aborted": pane.aborted, "tiles": pane.tiles, "agent": agent})
+                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "title": pane.title, "cwd": pane.cwd, "ssh": pane.ssh, "aborted": pane.aborted, "tiles": pane.tiles, "agent": agent})
                 })
                 .collect::<Vec<_>>())),
             "pane.create" => {
@@ -2303,7 +2331,7 @@ impl Bus {
                 let claimed: Vec<&str> = self
                     .claims
                     .iter()
-                    .filter(|(_, owner)| *owner == &name)
+                    .filter(|(_, claim)| claim.owner == name)
                     .map(|(method, _)| method.as_str())
                     .collect();
                 json!({
@@ -2378,13 +2406,21 @@ impl Bus {
             if !prefixed && !crate::extensions::moved_method(method) {
                 return Err("Rejected");
             }
-            if self.claims.get(method).is_some_and(|owner| owner != name) {
+            if self
+                .claims
+                .get(method)
+                .is_some_and(|claim| claim.owner != name)
+            {
                 return Err("Rejected");
             }
         }
-        self.claims.retain(|_, owner| owner != name);
+        self.claims.retain(|_, claim| claim.owner != name);
         for method in &methods {
-            self.claims.insert(method.clone(), name.to_string());
+            let claim = Claim {
+                owner: name.to_string(),
+                view_only: manifest.view_methods.contains(method),
+            };
+            self.claims.insert(method.clone(), claim);
         }
         self.registered.insert(self.origin_conn, name.to_string());
         self.ext_state.insert(name.to_string(), "running".into());
@@ -2479,7 +2515,7 @@ impl Bus {
                     return Err("Rejected".into());
                 }
                 self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
-                self.claims.retain(|_, owner| owner != name);
+                self.claims.retain(|_, claim| claim.owner != name);
                 self.clear_extension_ui(name);
                 crate::extensions::uninstall(&self.state_dir, name)?;
                 self.installed.remove(name);
@@ -2513,7 +2549,7 @@ impl Bus {
                 item.enabled = false;
                 crate::extensions::save_state(&self.state_dir, &self.installed)?;
                 self.ext_jobs.push(ExtCmd::Stop(name.to_string()));
-                self.claims.retain(|_, owner| owner != name);
+                self.claims.retain(|_, claim| claim.owner != name);
                 self.clear_extension_ui(name);
                 self.ext_state.insert(name.to_string(), "disabled".into());
                 self.push("extensions", json!({"name": name, "state": "disabled"}));
@@ -2772,4 +2808,37 @@ fn an_extension_ask_leaves_the_prompt_usable() {
             assert_eq!(bus.open_asks().as_array().unwrap().len(), 1);
         }
     }
+}
+
+#[test]
+fn a_view_method_needs_a_token_the_extension_never_sees() {
+    let mut bus = Bus::open();
+    for (method, view_only) in [("x.act", true), ("x.read", false)] {
+        let owner = "x".to_string();
+        bus.claims.insert(method.into(), Claim { owner, view_only });
+    }
+    let attach = json!({"id":1,"method":"view.attach","params":{"secret":bus.view_secret()}});
+    let (view, _) = bus.call_from(&attach.to_string(), false, false, || true);
+    let view = serde_json::from_str::<Value>(&view).unwrap()["result"].clone();
+    let call = |method: &str, params: Value| {
+        bus.claimed_call(&json!({"id":2,"method":method,"params":params}).to_string())
+            .unwrap()
+    };
+    for params in [
+        Value::Null,
+        json!({}),
+        json!({"client":view["id"],"token":"guess"}),
+        json!({"client":"none","token":view["token"]}),
+    ] {
+        let refused = call("x.act", params).err().unwrap();
+        assert!(refused.contains("Rejected"), "{refused}");
+    }
+    let sent = call(
+        "x.act",
+        json!({"client":view["id"],"token":view["token"],"a":1}),
+    )
+    .ok()
+    .unwrap();
+    assert_eq!(sent.request["params"], json!({"a":1}));
+    assert!(call("x.read", json!({})).is_ok());
 }

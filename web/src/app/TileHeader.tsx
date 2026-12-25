@@ -14,6 +14,7 @@ export function TileHeader({
   onZoom,
   onClose,
   onTerminalKey,
+  onGitHub,
 }: {
   onRename: (target: RenameTarget) => void;
   pane: TreePane | undefined;
@@ -25,6 +26,7 @@ export function TileHeader({
   onZoom: () => void;
   onTerminalKey: (key: string) => void;
   onClose: () => void;
+  onGitHub?: () => void;
 }) {
   const agent = displayAgent(pane);
   const host = paneWhere(pane);
@@ -61,23 +63,29 @@ export function TileHeader({
         onMouseDown={event => event.preventDefault()} onClick={() => onTerminalKey("\x03")}>Ctrl+C</button>
       <button type="button" className="interrupt" aria-label="Return"
         onMouseDown={event => event.preventDefault()} onClick={() => onTerminalKey("\r")}>Return</button>
+      {onGitHub && (
+        <button type="button" className="tile-btn github-open" title="Pull request, checks and issues"
+          onMouseDown={event => event.preventDefault()} onClick={onGitHub}>GitHub</button>
+      )}
       <button
         type="button"
         className="tile-btn"
         title={canRight ? "Split right" : SPLIT_FULL}
+        aria-label="Split right"
         disabled={!canRight}
         onClick={() => onSplit("right")}
       >
-        Split right
+        <span className="wide">Split </span>right
       </button>
       <button
         type="button"
         className="tile-btn"
         title={canBelow ? "Split down" : SPLIT_FULL}
+        aria-label="Split down"
         disabled={!canBelow}
         onClick={() => onSplit("below")}
       >
-        Split down
+        <span className="wide">Split </span>down
       </button>
       <button type="button" className="tile-btn" title={zoomed ? "Unzoom" : "Zoom"} onClick={onZoom}>
         {zoomed ? "Unzoom" : "Zoom"}

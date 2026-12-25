@@ -1,7 +1,13 @@
 //! SHA-1 for the WebSocket accept key. Not used for anything else.
 
 pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h = [0x67452301u32, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let mut h = [
+        0x67452301u32,
+        0xEFCDAB89,
+        0x98BADCFE,
+        0x10325476,
+        0xC3D2E1F0,
+    ];
     let mut buf = data.to_vec();
     let bit_len = (data.len() as u64) * 8;
     buf.push(0x80);
