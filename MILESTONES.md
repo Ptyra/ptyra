@@ -1290,7 +1290,7 @@ Proof so far (2026-12-25). `web/src/app/Updates.test.tsx`, `stop_uses_the_listen
 - [x] A wrong signature, a failed download, or a failed replacement leaves the old app and every shell running and says so.
 - [x] A server of another version with the same protocol is offered a restart, and Later leaves it alone.
 - [x] The `.deb` and Windows apps open the release page and install nothing.
-- [ ] A `v*` tag publishes signed update packages and a `latest.json` that names them. A build with no key still works.
+- [ ] A `v*` tag publishes signed update packages and a `latest.json` that names them. Only a signing step on a runner that builds nothing reads the key.
 - [x] On a real Mac, an installed older app updates itself from a local test feed: the new app and the new server run and the panes are back, recorded here.
 
 ## Complaint record

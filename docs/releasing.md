@@ -2,7 +2,7 @@
 
 A `v*` tag builds every package and publishes a GitHub release. Pushing the tag is the release: there is no draft step.
 
-Store the private updater key in the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and keep a secure backup. The signing password is empty. Losing the key means installed apps can no longer verify new updates. Users would need a manual install to trust a new key. Only the package steps for `v*` tags use the secret. A missing key fails the release. Local and branch builds work without a key and produce no signed update packages.
+Store the private updater key in the GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY` and keep a secure backup. The signing password is empty. Losing the key means installed apps can no longer verify new updates. Users would need a manual install to trust a new key. Only the signing step of the publish job uses the secret, on a runner that builds nothing, so no build script can read it. A missing key fails the release. No package build needs the key.
 
 Copies through 0.1.6 have no updater. Install a newer package manually once.
 

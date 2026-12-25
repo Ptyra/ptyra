@@ -251,7 +251,7 @@ The app installs by itself on macOS and from an AppImage. From the `.deb` packag
 
 If the app opens and finds a running server of another version that still speaks its protocol, as after a new `.dmg` was dragged in by hand, it asks once per start to restart the server, with the same list and Restart and Later. Without that question the old server would keep running unseen. On Windows it does not ask.
 
-Only a person's click in the app starts an install or a server restart. Neither is on the command bus, and no client, agent, or extension can ask for one. The endpoint and the public key are fixed when the app is built. No setting, environment variable, or file changes them. The private key is a GitHub Actions secret used only for `v*` tags. A build without it makes a working app and no update package.
+Only a person's click in the app starts an install or a server restart. Neither is on the command bus, and no client, agent, or extension can ask for one. The endpoint and the public key are fixed when the app is built. No setting, environment variable, or file changes them. The private key is a GitHub Actions secret that only the signing step of a `v*` release reads, on a runner that builds nothing. No build needs it.
 
 ### Orca plugin (M41)
 

@@ -53,25 +53,16 @@ jobs:
             cargo test --workspace --locked --no-fail-fast -- --test-threads=2
           '
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: python3 scripts/release-extensions.py
-      - if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: |
-          [[ "$TAURI_SIGNING_PRIVATE_KEY" =~ [^[:space:]] ]] || { echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY"; exit 1; }
+          python3 scripts/release-extensions.py
           npm --prefix apps/desktop run package
-      - if: startsWith(github.ref, 'refs/tags/v')
-        run: |
           cd target/release/bundle
           arch=$(uname -m)
           if [ "$RUNNER_OS" = Linux ]; then
             cp deb/*.deb "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.deb"
             cp appimage/*.AppImage "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.AppImage"
-            cp appimage/*.AppImage.sig "$GITHUB_WORKSPACE/release/ptyra-linux-$arch.AppImage.sig"
           else
-            cp macos/*.app.tar.gz "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.app.tar.gz"
-            cp macos/*.app.tar.gz.sig "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.app.tar.gz.sig"
+            COPYFILE_DISABLE=1 tar --no-xattrs -czf "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.app.tar.gz" -C macos ptyra.app
             cp dmg/*.dmg "$GITHUB_WORKSPACE/release/ptyra-macos-$arch.dmg"
           fi
       - if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
@@ -89,8 +80,6 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     uses: ./.github/workflows/windows.yml
-    secrets:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, windows]
@@ -103,6 +92,19 @@ jobs:
         with:
           merge-multiple: true
           path: release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm --prefix apps/desktop ci --ignore-scripts
+      # The only step that sees the key. This runner builds nothing, so no dependency's build code can read it.
+      - run: |
+          [[ "$TAURI_SIGNING_PRIVATE_KEY" =~ [^[:space:]] ]] || { echo "::error::Missing TAURI_SIGNING_PRIVATE_KEY"; exit 1; }
+          for file in release/*.app.tar.gz release/*.AppImage release/*.msi; do
+            node apps/desktop/node_modules/@tauri-apps/cli/tauri.js signer sign "$file" > /dev/null
+          done
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
       - run: |
           python3 scripts/release-updates.py
           cd release
