@@ -87,6 +87,7 @@ export function App({
   const [split, setSplit] = useState<{ slot: string; direction: "right" | "below"; worktree: boolean } | null>(null);
   const [destinations, setDestinations] = useState<string[]>([]);
   const [splitError, setSplitError] = useState<string | null>(null);
+  const [closeTabId, setCloseTabId] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -281,6 +282,11 @@ export function App({
   }, [tree, blocked, down, source, shownBySlot]);
 
   const shown = focused;
+  const tabs = tree.flatMap(node => node.tabs).filter(tab => tab.panes.length > 0);
+  const closingTab = tabs.find(tab => tab.id === closeTabId);
+  useEffect(() => {
+    if (!closingTab) setCloseTabId(null);
+  }, [closingTab]);
   const tab = tabOf(tree, shown);
   const tiles = tab?.tiles ?? undefined;
   const slotOf = (pane: string | undefined) => {
@@ -333,6 +339,26 @@ export function App({
     focusShown(pane);
   };
   showPaneRef.current = showPane;
+
+  const closeTab = async () => {
+    setCloseTabId(null);
+    if (!closingTab || blocked || down) return;
+    const index = tabs.indexOf(closingTab);
+    const neighbor = tabs[index + 1] ?? tabs[index - 1];
+    if (!neighbor) {
+      setNotice("Cannot close the last tab.");
+      return;
+    }
+    if (closingTab === tab) showPane(neighbor.panes[0].id);
+    for (const pane of closingTab.panes) {
+      try {
+        await source.closePane(pane.id);
+      } catch {
+        setNotice("Could not close pane " + pane.id);
+        return;
+      }
+    }
+  };
 
   const openSplit = (slot: string, direction: "right" | "below", worktree = false) => {
     if (!canSplit(tabOf(treeRef.current, slot)?.tiles, slot, direction)) {
@@ -550,7 +576,7 @@ export function App({
   }, [source]);
 
   // A tile reports its own pane's blocks. Read each other pane's once, so its commands are offered too.
-  const paneIds = tree.flatMap(node => node.tabs).flatMap(tab => tab.panes).map(pane => pane.id).join(" ");
+  const paneIds = tabs.flatMap(tab => tab.panes).map(pane => pane.id).join(" ");
   const readRef = useRef(new Set<string>());
   useEffect(() => {
     for (const id of paneIds.split(" ").filter(id => id && !readRef.current.has(id))) {
@@ -566,7 +592,7 @@ export function App({
   const paneColors = new Map<string, string>();
   const running = new Set(blocks.filter(b => b.state === "running").map(b => b.pane));
   const attention = new Set([...failures, ...asks.map(ask => ask.pane)]);
-  for (const tab of tree.flatMap(node => node.tabs)) {
+  for (const tab of tabs) {
     const slots = tiledIds(tab);
     for (const pane of tab.panes) {
       const report = pane.occupant ? pane.state : pane.agent?.state;
@@ -652,7 +678,7 @@ export function App({
 
   return (
     <>
-    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={settings || extensions || !!rename || !!githubPane}>
+    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={!!closingTab || settings || extensions || !!rename || !!githubPane}>
       <TopBar
         onRename={setRename}
         onSettings={() => { setSection(0); setSettings(true); }}
@@ -661,14 +687,15 @@ export function App({
         left={narrow ? drawer : visible[0]}
         right={visible[1]}
         bottom={visible[2]}
-        tree={tree}
+        tabs={tabs}
+        onCloseTab={setCloseTabId}
         shown={shown}
         asks={asks}
         failures={failures}
         onShow={showPane}
         onCreateTab={() => {
           if (!blocked) {
-            void source.createTab();
+            source.createTab().then(pane => showPaneRef.current(pane), () => setNotice("Could not open a new tab."));
           }
         }}
         onToggleLeft={() => narrow ? setDrawer(!drawer) : toggleSlot(0)}
@@ -800,6 +827,20 @@ export function App({
       ) : null}
       <span hidden>{paneOf(tree, shown)?.id ?? ""}</span>
     </div>
+    {closingTab && (
+      <Dialog label={`Close tab ${closingTab.title}?`} testId="close-tab" onCancel={() => setCloseTabId(null)} onSubmit={closeTab}>
+        <h2>Close tab {closingTab.title}?</h2>
+        <p>{closingTab.panes.length === 1 ? "This ends its shell." : `This ends its ${closingTab.panes.length} shells.`}</p>
+        {closingTab.panes.map(({ id }) => {
+          const name = agentIn(id) ?? blocks.find(b => b.pane === id && b.state === "running")?.command;
+          return name && <p key={id}>{name} is running in {id}.</p>;
+        })}
+        <div className="dialog-actions">
+          <button type="button" className="btn g" autoFocus onClick={() => setCloseTabId(null)}>Cancel</button>
+          <button type="submit" className="btn">Close tab</button>
+        </div>
+      </Dialog>
+    )}
     {rename && <RenameDialog target={rename} source={source} close={() => setRename(null)} />}
     {settings && (
       <BorderSettings start={section} source={source} onLaunch={async pane => { await source.openTile(pane); focusShown(pane); }} colors={colors} preview={setColors} save={source.borders} close={() => setSettings(false)} />

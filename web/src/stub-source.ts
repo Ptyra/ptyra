@@ -21,7 +21,7 @@ export function stubSource(partial: Partial<PtyraSource> = {}): PtyraSource {
       return [];
     },
     async rememberDestination() {},
-    async createTab() {},
+    async createTab() { return "p1"; },
     async searchBlocks() {
       return [];
     },

@@ -33,7 +33,9 @@ The same actions are in the **Pane** menu. Every other key goes to the shell, so
 
 A tab tiles up to four panes. Split a pane to add one beside it or below it. Closing a pane closes up the space it left. A new pane starts in the directory the pane you split from was last in.
 
-Rename anything by clicking its name: the workspace name in the navigator, a tab by double-clicking it, or a pane by clicking the name in its header. **Enter** saves and **Esc** cancels. Names are shared with every client and survive restarts. Scripts keep using the ids.
+Click the pencil on the current tab to rename it. You can also double-click a tab or press **F2** while it has focus. To rename a workspace, click its name in the navigator. To rename a pane, click its name in the header. **Enter** saves and **Esc** cancels. Names are shared with every client and survive restarts. Scripts keep using the ids.
+
+Click the **×** on the current tab to close it. Review the shell count and any listed agents or commands, then choose **Close tab** to end all its shells. **Cancel** or **Esc** keeps them running. The last tab has no close button.
 
 ## Quick switcher
 

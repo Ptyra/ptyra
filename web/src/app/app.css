@@ -61,19 +61,38 @@ html.light .top .brand {
 }
 
 .tab {
-  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
   border-radius: 5px;
   color: #8a92a3;
+}
+
+.tab-label, .tab-action, .tab.plus {
+  color: inherit;
   background: transparent;
   border: 0;
+  border-radius: 5px;
   font: inherit;
+  padding: 4px 10px;
   cursor: pointer;
 }
 
-.tab.on {
-  background: #2a2e37;
-  color: #e6e9ef;
+.tab.on { padding-right: 3px; }
+.tab-label.on { padding-right: 4px; }
+.tab-action {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  opacity: .7;
 }
+.tab-action:is(:hover, :focus-visible) { opacity: 1; background: #8394bb2e; }
+.tab-action:focus-visible { outline: 2px solid currentColor; }
+.tab-action.close:is(:hover, :focus-visible) { color: #ff6879; }
+html.light .tab-action.close:is(:hover, :focus-visible) { color: #b3261e; }
 
 .tab.plus {
   min-width: 28px;
@@ -1124,6 +1143,13 @@ html:not(.light) .app :is(.side, .drawer, .top, .status, .tile:not(.on) .tile-he
 .dialog-back[data-testid="border-settings"] .color-grid th:nth-child(5) { color: var(--settings-alert, #ff5263); }
 .dialog-back[data-testid="border-settings"] .dialog-actions { margin-top: auto; }
 
+[data-testid="close-tab"] .dialog {
+  max-width: min(50ch, calc(100vw - 54px));
+  max-height: calc(100dvh - 54px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+[data-testid="close-tab"] h2,
 .dialog-back[data-testid="rename"] h2,
 .dialog-back[data-testid="border-settings"] h2 { margin: 0; font-size: 15px; }
 .color-grid { margin: 6px 0; padding: 0; border: 0; }
@@ -1140,12 +1166,12 @@ html:not(.light) .app :is(.side, .drawer, .top, .status, .tile:not(.on) .tile-he
 .color-grid input::-webkit-color-swatch { border: none; border-radius: 3px; }
 
 .tile-id:hover { text-decoration: underline; }
-.tab:not(.plus), .tile-id, .tab-name, .pane-name {
+.tab-label, .tile-id, .tab-name, .pane-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tab:not(.plus) { max-width: 20ch; }
+.tab-label { max-width: 20ch; }
 
 button.workspace-name {
   display: flex;
@@ -1235,6 +1261,7 @@ html.light .chat { background: #fff; }
   .app { height: var(--phone-height, 100dvh); }
   .app .top { overflow-x: auto; }
   .app .top > * { flex-shrink: 0; }
+  .app .tab-action { width: 28px; height: 28px; margin-block: -2px; }
   .app .top .tog { width: 36px; height: 36px; }
   .app .tile:not(.on), .app .tile-btn { display: none; }
   .app .tile.on { grid-area: 1 / 1 / -1 / -1 !important; }

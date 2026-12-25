@@ -1,8 +1,10 @@
+import type { MouseEvent } from "react";
 import type { RenameTarget } from "./RenameDialog.tsx";
-import type { Ask, TreeNode } from "../source.ts";
+import type { Tab } from "./tiles.ts";
+import type { Ask } from "../source.ts";
 import { stateClass, visibleState } from "./state.ts";
 
-function tabState(tab: TreeNode["tabs"][number], asks: Ask[]): string {
+function tabState(tab: Tab, asks: Ask[]): string {
   if (asks.some((ask) => tab.panes.some((pane) => pane.id === ask.pane))) {
     return "blocked";
   }
@@ -58,10 +60,14 @@ function Mark() {
   );
 }
 
+/** A click leaves the keyboard in the terminal, so the next Space or Enter does not press the button again. */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
+
 export function TopBar({
   narrow,
   onRename,
-  tree,
+  tabs,
+  onCloseTab,
   shown,
   asks,
   failures,
@@ -78,7 +84,8 @@ export function TopBar({
 }: {
   narrow?: boolean;
   onRename: (target: RenameTarget) => void;
-  tree: TreeNode[];
+  tabs: Tab[];
+  onCloseTab: (id: string) => void;
   shown?: string;
   asks: Ask[];
   failures: string[];
@@ -93,7 +100,6 @@ export function TopBar({
   onSettings: () => void;
   onExtensions: () => void;
 }) {
-  const tabs = tree.flatMap((node) => node.tabs).filter((tab) => tab.panes.length > 0);
   return (
     <header className="top">
       <Mark />
@@ -104,31 +110,42 @@ export function TopBar({
         const askOpen = asks.some((ask) => panes.has(ask.pane));
         const failed = failures.some(pane => panes.has(pane));
         const dotClass = askOpen ? "wait" : failed ? "fail" : stateClass(state);
+        const rename = () => onRename({ kind: "tab", id: tab.id, title: tab.title });
         return (
-          <button
-            key={tab.id}
-            type="button"
-            className={active ? "tab on" : "tab"}
-            title={tab.title + " · Double-click or press F2 to rename"}
-            onDoubleClick={() => onRename({ kind: "tab", id: tab.id, title: tab.title })}
-            onKeyDown={event => {
-              if (event.key === "F2") onRename({ kind: "tab", id: tab.id, title: tab.title });
-            }}
-            data-testid={`tab-${tab.id}`}
-            data-needs-you={askOpen || failed ? "true" : "false"}
-            onClick={() => {
-              const pane = tab.panes[0]?.id;
-              if (pane) {
-                onShow(pane);
-              }
-            }}
-          >
-            <span className={`dot ${dotClass}`} data-state={visibleState(state)} />
-            {tab.title}
-          </button>
+          <div key={tab.id} className={active ? "tab on" : "tab"}>
+            <button
+              type="button"
+              className={active ? "tab-label on" : "tab-label"}
+              title={tab.title + " · Double-click or press F2 to rename"}
+              onDoubleClick={rename}
+              onKeyDown={event => {
+                if (event.key === "F2") rename();
+              }}
+              data-testid={`tab-${tab.id}`}
+              data-needs-you={askOpen || failed ? "true" : "false"}
+              onClick={() => onShow(tab.panes[0].id)}
+            >
+              <span className={`dot ${dotClass}`} data-state={visibleState(state)} />
+              {tab.title}
+            </button>
+            {active && (
+              <button type="button" className="tab-action" aria-label="Rename tab" title="Rename tab" onMouseDown={keepFocus} onClick={rename}>
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                  <path d="M2 14l3.5-.8L14 4.7 11.3 2 2.8 10.5zM9.5 3.8l2.7 2.7" />
+                </svg>
+              </button>
+            )}
+            {active && tabs.length > 1 && (
+              <button type="button" className="tab-action close" aria-label="Close tab" title="Close tab" onMouseDown={keepFocus} onClick={() => onCloseTab(tab.id)}>
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path d="M3 3l10 10M13 3L3 13" />
+                </svg>
+              </button>
+            )}
+          </div>
         );
       })}
-      <button type="button" className="tab plus" title="New tab" onClick={onCreateTab}>
+      <button type="button" className="tab plus" title="New tab" onMouseDown={keepFocus} onClick={onCreateTab}>
         +
       </button>
       <span className="spacer" />

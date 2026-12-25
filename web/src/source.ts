@@ -96,7 +96,8 @@ export interface PtyraSource {
   zoom(pane: string): Promise<void>;
   recentDestinations(): Promise<string[]>;
   rememberDestination(dest: string): Promise<void>;
-  createTab(): Promise<void>;
+  /** Returns the new tab's pane. */
+  createTab(): Promise<string>;
   searchBlocks(pane: string, query: string): Promise<Block[]>;
   extensions?(): Promise<{ extensions: ExtensionRow[] }>;
   extension?(action: "install" | "uninstall" | "enable" | "disable" | "reload", name: string): Promise<void>;

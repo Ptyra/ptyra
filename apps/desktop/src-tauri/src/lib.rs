@@ -745,9 +745,10 @@ fn rename(kind: String, id: String, title: String, state: State<AppState>) -> Re
 }
 
 #[tauri::command]
-fn create_tab(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+fn create_tab(app: AppHandle, state: State<AppState>) -> Result<String, String> {
     let pane = state.with_any(|session| session.create_tab().map_err(|e| e.to_string()))?;
-    open_tile_now(&app, &state, &pane)
+    open_tile_now(&app, &state, &pane)?;
+    Ok(pane)
 }
 
 #[tauri::command]

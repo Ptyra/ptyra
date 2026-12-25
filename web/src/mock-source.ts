@@ -418,7 +418,14 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       }
       destinations.unshift(next);
     },
-    async createTab() {},
+    async createTab() {
+      const id = `pane-${nextPane++}`;
+      paneList.push({ id, cwd: "/tmp", lines: ["$ "] });
+      screens[id] = makeScreen(id, ["$ "], seq);
+      tabList.push({ id: "tab-" + id, title: id, panes: [id] });
+      emitAll();
+      return id;
+    },
     async searchBlocks(pane, query) {
       const needle = query.toLowerCase();
       return blocks.filter(

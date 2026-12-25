@@ -65,6 +65,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M56 GitHub actions | done | From a pane, a person creates or merges its pull request, hands failed checks to an agent, or starts work on an issue. |
 | M57 Claude Code connects by itself | done | `claude` in a pane reports its state with no setup, and a pane whose agent does not report says so. |
 | M58 Past commands while typing | done | Typing at a prompt lists matching past commands at the cursor, and a pick never runs one. |
+| M59 Rename and close tabs | done | Rename the current tab or confirm closing all its panes. |
 
 ## How to read this
 
@@ -1251,6 +1252,19 @@ Proof (2026-12-25). `CellCanvas.test.tsx` (order, once each, what is left out, D
 - [x] Tab, Enter, or a click puts the highlighted command on the prompt in place of the typed text and does not run it.
 - [x] With nothing highlighted, Enter, Tab, and Up do what they did before, and Escape closes the menu without reaching the shell.
 - [x] In the real web UI on a real server, the menu opens at the cursor inside its pane, in dark and light, and picking and running a command works, recorded here.
+
+## M59 Rename and close tabs
+
+Status: done 2026-12-25. PRD section 7. Asked for by the user on 2026-12-25.
+
+Proof (2026-12-25). `web/src/app/tabs.test.tsx` with the mock source. Real check in headless Chrome against an isolated server: the pencil renamed the first tab, whose long name was cut short with both icons still visible, and a tab split in two was closed after a dialog that said "This ends its 2 shells." and "sleep 60 is running in p5." Only that tab's panes ended and the next tab was shown. Enter on the open dialog presses Cancel. The last tab had no close button. Checked in dark, light, and at 390 px, with no sideways page scroll. The run also found that a new tab was not shown and that the keyboard stayed on the + button, so Space or Enter there made more tabs. Now + shows the new tab, and a click on these buttons leaves the keyboard in the terminal.
+
+- [x] Only the current tab shows the controls. Its pencil opens the rename dialog.
+- [x] Closing asks first, names running agents and commands, and focuses Cancel. Cancel and Escape keep every pane.
+- [x] Confirmation shows a neighbouring tab first and closes only the current panes of the chosen tab. A refusal names the pane and stops further closes.
+- [x] The last tab has no close button and cannot be closed through an earlier confirmation. A vanished tab loses its dialog.
+- [x] + shows the tab it made with the keyboard in its terminal, and a cancelled close gives the keyboard back to the terminal.
+- [x] In the real web UI on a real server, rename and close a split tab in dark and light themes and at phone width, recorded here.
 
 ## Complaint record
 
