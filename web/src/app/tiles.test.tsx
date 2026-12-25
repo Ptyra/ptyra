@@ -634,6 +634,10 @@ it("pane_borders_and_navigator_dots_follow_each_pane_state", async () => {
   expectState("p1", attention);
   act(() => source.setAgent("p1", { name: "claude", state: "working" }));
   expectState("p1", busy);
+  act(() => source.setAgent("p1", { name: "claude", state: "background" }));
+  expectState("p1", busy);
+  expect(screen.getByTestId("tile-agent-p1")).toHaveTextContent("claude background");
+  expect(screen.getByTestId("agent-state-claude")).toHaveTextContent("background");
   act(() => source.setAgent("p1", { name: "claude", state: "done" }));
   expectState("p1", done);
 

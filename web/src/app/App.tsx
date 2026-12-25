@@ -597,7 +597,7 @@ export function App({
     for (const pane of tab.panes) {
       const report = pane.occupant ? pane.state : pane.agent?.state;
       const needs = attention.has(pane.id) || report === "blocked" || report === "waiting";
-      const busy = report === "working" || (report !== "idle" && running.has(pane.id));
+      const busy = report === "working" || report === "background" || (report !== "idle" && running.has(pane.id));
       const state = needs ? 3 : report === "done" ? 2 : busy ? 1 : done[pane.id] ? 2 : 0;
       const shownIndex = slots.findIndex(slot => shownBySlot[slot] === pane.id);
       const index = shownIndex >= 0 ? shownIndex : Math.max(0, slots.indexOf(pane.id));

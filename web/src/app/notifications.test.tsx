@@ -228,6 +228,22 @@ describe("web notification reactions", () => {
     await waitFor(() => expect(source.calls.badge.at(-1)).toBe(0));
   });
 
+  it("keeps a background reply on the badge until viewed", async () => {
+    stubFocus(true);
+    const source = twoTabs({
+      panes: [{ id: "p1" }, { id: "p2", agent: { name: "claude", state: "background" } }, { id: "p3" }],
+    });
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await screen.findByTestId("tile-p1");
+    source.emitNotification({ kind: "agent", pane: "p2", name: "claude", state: "background" });
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(1));
+    expect(source.calls.notify.at(-1)?.body).toBe("replied, background work still running");
+    await userEvent.click(screen.getByTestId("tab-tab-3"));
+    expect(source.calls.badge.at(-1)).toBe(1);
+    await userEvent.click(screen.getByTestId("tab-tab-2"));
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(0));
+  });
+
   it("badge_counts_each_pane_once", async () => {
     stubFocus(true);
     const source = twoTabs({

@@ -191,7 +191,10 @@ pub fn parse(body: &[u8]) -> Option<(&str, &str, &str)> {
 }
 
 pub fn valid_state(state: &str) -> bool {
-    matches!(state, "working" | "idle" | "blocked" | "done" | "clear")
+    matches!(
+        state,
+        "working" | "background" | "idle" | "blocked" | "done" | "clear"
+    )
 }
 
 /// The hook command that reports `state` for `name`. Plain `printf`, so it needs no ptyra binary.
@@ -209,6 +212,12 @@ pub fn claude_settings() -> serde_json::Value {
         entry["matcher"] = json!(matcher);
         entry
     };
+    // Quotes inside the event's strings are escaped, so a reply's text cannot match.
+    let stop = format!(
+        r#"case "$(cat)" in *'"background_tasks":[{{'*) {} ;; *) {} ;; esac"#,
+        hook_printf("claude", "background"),
+        hook_printf("claude", "done")
+    );
     json!({"hooks": {
         // Not on `compact`, which happens in the middle of a turn.
         "SessionStart": [when("startup|resume|clear", "idle")],
@@ -218,7 +227,7 @@ pub fn claude_settings() -> serde_json::Value {
         "PermissionRequest": [on("blocked")],
         // Not idle_prompt or auth notices: those are not the agent waiting on the human.
         "Notification": [when("permission_prompt,elicitation_dialog,elicitation_url_dialog", "blocked")],
-        "Stop": [on("done")],
+        "Stop": [{"hooks": [{"type": "command", "command": stop}]}],
         "SessionEnd": [on("clear")],
     }})
 }

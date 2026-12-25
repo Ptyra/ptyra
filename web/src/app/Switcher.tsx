@@ -31,7 +31,7 @@ function rowOf(found: Located, need?: Need): Row {
 }
 
 function unseenNeed(n: Notification): Need {
-  const done = n.kind === "done" || (n.kind === "agent" && n.state === "done");
+  const done = n.kind === "done" || (n.kind === "agent" && n.state !== "blocked");
   const dot = n.kind === "failed" ? "fail" : done ? "done" : "wait";
   return { text: message(n, "").body, dot };
 }

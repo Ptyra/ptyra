@@ -94,12 +94,12 @@ fn notifications_name_their_pane() {
 }
 
 #[test]
-fn reported_agent_notifies_on_blocked_and_done_only() {
+fn reported_agent_notifies_on_blocked_and_each_new_reply() {
     let (_server, rpc, p1, _, _) = setup();
     let since = cursor_of(&rpc);
     // Keep all reports in one command so a new prompt cannot clear the state.
     let command = format!(
-        "for state in working blocked blocked working done clear idle; do '{}' report claude \"$state\" || exit 1; done",
+        "for state in working blocked blocked working background background done clear idle; do '{}' report claude \"$state\" || exit 1; done",
         env!("CARGO_BIN_EXE_ptyra")
     );
     assert_eq!(run_on_pane(&rpc, &p1, &command)["exit_code"], 0);
@@ -108,6 +108,7 @@ fn reported_agent_notifies_on_blocked_and_done_only() {
         since,
         json!([
             {"kind":"agent","pane":p1,"name":"claude","state":"blocked"},
+            {"kind":"agent","pane":p1,"name":"claude","state":"background"},
             {"kind":"agent","pane":p1,"name":"claude","state":"done"}
         ]),
     );

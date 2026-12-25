@@ -13,6 +13,7 @@ Every shell ptyra starts gets two environment variables: `PTYRA_REPORT`, a fresh
 | State | Pane shows | Sent when |
 |---|---|---|
 | `working` | Busy | The agent got a prompt or is using a tool |
+| `background` | Busy | The agent replied while work it started is still running |
 | `blocked` | Needs you | The agent is asking for permission or input |
 | `done` | Done | The agent finished its turn |
 | `idle` | Free | The agent is waiting with nothing to do |
@@ -40,7 +41,7 @@ It prints a `hooks` object for Claude Code's settings. Merge it into `~/.claude/
         "hooks": [
           {
             "type": "command",
-            "command": "printf '\\033]7701;%s;claude;done\\007' \"$PTYRA_REPORT\" > \"${PTYRA_TTY:-/dev/tty}\" 2>/dev/null || true"
+            "command": "case \"$(cat)\" in *'\"background_tasks\":[{'*) printf '\\033]7701;%s;claude;background\\007' \"$PTYRA_REPORT\" > \"${PTYRA_TTY:-/dev/tty}\" 2>/dev/null || true ;; *) printf '\\033]7701;%s;claude;done\\007' \"$PTYRA_REPORT\" > \"${PTYRA_TTY:-/dev/tty}\" 2>/dev/null || true ;; esac"
           }
         ]
       }
@@ -49,7 +50,11 @@ It prints a `hooks` object for Claude Code's settings. Merge it into `~/.claude/
 }
 ```
 
-Claude Code reports `idle` when a session starts, `working` when you submit a prompt and around each tool call, `blocked` when it asks permission, `done` when it stops, and `clear` when the session ends. It does not report your answer, so ptyra drops `blocked` as soon as you answer: the pane turns busy and shows only the agent's name until the next report. The hooks are plain `printf` lines, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
+Claude Code reports `idle` when a session starts, `working` when you submit a prompt and around each tool call, `blocked` when it asks permission, and `clear` when the session ends. It does not report your answer, so ptyra drops `blocked` as soon as you answer. The pane turns busy and shows only the agent's name until the next report.
+
+When Claude replies, it reports `background` if it lists unfinished tasks and `done` otherwise. A dev server left running keeps the pane busy, but you still get a notification for the reply if you are looking elsewhere. When a task ends, Claude starts another turn on its own. Scheduled prompts do not count as running tasks.
+
+The hooks use shell commands and `cat`, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
 
 ## Codex
 

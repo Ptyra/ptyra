@@ -335,6 +335,17 @@ fn a_resize_at_the_prompt_leaves_one_prompt() {
             "true"
         });
         let before = server.blocks();
+        // The command is finished before the next prompt is drawn. Text typed in between is echoed twice.
+        let prompt = if shell.ends_with("zsh") { "test>" } else { "$" };
+        wait_until(
+            || {
+                let rows = last_screen(&mut server.grid());
+                let last = rows.iter().rfind(|row| !row.0.trim().is_empty());
+                last.is_some_and(|row| row.0.trim() == prompt)
+            },
+            "prompt",
+            20,
+        );
         // Typed text waits in the server's editor; a right arrow hands it to the shell.
         let attached = server.rpc("view.attach", "{}");
         server.rpc(

@@ -50,7 +50,7 @@ export type Notification =
   | { kind: "ask"; pane: string; ask: string; prompt: string }
   | { kind: "failed"; pane: string; block: string; command: string; exit: number }
   | { kind: "done"; pane: string; name: string }
-  | { kind: "agent"; pane: string; name: string; state: "blocked" | "done" };
+  | { kind: "agent"; pane: string; name: string; state: "blocked" | "background" | "done" };
 export type SourceUpdate = {
   pane?: string;
   screen?: Screen;

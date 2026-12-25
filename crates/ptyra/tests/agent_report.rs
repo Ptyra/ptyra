@@ -580,8 +580,46 @@ fn hooks_print_portable_config() {
         !text.contains("settings.json") || text.contains("paste"),
         "{text}"
     );
-    // An idle reminder or a sign-in notice is not the agent waiting on the human.
     let config: serde_json::Value = serde_json::from_str(&text).expect("claude json");
+    let stop = config["hooks"]["Stop"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    for (event, state) in [
+        (
+            r#"{"background_tasks":[{"status":"running"}]}"#,
+            "background",
+        ),
+        (r#"{"background_tasks":[]}"#, "done"),
+        ("{}", "done"),
+        ("", "done"),
+        (
+            r#"{"reply":"\"background_tasks\":[{","background_tasks":[]}"#,
+            "done",
+        ),
+    ] {
+        let mut child = Command::new("sh")
+            .args(["-c", stop])
+            .env("PTYRA_REPORT", "token")
+            .env("PTYRA_TTY", "/dev/stdout")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            output.stdout,
+            format!("\x1b]7701;token;claude;{state}\x07").as_bytes(),
+            "{event}"
+        );
+    }
+    // An idle reminder or a sign-in notice is not the agent waiting on the human.
     assert_eq!(
         config["hooks"]["Notification"][0]["matcher"],
         "permission_prompt,elicitation_dialog,elicitation_url_dialog",

@@ -66,6 +66,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M57 Claude Code connects by itself | done | `claude` in a pane reports its state with no setup, and a pane whose agent does not report says so. |
 | M58 Past commands while typing | done | Typing at a prompt lists matching past commands at the cursor, and a pick never runs one. |
 | M59 Rename and close tabs | done | Rename the current tab or confirm closing all its panes. |
+| M60 Background work after a reply | done | A pane whose agent replied but still has work running stays busy and says "background". |
 
 ## How to read this
 
@@ -1265,6 +1266,17 @@ Proof (2026-12-25). `web/src/app/tabs.test.tsx` with the mock source. Real check
 - [x] The last tab has no close button and cannot be closed through an earlier confirmation. A vanished tab loses its dialog.
 - [x] + shows the tab it made with the keyboard in its terminal, and a cancelled close gives the keyboard back to the terminal.
 - [x] In the real web UI on a real server, rename and close a split tab in dark and light themes and at phone width, recorded here.
+
+## M60 Background work after a reply
+
+Status: done 2026-12-25. PRD section 11, "Background work after a reply (M60)". Asked for by the user on 2026-12-25.
+
+Proof (2026-12-25). `hooks_print_portable_config` runs the printed stop hook on a running task, an empty list, a missing list, no input, and a reply containing the same words. `reported_agent_notifies_on_blocked_and_each_new_reply`, and in web/src/app `pane_borders_and_navigator_dots_follow_each_pane_state` and `keeps a background reply on the badge until viewed`. Real Claude Code 2.1.358 in the real web UI on an isolated server, told to run `sleep 15` in the background: free, then "claude background" in yellow when it replied with nothing under Needs you, "working" 14.5 s later when it woke by itself, and "done" in purple one second after that. If background work is stopped by hand and Claude Code starts no turn, the pane stays busy until its next report.
+
+- [x] Claude Code's stop hook reports `background` when its event lists an unfinished background task, and `done` when the list is empty or missing. A reply whose text contains the same words still reports `done`.
+- [x] A `background` pane is drawn busy and labelled "background" in the tile and the navigator, and it is not under Needs you.
+- [x] Becoming `background` notifies once and stays on the Dock badge until the pane is viewed. A later `done` notifies again.
+- [x] With real Claude Code in the real web UI: a background command keeps the pane busy after the reply, and the pane turns done when Claude Code finishes by itself.
 
 ## Complaint record
 

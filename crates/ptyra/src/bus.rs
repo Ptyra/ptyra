@@ -408,7 +408,7 @@ impl Bus {
             json!({"pane": pane, "agent": self.lives[pane].agent_json()}),
         );
         if let Some((name, state)) = after {
-            if matches!(state.as_str(), "blocked" | "done")
+            if matches!(state.as_str(), "blocked" | "background" | "done")
                 && before.is_none_or(|(_, previous)| previous != state)
             {
                 self.push(

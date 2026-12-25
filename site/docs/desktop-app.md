@@ -48,7 +48,7 @@ Press <kbd>Cmd</kbd>+<kbd>P</kbd> on a Mac, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+
 Each pane's border, its header line, its navigator dot and Chat's accent show the pane's state:
 
 - **Free** (green): at a prompt.
-- **Busy** (yellow): a command or an agent is running.
+- **Busy** (yellow): a command or an agent is running. The pane stays busy when Claude replies with work still running in the background.
 - **Done** (purple): for four seconds after a command succeeds, or until an agent that reported `done` reports again.
 - **Needs you** (red): an open question, a failed command you have not looked at, or an agent that reported `blocked`.
 
@@ -60,7 +60,7 @@ To change the colors, open **Settings**, then **Border colors**. A profile sets 
 
 ## Notifications
 
-On a Mac, the Dock badge counts panes with an open question, a blocked agent, a failed command, or an agent that finished. A failure or finish stays on the badge until you look at that pane. Open questions and blocked agents still count after you look. If the window is inactive, the Dock icon also bounces once. If the badge never appears, open **System Settings**, then **Notifications**, then **ptyra**, and turn on **Allow notifications** and **Badge application icon**. On Linux and Windows it posts a desktop notification and marks the window as needing attention. Mac notification banners need an app notarized by Apple, so the current Mac download does not show them. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked` or `done`.
+On a Mac, the Dock badge counts panes with an open question, a blocked agent, a failed command, or an unseen agent reply, including one with background work still running. A failure or reply stays on the badge until you look at that pane. Open questions and blocked agents still count after you look. If the window is inactive, the Dock icon also bounces once. If the badge never appears, open **System Settings**, then **Notifications**, then **ptyra**, and turn on **Allow notifications** and **Badge application icon**. On Linux and Windows it posts a desktop notification and marks the window as needing attention. Mac notification banners need an app notarized by Apple, so the current Mac download does not show them. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked`, `background` or `done`.
 
 ## Worktree per pane
 

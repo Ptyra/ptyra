@@ -24,7 +24,7 @@ export function message(n: Notification, title: string): { title: string; body: 
   if (n.kind === "done") {
     return { title, body: "done" };
   }
-  return { title, body: n.state };
+  return { title, body: n.state === "background" ? "replied, background work still running" : n.state };
 }
 
 export class Reactions {
