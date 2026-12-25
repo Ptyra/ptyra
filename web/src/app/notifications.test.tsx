@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockSource, type MockInit } from "../mock-source.ts";
@@ -209,6 +209,70 @@ describe("web notification reactions", () => {
       shown,
     );
     expect(screen.queryByTestId("tile-p3")).toBeNull();
+  });
+
+  it("badge_keeps_hidden_results_until_each_pane_is_viewed", async () => {
+    stubFocus(false);
+    const source = twoTabs();
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await screen.findByTestId("tile-p1");
+    source.emitNotification({ kind: "done", pane: "p2", name: "reviewer" });
+    source.emitNotification({ kind: "failed", pane: "p3", block: "b3", command: "false", exit: 1 });
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(2));
+
+    act(() => source.emitWindowFocus(true));
+    expect(source.calls.badge.at(-1)).toBe(2);
+    await userEvent.click(screen.getByTestId("tab-tab-2"));
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(1));
+    await userEvent.click(screen.getByTestId("tab-tab-3"));
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(0));
+  });
+
+  it("badge_counts_each_pane_once", async () => {
+    stubFocus(true);
+    const source = twoTabs({
+      asks: [{ id: "a2", pane: "p2", occupant: "claude", prompt: "Ship it?", choices: ["Yes"] }],
+      panes: [
+        { id: "p1", lines: ["p1"] },
+        { id: "p2", agent: { name: "claude", state: "blocked" }, lines: ["p2"] },
+        { id: "p3", lines: ["p3"] },
+      ],
+    });
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await screen.findByTestId("tile-p1");
+    act(() => source.emitNotification({ kind: "agent", pane: "p2", name: "claude", state: "blocked" }));
+    expect(source.calls.badge.at(-1)).toBe(1);
+  });
+
+  it("badge_returns_without_a_second_bounce_within_five_seconds", async () => {
+    stubFocus(false);
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const source = twoTabs();
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await screen.findByTestId("tile-p1");
+    source.emitNotification({ kind: "done", pane: "p1", name: "builder" });
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(1));
+    source.emitWindowFocus(true);
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(0));
+
+    now += 2000;
+    source.emitWindowFocus(false);
+    source.emitNotification({ kind: "failed", pane: "p1", block: "b1", command: "false", exit: 1 });
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(1));
+    expect(source.calls.bounce).toBe(1);
+    expect(source.calls.notify).toHaveLength(1);
+  });
+
+  it("badge_drops_closed_unseen_panes", async () => {
+    stubFocus(true);
+    const source = twoTabs();
+    render(<App source={source} panels={{ navigator: true, history: false }} />);
+    await screen.findByTestId("tile-p1");
+    source.emitNotification({ kind: "agent", pane: "p2", name: "claude", state: "done" });
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(1));
+    await source.closePane("p2");
+    await waitFor(() => expect(source.calls.badge.at(-1)).toBe(0));
   });
 
   it("badge_counts_asks_and_blocked_agents", async () => {

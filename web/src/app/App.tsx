@@ -495,9 +495,10 @@ export function App({
     );
   }, [source, focused, tiles]);
 
+  const badge = badgeCount(asks, tree, unseen);
   useEffect(() => {
-    void source.setBadge?.(badgeCount(asks, tree));
-  }, [source, asks, tree]);
+    void source.setBadge?.(badge);
+  }, [source, badge]);
 
   useEffect(() => {
     if (!windowActive) {

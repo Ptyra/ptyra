@@ -58,7 +58,7 @@ To change the colors, open **Settings**, then **Border colors**. A profile sets 
 
 ## Notifications
 
-When a pane you are not looking at needs you, the app bounces its Dock icon and adds to the Dock badge on a Mac. On Linux and Windows it posts a desktop notification and marks the window as needing attention. Mac notification banners need an app notarized by Apple, so the current Mac download does not show them. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked` or `done`.
+On a Mac, the Dock badge counts panes with an open question, a blocked agent, a failed command, or an agent that finished. A failure or finish stays on the badge until you look at that pane. Open questions and blocked agents still count after you look. If the window is inactive, the Dock icon also bounces once. If the badge never appears, open **System Settings**, then **Notifications**, then **ptyra**, and turn on **Allow notifications** and **Badge application icon**. On Linux and Windows it posts a desktop notification and marks the window as needing attention. Mac notification banners need an app notarized by Apple, so the current Mac download does not show them. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked` or `done`.
 
 ## Worktree per pane
 

@@ -2,11 +2,16 @@ import type { Ask, Notification, TreeNode } from "../source.ts";
 
 const RATE_MS = 5000;
 
-export function badgeCount(asks: Ask[], tree: TreeNode[]): number {
-  const blocked = tree
-    .flatMap((node) => node.tabs.flatMap((tab) => tab.panes))
-    .filter((pane) => !pane.occupant && pane.agent?.state === "blocked").length;
-  return asks.length + blocked;
+export function badgeCount(asks: Ask[], tree: TreeNode[], unseen: Notification[]): number {
+  const needed = new Set(asks.map((ask) => ask.pane));
+  const unseenPanes = new Set(unseen.map((entry) => entry.pane));
+  const panes = tree.flatMap((node) => node.tabs.flatMap((tab) => tab.panes));
+  for (const pane of panes) {
+    if (unseenPanes.has(pane.id) || (!pane.occupant && pane.agent?.state === "blocked")) {
+      needed.add(pane.id);
+    }
+  }
+  return needed.size;
 }
 
 export function message(n: Notification, title: string): { title: string; body: string } {
@@ -32,14 +37,14 @@ export class Reactions {
     if (looking) {
       return "drop";
     }
+    this.look(n.pane);
+    this.unseenEntries.push(n);
     const t = this.now();
     const prev = this.last.get(n.pane);
     if (prev !== undefined && t - prev < RATE_MS) {
       return "drop";
     }
     this.last.set(n.pane, t);
-    this.unseenEntries = this.unseenEntries.filter((entry) => entry.pane !== n.pane);
-    this.unseenEntries.push(n);
     return active ? "notify" : "bounce";
   }
 

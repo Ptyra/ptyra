@@ -939,8 +939,8 @@ Status: done 2026-12-19. Started 2026-12-19 after M42, by the user's decision, w
   Proof: `reacts_only_to_unseen_panes`, `reactions_are_rate_limited_per_pane`, `refused_notifications_post_nothing` in web/src/app.
 - [x] Clicking the Dock icon shows the latest unseen pane, clicking a notification shows its pane, each in its tile when tiled and otherwise in the focused tile, and neither writes anything.
   Proof: `dock_click_shows_the_latest_unseen_pane`, `clicking_a_notification_shows_its_pane` in web/src/app.
-- [x] The Dock badge counts open asks plus blocked reported agents.
-  Proof: `badge_counts_asks_and_blocked_agents` in web/src/app.
+- [x] The Dock badge counts each pane once for an open ask, a blocked reported agent with no occupant, or an unseen entry in a live pane. Looking at or closing a pane clears its unseen contribution, and a rate-limited entry still counts.
+  Proof: `badge_counts_asks_and_blocked_agents`, `badge_keeps_hidden_results_until_each_pane_is_viewed`, `badge_counts_each_pane_once`, `badge_returns_without_a_second_bounce_within_five_seconds`, `badge_drops_closed_unseen_panes` in web/src/app/notifications.test.tsx.
 - [x] In the real app, an ask, a failed block, and Claude blocking and finishing in a pane that is not shown bounce the Dock and set the badge, clicking the Dock icon shows that pane, and the unsigned build, which macOS refuses notifications, posts none and keeps working, recorded here.
   Proof: the run recorded here.
 
@@ -953,6 +953,8 @@ The release app ran with a scratch HOME and its own server, never the user's. Th
 3. `ptyra report claude blocked` from inside a hidden pane's shell, the path Claude Code's hooks use, added one `agent` entry (a repeated `blocked` added none) and raised the badge from 1 to 2. `done` added one entry and brought it back to 1. A live Claude session was covered by the M44 run.
 4. Answering the ask with its button cleared the badge.
 5. The unsigned build logged once that macOS refused notifications, posted none, and everything else kept working.
+
+Rechecked 2026-12-25 after the badge began to count unseen results, asked for by the user because a single bounce was easy to miss. The release app ran in the background under a scratch HOME and app ID, and the badge was read from the Dock itself: a failed command showed 1 and still showed it 9 s later, a finished agent in a second pane made it 2, and closing that pane brought it back to 1. With the real app ID on the same Mac the Dock showed no badge, for ptyra and for a ten-line test app alike, so macOS holds a setting against that ID. A refused permission request does not cause it: test apps that were refused kept their badge after a relaunch.
 
 The run found and fixed: the web view kept document focus after its app was hidden, so a hidden window was treated as active, which skipped the bounce and counted the last shown tab as looked at. The app window's focus events now decide, proved by `hidden_app_window_bounces_even_when_the_page_keeps_focus` in web/src/app.
 
