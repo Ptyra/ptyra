@@ -1,7 +1,7 @@
 //! What a person can do from a pane (M56). The server forwards these calls only with a
 //! view's token, so an agent in a pane cannot make them.
 
-use super::{checkout, graphql, matching, Checkout, Fetched};
+use super::{checkout, graphql, matching, repository, Checkout, Fetched};
 use serde_json::{json, Value};
 use std::io::{self, Read, Write};
 use std::process::{Command, Output, Stdio};
@@ -110,9 +110,17 @@ fn output(command: Command, input: &str) -> Result<String, String> {
 
 fn git(cwd: &str, args: &[&str]) -> Result<String, String> {
     let mut git = Command::new("git");
-    git.current_dir(cwd)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args);
+    git.current_dir(cwd).args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "log.showSignature=false",
+    ]);
+    // Only a push runs the repository's hooks, because the person asked for that push.
+    if args[0] != "push" {
+        git.args(["-c", "core.hooksPath=/dev/null"]);
+    }
+    git.args(args);
     output(git, "")
 }
 
@@ -270,11 +278,28 @@ fn refusal(here: &Checkout, data: &Value, commits: &Option<Vec<String>>) -> Opti
     }
 }
 
+/// How many files are not committed. `None` when counting would run a filter program that
+/// only this repository's own config names: opening the dialog must not run it.
+fn changed(cwd: &str) -> Option<usize> {
+    let mut config = Command::new("git");
+    config
+        .current_dir(cwd)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args(["config", "--name-only", "--get-regexp", r"^filter\."]);
+    // Exit 1 means there is none. Anything else is a filter or an unreadable config.
+    if run(config, "").ok()?.status.code() != Some(1) {
+        return None;
+    }
+    // A submodule has a config of its own, so its files are not read.
+    let status = git(cwd, &["status", "--porcelain", "--ignore-submodules=dirty"]);
+    Some(status.ok()?.lines().count())
+}
+
 fn status(here: &Checkout, cwd: &str) -> Reply {
     let (data, pr) = pull(here)?;
     let base = text(&data["defaultBranchRef"]["name"]);
     let commits = commits(here, cwd, &base);
-    let changed = git(cwd, &["status", "--porcelain"]).unwrap_or_default();
     let pr = pr.map(|pr| {
         let failed: Vec<String> = failed(&pr).into_iter().map(|check| check.name).collect();
         json!({
@@ -298,7 +323,7 @@ fn status(here: &Checkout, cwd: &str) -> Reply {
         "base": base,
         "refused": refusal(here, &data, &commits),
         "commits": commits.unwrap_or_default(),
-        "changed": changed.lines().count(),
+        "changed": changed(cwd),
         "pr": pr,
     }))
 }
@@ -329,6 +354,14 @@ fn create(here: &Checkout, cwd: &str, params: &Value) -> Reply {
     let default = text(&data["defaultBranchRef"]["name"]);
     if let Some(why) = refusal(here, &data, &commits(here, cwd, &default)) {
         return Err(why);
+    }
+    // Git can push somewhere other than it fetches from.
+    let to = git(cwd, &["remote", "get-url", "--push", "--all", &here.remote])?;
+    if repository(to.trim()).as_ref() != Some(&here.repo) {
+        return Err(format!(
+            "{} pushes somewhere other than {}. Push from the pane instead.",
+            here.remote, here.repo
+        ));
     }
     // The exact commit that was shown, and never by force.
     let refspec = format!("{}:refs/heads/{}", here.head, here.branch);
@@ -363,6 +396,7 @@ fn shown(here: &Checkout, params: &Value) -> Result<(Value, Value), String> {
         pr["number"].is_u64()
             && pr["number"] == params["number"]
             && pr["headRefOid"] == params["pr_head"]
+            && text(&pr["baseRefName"]) == params["pr_base"]
     });
     let pr = pr.ok_or("The pull request changed on GitHub. Refresh and check it again.")?;
     Ok((data, pr))

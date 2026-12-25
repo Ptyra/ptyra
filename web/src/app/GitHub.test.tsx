@@ -53,7 +53,7 @@ it("merges the commit it showed, and offers nothing while the pull request is no
   const { github, user, dialog } = await open(replies);
   await user.selectOptions(await dialog.findByLabelText("How to merge"), "Rebase and merge");
   await user.click(dialog.getByRole("button", { name: "Merge into main" }));
-  expect(github).toHaveBeenCalledWith("merge", { pane: "p1", branch: "fix", head: "abc", number: 12, pr_head: "abc", method: "rebase" });
+  expect(github).toHaveBeenCalledWith("merge", { pane: "p1", branch: "fix", head: "abc", number: 12, pr_head: "abc", pr_base: "main", method: "rebase" });
   expect(await dialog.findByRole("alert")).toHaveTextContent("changed on GitHub");
   replies.status = { ...status, pr: { ...pr, checks: "pending", blocked: "Its checks have not finished." } };
   await user.click(dialog.getByRole("button", { name: "Refresh" }));

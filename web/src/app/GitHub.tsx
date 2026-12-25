@@ -10,7 +10,7 @@ type Pull = {
 };
 export type GitHubStatus = {
   repo: string; branch: string; head: string; base: string; refused: string | null;
-  commits: string[]; changed: number; pr: Pull | null;
+  commits: string[]; changed: number | null; pr: Pull | null;
 };
 
 const METHODS: Record<string, string> = { squash: "Squash and merge", merge: "Merge commit", rebase: "Rebase and merge" };
@@ -19,6 +19,8 @@ const said = (error: unknown) => {
   return text === "Unavailable" ? "The GitHub extension did not answer. Check GitHub before trying again." : text;
 };
 const count = (n: number, one: string) => n + " " + one + (n === 1 ? "" : "s");
+/** `null`: counting them would run the repository's own filter program. */
+const changes = (n: number | null) => n === null ? "Any uncommitted changes" : count(n, "uncommitted change");
 
 export function GitHub({ source, pane, actions, onIssue, close }: {
   source: PtyraSource; pane: string; actions: SelectionAction[];
@@ -81,12 +83,12 @@ export function GitHub({ source, pane, actions, onIssue, close }: {
     await load();
   });
   const merge = () => work("Merging…", async () => {
-    await ask("merge", { ...at, number: pr!.number, pr_head: pr!.head, method });
+    await ask("merge", { ...at, number: pr!.number, pr_head: pr!.head, pr_base: pr!.base, method });
     setDone(`Merged #${pr!.number} into ${pr!.base}.`);
     await load();
   });
   const readFailures = () => work("Reading the logs…", async () => {
-    const { text } = await ask<{ text: string }>("failures", { number: pr!.number, pr_head: pr!.head });
+    const { text } = await ask<{ text: string }>("failures", { number: pr!.number, pr_head: pr!.head, pr_base: pr!.base });
     setCopied("Copy");
     setFailures(text);
   });
@@ -116,7 +118,7 @@ export function GitHub({ source, pane, actions, onIssue, close }: {
             {" · into " + pr.base}
           </p>
           {pr.head !== status.head && <p className="github-warn">This pane is on a different commit than the pull request. Push or pull to match them.</p>}
-          {status.changed > 0 && <p className="github-warn">{count(status.changed, "uncommitted change")} in this pane {status.changed === 1 ? "is" : "are"} not in it.</p>}
+          {status.changed !== 0 && <p className="github-warn">{changes(status.changed)} in this pane {status.changed === 1 ? "is" : "are"} not in it.</p>}
           {pr.failed.length > 0 && <>
             <ul>{pr.failed.map((name, i) => <li key={i}>{name}</li>)}</ul>
             {failures === undefined
@@ -147,7 +149,7 @@ export function GitHub({ source, pane, actions, onIssue, close }: {
           <label>Description<textarea className="search" rows={5} value={form.body} disabled={!!busy} onChange={e => setForm({ ...form, body: e.target.value })} /></label>
           <label>Into<input className="search" value={form.base} disabled={!!busy} spellCheck={false} autoCapitalize="off" onChange={e => setForm({ ...form, base: e.target.value })} /></label>
           <label className="github-check"><input type="checkbox" checked={form.draft} disabled={!!busy} onChange={e => setForm({ ...form, draft: e.target.checked })} />Draft</label>
-          {status.changed > 0 && <p className="github-warn">{count(status.changed, "uncommitted change")} will not be included.</p>}
+          {status.changed !== 0 && <p className="github-warn">{changes(status.changed)} will not be included.</p>}
         </>}
         {tab === "issues" && issues && <>
           <input className="search" aria-label="Find an issue" placeholder="Find an issue" autoFocus value={find} disabled={!!busy} onChange={e => setFind(e.target.value)} />

@@ -202,6 +202,25 @@ fn a_person_creates_merges_reads_failures_and_starts_issues() {
             .unwrap()
             .stdout
     };
+    // Opening the dialog runs no filter or hook of the repository's own.
+    let ran = dir.join("ran");
+    let hook = repo.join(".git/hooks/post-index-change");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    script(&hook, &format!("#!/bin/sh\ntouch {}\n", ran.display()));
+    let filter = format!("touch {}; cat", ran.display());
+    git(&repo, &["config", "filter.x.clean", &filter]);
+    fs::write(repo.join(".git/info/attributes"), "* filter=x\n").unwrap();
+    let status = act("github.status", json!({})).unwrap();
+    assert!(status["changed"].is_null() && !ran.exists(), "{status}");
+    git(&repo, &["config", "--unset", "filter.x.clean"]);
+    fs::remove_file(hook).unwrap();
+    // A remote can push somewhere other than the repository shown.
+    let elsewhere = "git@github.com:Other/App.git";
+    git(&repo, &["config", "remote.origin.pushurl", elsewhere]);
+    assert!(act("github.create", new("fix"))
+        .unwrap_err()
+        .contains("somewhere other"));
+    git(&repo, &["config", "--unset", "remote.origin.pushurl"]);
     assert!(pushed().is_empty() && !dir.join("created").exists());
     let made = act("github.create", new("fix")).unwrap();
     assert_eq!(made["url"], "https://github.com/Team/App/pull/12");
@@ -223,14 +242,18 @@ fn a_person_creates_merges_reads_failures_and_starts_issues() {
                 {"__typename":"CheckRun","name":"test","conclusion":state,"databaseId":99,
                  "detailsUrl":"https://github.com/Team/App/actions/runs/1/job/99"}]}}}}]}}])
     };
-    let merge = |method: &str, seen: &str| json!({"branch":"fix","head":head(),"number":12,"pr_head":seen,"method":method});
+    let merge = |method: &str, seen: &str| json!({"branch":"fix","head":head(),"number":12,"pr_head":seen,"pr_base":"main","method":method});
     pull(pr("FAILURE", "BLOCKED"));
     assert!(act("github.merge", merge("squash", &sha))
         .unwrap_err()
         .contains("failing"));
 
     // A log that takes longer than an ordinary call still arrives, as plain text.
-    let failed = act("github.failures", json!({"number":12,"pr_head":sha})).unwrap();
+    let failed = act(
+        "github.failures",
+        json!({"number":12,"pr_head":sha,"pr_base":"main"}),
+    )
+    .unwrap();
     let text = failed["text"].as_str().unwrap();
     assert!(text.ends_with("\nlogin failed"), "{text:?}");
     assert!(text.contains("pull request #12 (fix)") && !text.contains('\u{1b}'));
@@ -248,6 +271,9 @@ fn a_person_creates_merges_reads_failures_and_starts_issues() {
     assert!(act("github.merge", merge("squash", "old"))
         .unwrap_err()
         .contains("changed"));
+    let mut moved = merge("squash", &sha);
+    moved["pr_base"] = json!("release");
+    assert!(act("github.merge", moved).unwrap_err().contains("changed"));
     assert!(act("github.merge", merge("merge", &sha))
         .unwrap_err()
         .contains("does not allow"));
