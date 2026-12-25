@@ -1,6 +1,6 @@
 {
   "name": "browser",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "The browser terminal, including phone access over Tailscale.",
   "kind": "view",
   "run": ["./ptyra-browser"],
