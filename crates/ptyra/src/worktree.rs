@@ -39,7 +39,8 @@ pub fn add(cwd: &Path, branch: &str, base: Option<&str>) -> Option<PathBuf> {
             "--show-scope",
             "--name-only",
             "--get-regexp",
-            r"^filter\.",
+            // The user's own LFS filter would also run programs that these local `lfs` keys name.
+            r"^(filter|lfs\.extension|lfs\.customtransfer)\.|^lfs\..*standalonetransferagent$",
         ])
         .stdin(Stdio::null())
         .output()
@@ -149,6 +150,17 @@ fn sibling_worktrees_and_filter_rejection() {
     let lfs = add(&repo, "lfs", None);
     std::env::remove_var("GIT_CONFIG_GLOBAL");
     assert!(lfs.is_some(), "a global filter must not block a worktree");
+    for key in [
+        "lfs.extension.x.clean",
+        "lfs.standalonetransferagent",
+        "lfs.https://a.b/c.standalonetransferagent",
+    ] {
+        git(&["config", key, "cat"]);
+        assert!(add(&repo, "helper", None).is_none(), "{key}");
+        git(&["config", "--unset", key]);
+    }
+    git(&["config", "lfs.repositoryformatversion", "0"]);
+    assert!(add(&repo, "plain-lfs", None).is_some());
     git(&["config", "filter.x.smudge", "cat"]);
     assert!(add(&repo, "filtered", None).is_none());
     assert!(!base.join("repo.worktrees/filtered").exists());

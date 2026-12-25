@@ -291,7 +291,8 @@ fn changed(cwd: &str) -> Option<usize> {
         "--show-scope",
         "--name-only",
         "--get-regexp",
-        r"^filter\.",
+        // The user's own LFS filter would also run programs that these local `lfs` keys name.
+        r"^(filter|lfs\.extension|lfs\.customtransfer)\.|^lfs\..*standalonetransferagent$",
     ]);
     let filters = run(config, "").ok()?;
     // The user's own filters (git lfs) are fine. Exit 1 means there are none.
