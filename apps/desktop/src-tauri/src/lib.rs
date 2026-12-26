@@ -22,6 +22,18 @@ use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, WindowEvent,
 };
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn dictate(app: AppHandle) -> Result<(), String> {
+    use objc2::{class, msg_send, runtime::AnyObject};
+
+    app.run_on_main_thread(|| unsafe {
+        let application: &AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let _: () = msg_send![application, startDictation: std::ptr::null::<AnyObject>()];
+    })
+    .map_err(|error| error.to_string())
+}
+
 /// Secure event input is on only while the window is active and the shown pane has echo off.
 pub fn secure_input_wanted(active: bool, secret: bool) -> bool {
     active && secret
@@ -1147,6 +1159,8 @@ pub fn run() {
             notify,
             restart,
             update::update_status,
+            #[cfg(target_os = "macos")]
+            dictate,
             update::set_auto_check,
             update::check_update,
             update::install_update,

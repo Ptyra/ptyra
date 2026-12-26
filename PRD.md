@@ -149,6 +149,10 @@ The browser terminal is the same web UI served by `npm --prefix web run browser`
 
 On a clean shutdown the server saves recent primary-screen rows and their colors for each open pane in `{state}/scrollback.json` (0600), trimmed to a bound. The next start places those rows above the new shell's output as scrollback. They are never written to a PTY or sent as input. A crash or force quit loses output since the last clean shutdown.
 
+### Speaking to Chat (M62)
+
+On a Mac, the desktop app's Chat has a microphone button beside Attach. It puts the keyboard in the message box and starts macOS's own dictation there, the same one as Edit, Start Dictation. The words appear in the box as the user speaks, and nothing is sent until the user presses Send or Enter. macOS shows when it is listening and ends it, asks for its own permissions, and picks the language and whether speech stays on the Mac. ptyra never opens the microphone, records nothing, and sends no audio anywhere. The button is disabled while a reply is running. The Linux and Windows apps and the browser terminal do not show it: Windows has Win+H, and a phone's keyboard has its own microphone.
+
 ### Selected text (M55)
 
 In the desktop app and the browser terminal, releasing the mouse on a selection opens a small popup beside it. Copy-on-select stays off: selecting alone copies nothing and sends nothing. The popup offers:

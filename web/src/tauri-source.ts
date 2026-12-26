@@ -47,6 +47,7 @@ export function screenListener(listener: Listener) {
 
 export function createTauriSource(): PtyraSource {
   return {
+    dictate: navigator.userAgent.includes("Macintosh") ? () => invoke<void>("dictate") : undefined,
     updates: {
       status: () => invoke("update_status"),
       setAutoCheck: enabled => invoke("set_auto_check", { enabled }),

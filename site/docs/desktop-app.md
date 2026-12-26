@@ -89,6 +89,8 @@ Chat follows the active pane. Pick a destination from the menu at the top of the
 
 <kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line, and the stop button cancels a reply.
 
+On a Mac, turn on Dictation in **System Settings > Keyboard**, then click **Speak** beside Attach. Your words appear in the message box and stay there until you press **Send** or Enter.
+
 **Models share the pane's conversation.** When you switch from one model to another, the next message carries the pane's earlier Chat messages, about the newest 32,000 characters. The header shows how many are in context. Messages you sent to the terminal stay out. Shell output is never sent to a model unless you select it and add it yourself, and replies never reach the terminal.
 
 ### Ask about something on screen

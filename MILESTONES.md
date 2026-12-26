@@ -68,6 +68,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M59 Rename and close tabs | done | Rename the current tab or confirm closing all its panes. |
 | M60 Background work after a reply | done | A pane whose agent replied but still has work running stays busy and says "background". |
 | M61 Updates | in progress | The desktop app checks for a newer release when it opens and asks before installing it. |
+| M62 Speaking to Chat | in progress | A microphone button in Chat starts macOS dictation in the message box. |
 
 ## How to read this
 
@@ -1292,6 +1293,14 @@ Proof so far (2026-12-25). `web/src/app/Updates.test.tsx`, `stop_uses_the_listen
 - [x] The `.deb` and Windows apps open the release page and install nothing.
 - [ ] A `v*` tag publishes signed update packages and a `latest.json` that names them. Only a signing step on a runner that builds nothing reads the key.
 - [x] On a real Mac, an installed older app updates itself from a local test feed: the new app and the new server run and the panes are back, recorded here.
+
+## M62 Speaking to Chat
+
+Status: in progress. PRD section 7, "Speaking to Chat (M62)". Asked for by the user on 2026-12-25, while M61 waits only for the first signed release.
+
+- [ ] In the Mac app, the button focuses the message box and starts macOS dictation. It is absent everywhere else and disabled while a reply runs.
+- [ ] Dictated words stay in the box until the user sends them.
+- [ ] A person speaks to Chat in the real app and sends the result, recorded here.
 
 ## Complaint record
 

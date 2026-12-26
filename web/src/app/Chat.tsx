@@ -231,6 +231,16 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
       <button type="button" className="chat-attach" disabled={thread.busy} onClick={() => picker.current?.click()} title="Attach files" aria-label="Attach">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.25 2.5h1.5v4.75H13.5v1.5H8.75V13.5h-1.5V8.75H2.5v-1.5h4.75z" /></svg>
       </button>
+      {source.dictate && <button type="button" className="chat-attach" disabled={thread.busy} title="Speak" aria-label="Speak"
+        onMouseDown={e => e.preventDefault()} onClick={() => {
+          box.current?.focus();
+          void source.dictate?.().catch(() => update({ error: "Could not start Dictation." }));
+        }}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="5.5" y="1" width="5" height="9" rx="2.5" />
+          <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15" style={{ fill: "none" }} stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+      </button>}
       <small>⇧ Enter · newline</small>
       {thread.busy
         ? <button type="button" className="chat-go stop" aria-label="Stop" onClick={stop}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1" /></svg></button>

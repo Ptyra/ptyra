@@ -42,6 +42,7 @@ fn main() {
             "notify",
             "restart",
             "update_status",
+            "dictate",
             "set_auto_check",
             "check_update",
             "install_update",

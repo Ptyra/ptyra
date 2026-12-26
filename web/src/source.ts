@@ -88,6 +88,7 @@ export interface Updates {
 }
 
 export interface PtyraSource {
+  dictate?(): Promise<void>;
   updates?: Updates;
   history?(pane: string, append?: ChatMessage[]): Promise<ChatMessage[]>;
   storeKey?(name: string, base: string, key: string): Promise<void>;

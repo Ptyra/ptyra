@@ -1229,6 +1229,7 @@ html.light .dialog-back[data-testid="border-settings"] .dialog {
 .provider-settings input { display: block; margin-top: 4px; }
 html.light .chat { background: #fff; }
 
+.chat-foot button { flex-shrink: 0; }
 .chat-foot .btn, .chat-head .btn { white-space: nowrap; }
 .chat-head strong { flex-shrink: 0; max-width: 60%; }
 .chat-context { margin-left: auto; min-width: 0; opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }

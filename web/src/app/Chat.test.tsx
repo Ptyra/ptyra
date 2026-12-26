@@ -6,6 +6,31 @@ import { Chat, type Quote } from "./Chat.tsx";
 
 afterEach(cleanup);
 
+it("offers Speak only with dictation support and keeps the draft unsent", async () => {
+  const user = userEvent.setup();
+  const source = createMockSource();
+  source.paste = vi.fn(() => new Promise<void>(() => {}));
+  source.sendKeys = vi.fn();
+  const chat = () => <Chat source={source} pane="p1" providers={[]} unavailable={false} configure={() => {}} />;
+  const view = render(chat());
+  expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
+  const input = screen.getByLabelText("Message");
+  let focused: Element | null = null;
+  source.dictate = vi.fn(async () => { focused = document.activeElement; });
+  view.rerender(chat());
+  const speak = screen.getByRole("button", { name: "Speak" });
+  await user.type(input, "draft");
+  await user.click(screen.getByLabelText("Chat destination"));
+  await user.click(speak);
+  expect(source.dictate).toHaveBeenCalledTimes(1);
+  expect(focused).toBe(input);
+  expect(input).toHaveValue("draft");
+  expect(source.paste).not.toHaveBeenCalled();
+  expect(source.sendKeys).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  expect(speak).toBeDisabled();
+});
+
 it("keeps drafts and delayed model replies with the pane that sent them", async () => {
   const user = userEvent.setup();
   const source = createMockSource();
