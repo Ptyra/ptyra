@@ -195,3 +195,15 @@ it("holds selected text back from a shell once its agent is gone or a send was i
   await user.selectOptions(destination, "");
   expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
 });
+
+it("names the pane by its current title, also in earlier messages", async () => {
+  const source = createMockSource();
+  source.history = async () => [{ from: "To p1", text: "ls" }];
+  const chat = (title?: string) => <Chat source={source} pane="p1" title={title} providers={[]} unavailable={false} configure={() => {}} />;
+  const view = render(chat());
+  expect(await screen.findByText("To p1")).toBeVisible();
+  view.rerender(chat("Codeboard"));
+  expect(screen.getByText("To Codeboard")).toBeVisible();
+  expect(screen.getByRole("option", { name: "Terminal · Codeboard" })).toBeInTheDocument();
+  expect(screen.queryByText(/p1/)).toBeNull();
+});
