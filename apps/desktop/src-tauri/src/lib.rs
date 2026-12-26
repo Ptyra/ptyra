@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod badge;
 mod bench;
 #[cfg(target_os = "macos")]
 mod notify;
@@ -952,9 +954,7 @@ fn bounce(app: AppHandle) {
 #[tauri::command]
 fn set_badge(app: AppHandle, count: u32) {
     #[cfg(target_os = "macos")]
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_badge_count((count != 0).then_some(i64::from(count)));
-    }
+    let _ = app.run_on_main_thread(move || badge::set(count));
     #[cfg(not(target_os = "macos"))]
     let _ = (app, count);
 }
