@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cell, Color, Screen } from "../source.ts";
-import { collectDirtyRows, drawScreen, historyScreen, withEditor } from "./render.ts";
+import { collectDirtyRows, cursorRects, drawScreen, historyScreen, withEditor } from "./render.ts";
 
 type Call = {
   op: string;
@@ -171,4 +171,28 @@ it("restores scrollback colors by terminal column, including background padding"
   expect(row[4].bg).toEqual({ kind: "rgb", r: 70, g: 80, b: 90 });
   expect(row[5].bg).toEqual(DEFAULT);
   expect(row[1].fg).toEqual(DEFAULT);
+});
+
+describe("cursor shape", () => {
+  const at = (shape?: string) => ({ row: 0, col: 0, visible: true, shape });
+
+  it("draws a bar at the left, an underline at the bottom, and otherwise an outline", () => {
+    expect(cursorRects("bar", 16, 40, 20, 40, 2)).toEqual([[16, 40, 4, 40]]);
+    expect(cursorRects("underline", 16, 40, 20, 40, 2)).toEqual([[16, 76, 20, 4]]);
+    expect(cursorRects("block", 16, 40, 20, 40, 2)).toHaveLength(4);
+    expect(cursorRects(undefined, 16, 40, 20, 40, 2)).toEqual(cursorRects("block", 16, 40, 20, 40, 2));
+    expect(cursorRects("bar", 16, 40, 1, 40, 2)).toEqual([[16, 40, 1, 40]]);
+  });
+
+  it("repaints the row when only the shape changes", () => {
+    const row = [cell("a", 1)];
+    const last = { ...screen([row]), cursor: at("block") };
+    const next = { ...screen([row]), cursor: at("bar") };
+    expect(collectDirtyRows(last, next, false, [])).toEqual([0]);
+  });
+
+  it("keeps the shape while the prompt editor holds text", () => {
+    const current = { ...screen([[cell(" ", 1), cell(" ", 1)]]), cursor: at("bar") };
+    expect(withEditor(current, "a").cursor?.shape).toBe("bar");
+  });
 });

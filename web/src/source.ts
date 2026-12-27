@@ -12,7 +12,7 @@ export interface HistoryStyle {
   underline: Cell["underline"]["style"];
   underline_color: HistoryColor;
 }
-export interface Screen { pane: string; seq: number; buffer: "primary" | "alt"; rows: Cell[][]; palette: [number, number, number, number][]; cursor?: { row: number; col: number; visible: boolean } }
+export interface Screen { pane: string; seq: number; buffer: "primary" | "alt"; rows: Cell[][]; palette: [number, number, number, number][]; cursor?: { row: number; col: number; visible: boolean; shape?: string } }
 export interface Ask { id: string; pane: string; occupant?: string; prompt: string; choices: string[] }
 export interface Block { id: string; pane: string; command: string; reported?: string | null; exit: number | null; durationMs: number | null; via: string; principal: string; state: string }
 export interface Agent { name: string; pane: string; state: string }   // "unknown" stays unknown

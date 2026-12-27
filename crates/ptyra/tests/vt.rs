@@ -711,3 +711,29 @@ fn the_wheel_follows_the_programs_modes() {
     screen.feed(b"\x1b[?1000l\x1b[?1049l");
     assert!(!screen.vt_state().wheel);
 }
+
+/// DECSCUSR picks the cursor's shape. Until a program sends it, and after a reset, it is a block.
+#[test]
+fn a_program_picks_the_cursor_shape() {
+    let mut screen = Screen::new(2, 10);
+    assert_eq!(screen.cursor_shape(), "block");
+    for (sent, shape) in [
+        ("5", "bar"),
+        ("6", "bar"),
+        ("3", "underline"),
+        ("4", "underline"),
+        ("2", "block"),
+        ("6", "bar"),
+        ("0", "block"),
+    ] {
+        screen.feed(format!("\x1b[{sent} q").as_bytes());
+        assert_eq!(screen.cursor_shape(), shape, "DECSCUSR {sent}");
+    }
+    screen.feed(b"\x1b[6 qhi");
+    assert_eq!(screen.cursor_shape(), "bar");
+    assert_eq!(
+        screen.row(0),
+        "hi",
+        "reading the shape hides no changed row"
+    );
+}

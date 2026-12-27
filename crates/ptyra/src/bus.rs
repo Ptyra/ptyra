@@ -1577,18 +1577,22 @@ impl Bus {
                 .get(shown)
                 .map(|live| live.screen().to_string())
                 .unwrap_or_default();
-            let paint = self
+            let mut scrollback_rows = self.restored.get(shown).map_or(0, |nav| nav.lines.len());
+            // One lock for both: output between them would make the shape read every row again.
+            let (paint, cursor) = self
                 .screens
                 .get(shown)
-                .map(|screen| screen.lock().expect("screen").paint())
+                .map(|screen| {
+                    let screen = screen.lock().expect("screen");
+                    scrollback_rows += screen.term.scrollback_rows();
+                    let paint = screen.paint();
+                    let (row, col, visible) = screen.cursor();
+                    let shape = screen.cursor_shape();
+                    let cursor =
+                        json!({"row": row, "col": col, "visible": visible, "shape": shape});
+                    (paint, cursor)
+                })
                 .unwrap_or_default();
-            let mut scrollback_rows = self.restored.get(shown).map_or(0, |nav| nav.lines.len());
-            let cursor = self.screens.get(shown).map(|screen| {
-                let screen = screen.lock().expect("screen");
-                scrollback_rows += screen.term.scrollback_rows();
-                let (row, col, visible) = screen.cursor();
-                json!({"row": row, "col": col, "visible": visible})
-            });
             let panes: Vec<Value> = self
                 .layout
                 .pane_infos()

@@ -1,6 +1,6 @@
 import type { Cell, Color, Screen } from "../source.ts";
 import { AtlasPacker, ATLAS_SIZE, fillCellText, type PackedSlot } from "./atlas.ts";
-import { defaultLook, type Metrics } from "./render.ts";
+import { cursorRects, defaultLook, type Metrics } from "./render.ts";
 
 const VERT = `#version 300 es
 precision highp float;
@@ -410,12 +410,9 @@ export class GlPainter {
     if (cursor?.visible && cursor.row === y) {
       const x = cursor.col * cellW;
       if (x < limit) {
-        const w = Math.min(cellW, limit - x);
-        const t = Math.max(1, dpr);
-        this.solid(x, top, w, t, fg, 1);
-        this.solid(x, top + cellH - t, w, t, fg, 1);
-        this.solid(x, top, t, cellH, fg, 1);
-        this.solid(x + w - t, top, t, cellH, fg, 1);
+        for (const rect of cursorRects(cursor.shape, x, top, Math.min(cellW, limit - x), cellH, Math.max(1, dpr))) {
+          this.solid(...rect, fg, 1);
+        }
       }
     }
   }

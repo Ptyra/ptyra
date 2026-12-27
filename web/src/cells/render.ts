@@ -313,9 +313,9 @@ export function withEditor(screen: Screen, editor: string | null | undefined): S
     ...screen,
     rows,
     cursor: {
+      ...cursor,
       row: Math.min(Math.max(row, 0), last),
       col: row > last ? cols : col,
-      visible: cursor.visible,
     },
   };
 }
@@ -517,11 +517,19 @@ export function drawRows(
   if (cursor?.visible && rowIndexes.includes(cursor.row)) {
     const x = cursor.col * metrics.cellW;
     if (x < limit) {
-      ctx.strokeStyle = css(look.fg);
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, cursor.row * metrics.cellH + 0.5, Math.min(metrics.cellW, limit - x) - 1, metrics.cellH - 1);
+      ctx.fillStyle = css(look.fg);
+      for (const rect of cursorRects(cursor.shape, x, cursor.row * metrics.cellH, Math.min(metrics.cellW, limit - x), metrics.cellH, 1)) {
+        ctx.fillRect(...rect);
+      }
     }
   }
+}
+
+/// The cursor as `[x, y, width, height]` rectangles over its cell. `line` is one CSS pixel.
+export function cursorRects(shape: string | undefined, x: number, y: number, w: number, h: number, line: number): [number, number, number, number][] {
+  if (shape === "bar") return [[x, y, Math.min(2 * line, w), h]];
+  if (shape === "underline") return [[x, y + h - 2 * line, w, 2 * line]];
+  return [[x, y, w, line], [x, y + h - line, w, line], [x, y, line, h], [x + w - line, y, line, h]];
 }
 
 export function drawScreen(ctx: CanvasRenderingContext2D, screen: Screen, metrics: Metrics): void {
@@ -582,7 +590,8 @@ export function collectDirtyRows(last: Screen | null, screen: Screen, full: bool
   const cursorMoved =
     last.cursor?.row !== screen.cursor?.row ||
     last.cursor?.col !== screen.cursor?.col ||
-    last.cursor?.visible !== screen.cursor?.visible;
+    last.cursor?.visible !== screen.cursor?.visible ||
+    last.cursor?.shape !== screen.cursor?.shape;
   if (cursorMoved) {
     if (last.cursor) {
       mark(last.cursor.row);

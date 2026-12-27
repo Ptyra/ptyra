@@ -150,6 +150,13 @@ void ts_cursor(Ts *ts, uint16_t *row, uint16_t *col) {
   *col = x;
 }
 
+// The cursor's shape (DECSCUSR) as of the last ts_dirty_rows.
+int ts_cursor_style(Ts *ts) {
+  GhosttyCursorStyle style = GHOSTTY_CURSOR_STYLE_BLOCK;
+  if (ts->render) ghostty_render_state_get(ts->render, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISUAL_STYLE, &style);
+  return (int)style;
+}
+
 // A DEC private mode: 1 set, 0 reset, -1 unknown to the emulator.
 int ts_mode(Ts *ts, uint16_t mode) {
   GhosttyTerminalModeConfig config = {.mode = ghostty_mode_new(mode, false), .value = false};
