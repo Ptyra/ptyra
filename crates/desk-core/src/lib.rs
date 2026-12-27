@@ -182,6 +182,9 @@ pub struct Cursor {
     pub row: u32,
     pub col: u32,
     pub visible: bool,
+    /// `block`, `bar` or `underline`. Absent from a server older than the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
 }
 #[derive(Serialize, Clone, Debug)]
 pub struct Cell {

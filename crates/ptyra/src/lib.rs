@@ -711,6 +711,17 @@ impl Screen {
         (row, col, self.term.mode(25) != Some(false))
     }
 
+    /// The cursor's shape the program chose (DECSCUSR): `block`, `bar`, or `underline`.
+    pub fn cursor_shape(&self) -> &'static str {
+        // Reading the rows brings the emulator's render state, which holds the shape, up to date.
+        drop(self.rows());
+        match self.term.cursor_style() {
+            0 => "bar",
+            2 => "underline",
+            _ => "block",
+        }
+    }
+
     /// The emulator's answers to the program's queries since the last take (M33).
     pub fn take_replies(&mut self) -> Vec<u8> {
         self.term.take_replies()

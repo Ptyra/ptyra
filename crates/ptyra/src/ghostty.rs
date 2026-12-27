@@ -29,6 +29,7 @@ extern "C" {
         cap: usize,
     ) -> usize;
     fn ts_cursor(ts: *mut Ts, row: *mut u16, col: *mut u16);
+    fn ts_cursor_style(ts: *mut Ts) -> i32;
     fn ts_mode(ts: *mut Ts, mode: u16) -> i32;
     fn ts_mouse_shape(ts: *mut Ts) -> i32;
     fn ts_kitty_flags(ts: *mut Ts) -> i32;
@@ -188,6 +189,11 @@ impl Terminal {
         let (mut row, mut col) = (0, 0);
         unsafe { ts_cursor(self.0, &mut row, &mut col) };
         (row, col)
+    }
+
+    /// `GHOSTTY_CURSOR_STYLE_*`, as of the last `dirty_rows`.
+    pub fn cursor_style(&self) -> i32 {
+        unsafe { ts_cursor_style(self.0) }
     }
 
     /// A DEC private mode: `Some(true)` set, `Some(false)` reset, `None` unknown.
