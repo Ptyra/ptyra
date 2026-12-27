@@ -448,6 +448,76 @@ it("hands the wheel to a program that takes it, and back to history after", asyn
   expect(wheels).toHaveLength(2);
 });
 
+it("hands clicks and drags to a program that takes the mouse, unless Shift is down", async () => {
+  stubCanvas();
+  const source = inputSource();
+  const sent: string[] = [];
+  let publish: (update: SourceUpdate) => void = () => {};
+  const subscribe = source.subscribe;
+  source.subscribe = (listener) => {
+    publish = listener;
+    return subscribe(listener);
+  };
+  source.mouse = async (pane, e) => {
+    sent.push(`${pane} ${e.action} ${e.button} ${e.row},${e.col}${e.ctrl ? " ctrl" : ""}`);
+  };
+  render(<CellCanvas source={source} />);
+  const input = screen.getByTestId("pane-input");
+  const press = (init: MouseEventInit) => fireEvent.mouseDown(input, { clientX: 17, clientY: 20, buttons: 1, ...init });
+  const release = (init: MouseEventInit = {}) => fireEvent.mouseUp(window, { clientX: 17, clientY: 20, ...init });
+  press({});
+  release();
+  expect(sent).toEqual([]);
+
+  publish({ pane: "p1", mouse: true });
+  expect(press({ ctrlKey: true })).toBe(false);
+  fireEvent.mouseMove(window, { clientX: 18, clientY: 21, buttons: 1 });
+  fireEvent.mouseMove(window, { clientX: 26, clientY: 21, buttons: 1 });
+  release({ clientX: 9000, clientY: -50 });
+  fireEvent.mouseMove(window, { clientX: 0, clientY: 0 });
+  expect(sent.splice(0)).toEqual(["p1 press left 1,2 ctrl", "p1 move left 1,3", "p1 release left 0,7"]);
+
+  press({ button: 2, buttons: 2 });
+  expect(fireEvent.contextMenu(input)).toBe(false);
+  release({ button: 2 });
+  expect(sent.splice(0)).toEqual(["p1 press right 1,2", "p1 release right 1,2"]);
+
+  // The button went up outside the page.
+  press({});
+  fireEvent.mouseMove(window, { clientX: 26, clientY: 21, buttons: 0 });
+  release();
+  expect(sent.splice(0)).toEqual(["p1 press left 1,2", "p1 release left 1,2"]);
+
+  press({ shiftKey: true });
+  fireEvent.mouseMove(window, { clientX: 26, clientY: 21, buttons: 1, shiftKey: true });
+  expect(document.querySelectorAll(".terminal-selection > div")).toHaveLength(1);
+  release({ shiftKey: true });
+  expect(fireEvent.contextMenu(input, { shiftKey: true })).toBe(true);
+  expect(sent).toEqual([]);
+});
+
+it("keeps the click that focuses a pane from its program", () => {
+  stubCanvas();
+  const source = inputSource();
+  const mouse = vi.fn(async () => {});
+  source.mouse = mouse;
+  const subscribe = source.subscribe;
+  source.subscribe = (listener) => {
+    const stop = subscribe(listener);
+    listener({ pane: "p1", mouse: true });
+    return stop;
+  };
+  const focused = { current: "p2" as string | undefined };
+  render(<CellCanvas source={source} pane="p1" focusedRef={focused} />);
+  const input = screen.getByTestId("pane-input");
+  fireEvent.mouseDown(input);
+  fireEvent.mouseUp(window);
+  expect(mouse).not.toHaveBeenCalled();
+  focused.current = "p1";
+  fireEvent.mouseDown(input);
+  expect(mouse).toHaveBeenCalledOnce();
+});
+
 it("fills spare phone rows with history above the live prompt and releases the snapshot", async () => {
   stubCanvas();
   const width = window.innerWidth;

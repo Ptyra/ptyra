@@ -50,6 +50,7 @@ mod pty;
 pub mod report;
 pub use bus::{Bus, ExtCmd};
 pub use gate::{Gate, Kind};
+pub use ghostty::{Mouse, MouseAction, MouseButton};
 pub use grid::{bind_user_socket, bind_user_socket_with, Fault, Flushed, Grid, Welcome};
 pub use index::Index;
 pub use layout::Layout;
@@ -321,6 +322,8 @@ pub struct VtState {
     pub app_cursor: bool,
     /// `Screen::takes_wheel`.
     pub wheel: bool,
+    /// `Screen::mouse_tracking`.
+    pub mouse: bool,
     pub bracketed: bool,
 }
 
@@ -644,6 +647,7 @@ impl Screen {
             bracketed: self.term.mode(2004) == Some(true),
             app_cursor: self.term.mode(1) == Some(true),
             wheel: self.takes_wheel(),
+            mouse: self.mouse_tracking(),
         }
     }
 
@@ -755,12 +759,31 @@ impl Screen {
         self.mouse_tracking() || (self.alternate_screen() && self.term.mode(1007) == Some(true))
     }
 
+    /// The bytes of a mouse event over a cell. Empty when the program did not ask for it.
+    pub fn mouse(&self, event: Mouse, row: u16, col: u16) -> Vec<u8> {
+        let at = (row.min(self.rows - 1), col.min(self.cols - 1));
+        self.term.mouse(event, at, (self.rows, self.cols))
+    }
+
     /// The bytes of a wheel turn over a cell. Negative `lines` is up.
     pub fn wheel(&self, lines: i32, row: u16, col: u16) -> Vec<u8> {
         let up = lines < 0;
         let step = if self.mouse_tracking() {
-            let at = (row.min(self.rows - 1), col.min(self.cols - 1));
-            self.term.wheel(up, at, (self.rows, self.cols))
+            let button = if up {
+                MouseButton::WheelUp
+            } else {
+                MouseButton::WheelDown
+            };
+            self.mouse(
+                Mouse {
+                    action: MouseAction::Press,
+                    button,
+                    ctrl: false,
+                    alt: false,
+                },
+                row,
+                col,
+            )
         } else if self.takes_wheel() {
             let lead = if self.term.mode(1) == Some(true) {
                 "\x1bO"

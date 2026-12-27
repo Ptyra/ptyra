@@ -41,7 +41,7 @@ export function terminalSelection(
   }
 
   function start(event: MouseEvent) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.defaultPrevented) return;
     event.preventDefault();
     input.focus();
     clear();

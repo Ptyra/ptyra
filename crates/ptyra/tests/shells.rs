@@ -243,6 +243,58 @@ fn the_wheel_scrolls_full_screen_programs() {
     assert!(bare.contains("Rejected"), "{bare}");
 }
 
+/// A click in `vim` moves its cursor there and a drag selects. At the prompt neither writes.
+#[test]
+fn the_mouse_reaches_a_program_that_took_it() {
+    if find("vim").is_none() {
+        eprintln!("skip: vim is not installed");
+        return;
+    }
+    let server = Server::start("mouse", Path::new("/bin/zsh"), &[]);
+    let attached = server.rpc("view.attach", "{}");
+    let me = json(&attached)["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mouse = |action: &str, row: u16, col: u16| {
+        let event = value!({"row": row, "col": col, "action": action, "button": "left"});
+        json(&server.rpc("view.mouse", &view::params(&attached, &event.to_string())))
+    };
+    let keys = |keys: &str| {
+        let keys = value!({ "keys": keys }).to_string();
+        server.rpc("view.input", &view::params(&attached, &keys));
+    };
+    let frame = || json(&server.rpc("view.frame", &format!(r#"{{"client":"{me}"}}"#)));
+    let file = temp::dir().join("mouse.txt");
+    fs::write(&file, "alpha\nbravo\ncharlie\n").unwrap();
+    assert_eq!(mouse("press", 1, 2)["result"]["wrote"], 0);
+    assert!(mouse("tap", 1, 2).to_string().contains("Rejected"));
+    let set = "set mouse=a ttymouse=sgr";
+    keys(&format!("vim -u NONE -N -c '{set}' {}\r", file.display()));
+    server.find_text(&me, "charlie");
+    wait_until(|| frame()["result"]["mouse"] == true, "vim's mouse", 10);
+    mouse("press", 1, 2);
+    mouse("release", 1, 2);
+    keys("iX\u{1b}");
+    server.find_text(&me, "brXavo");
+    mouse("press", 2, 0);
+    mouse("move", 2, 3);
+    mouse("release", 2, 3);
+    keys("d");
+    keys(":wq\r");
+    // vim also turns the mouse off while it runs a command, so the file says when it is done.
+    wait_until(
+        || fs::read_to_string(&file).is_ok_and(|text| text == "alpha\nbrXavo\nlie\n"),
+        "the edited file",
+        10,
+    );
+    wait_until(
+        || mouse("release", 1, 2)["result"]["wrote"] == 0,
+        "the prompt",
+        10,
+    );
+}
+
 /// Keys typed right after Enter, before the shell starts the command, are
 /// type-ahead for that command, as in any terminal. They used to sit in the
 /// prompt editor and vanish when the command started.

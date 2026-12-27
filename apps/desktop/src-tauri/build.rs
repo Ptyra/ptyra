@@ -11,6 +11,7 @@ fn main() {
             "close_tile",
             "scroll",
             "wheel",
+            "mouse",
             "send_keys",
             "paste",
             "answer",

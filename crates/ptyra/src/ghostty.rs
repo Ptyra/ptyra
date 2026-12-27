@@ -7,6 +7,33 @@ struct Ts {
     _private: [u8; 0],
 }
 
+/// `GhosttyMouseAction` values.
+#[derive(Clone, Copy, Debug)]
+pub enum MouseAction {
+    Press = 0,
+    Release = 1,
+    Move = 2,
+}
+
+/// `GhosttyMouseButton` values. The wheel is two buttons.
+#[derive(Clone, Copy, Debug)]
+pub enum MouseButton {
+    Left = 1,
+    Right = 2,
+    Middle = 3,
+    WheelUp = 4,
+    WheelDown = 5,
+}
+
+/// Shift is not here: with it, the mouse belongs to the client's selection.
+#[derive(Clone, Copy, Debug)]
+pub struct Mouse {
+    pub action: MouseAction,
+    pub button: MouseButton,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
 extern "C" {
     fn ts_dirty_rows(ts: *mut Ts, dirty: *mut u8, rows: usize) -> bool;
     fn ts_new(cols: u16, rows: u16) -> *mut Ts;
@@ -18,9 +45,11 @@ extern "C" {
     fn ts_scrollback_rows(ts: *mut Ts) -> usize;
     fn ts_alternate(ts: *mut Ts) -> bool;
     fn ts_mouse_tracking(ts: *mut Ts) -> bool;
-    fn ts_wheel(
+    fn ts_mouse(
         ts: *mut Ts,
-        up: bool,
+        action: i32,
+        button: i32,
+        mods: u16,
         row: u16,
         col: u16,
         rows: u16,
@@ -166,13 +195,15 @@ impl Terminal {
         unsafe { ts_mouse_tracking(self.0) }
     }
 
-    /// One wheel step over a cell, as the program asked for it. Empty when it did not.
-    pub fn wheel(&self, up: bool, at: (u16, u16), size: (u16, u16)) -> Vec<u8> {
+    /// One mouse event over a cell, as the program asked for it. Empty when it did not.
+    pub fn mouse(&self, event: Mouse, at: (u16, u16), size: (u16, u16)) -> Vec<u8> {
         let mut out = [0; 64];
         let len = unsafe {
-            ts_wheel(
+            ts_mouse(
                 self.0,
-                up,
+                event.action as i32,
+                event.button as i32,
+                u16::from(event.ctrl) << 1 | u16::from(event.alt) << 2,
                 at.0,
                 at.1,
                 size.0,

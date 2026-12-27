@@ -29,6 +29,7 @@ export function createBrowserSource(key: string): PtyraSource {
           screen: update.screen ?? previous?.screen,
           scrollback_rows: update.scrollback_rows ?? previous?.scrollback_rows,
           wheel: update.wheel ?? previous?.wheel,
+          mouse: update.mouse ?? previous?.mouse,
           editor: update.shown ? update.editor ?? null : previous?.editor,
         });
       }
@@ -88,6 +89,7 @@ export function createBrowserSource(key: string): PtyraSource {
     focus: (pane) => call("focus", pane),
     scroll: (pane, rows, delta) => call("scroll", pane, { rows, delta }),
     wheel: (pane, row, col, lines) => call("wheel", pane, { row, col, lines }),
+    mouse: (pane, event) => call("mouse", pane, { event }),
     sendKeys: (pane, keys) => call("sendKeys", pane, { keys }),
     paste: (pane, text) => call("paste", pane, { text }),
     answer: (pane, id, choice) => call("answer", pane, { id, choice }),

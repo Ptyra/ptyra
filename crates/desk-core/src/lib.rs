@@ -56,6 +56,20 @@ pub struct Update {
     /// The program in the shown pane takes the wheel.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wheel: Option<bool>,
+    /// The program in the shown pane takes the mouse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mouse: Option<bool>,
+}
+
+/// A mouse button over a program's cell: `view.mouse` without the view.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Mouse {
+    pub row: u16,
+    pub col: u16,
+    pub action: String,
+    pub button: String,
+    pub ctrl: bool,
+    pub alt: bool,
 }
 
 /// Pending prompt-editor text from a `view.frame` `status` string.

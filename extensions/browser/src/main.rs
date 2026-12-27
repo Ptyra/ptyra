@@ -40,6 +40,9 @@ enum CommandKind {
         col: u16,
         lines: i32,
     },
+    Mouse {
+        event: desk_core::Mouse,
+    },
     SendKeys {
         keys: String,
     },
@@ -528,6 +531,7 @@ fn run(
         Focus => session.focus()?,
         Scroll { rows, delta } => return session.scroll(rows, delta),
         Wheel { row, col, lines } => session.wheel(row, col, lines)?,
+        Mouse { event } => session.mouse(&event)?,
         SendKeys { keys } => session.send_keys(&keys)?,
         Paste { text } => session.paste(&text)?,
         Answer { id, choice } => session.answer(&id, &choice)?,

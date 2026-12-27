@@ -129,6 +129,9 @@ fn merge_update(dst: &mut Update, src: Update) {
     if src.wheel.is_some() {
         dst.wheel = src.wheel;
     }
+    if src.mouse.is_some() {
+        dst.mouse = src.mouse;
+    }
     if src.shown.is_some() {
         dst.shown = src.shown;
     }
@@ -189,6 +192,7 @@ fn tag_update(primary: bool, update: Update) -> Update {
         secret: update.secret,
         scrollback_rows: update.scrollback_rows,
         wheel: update.wheel,
+        mouse: update.mouse,
         editor: update.editor.clone(),
         ..Update::default()
     };
@@ -652,6 +656,13 @@ fn wheel(
 ) -> Result<(), String> {
     state.with_tile(&pane, |session| {
         session.wheel(row, col, lines).map_err(|e| e.to_string())
+    })
+}
+
+#[tauri::command]
+fn mouse(pane: String, event: desk_core::Mouse, state: State<AppState>) -> Result<(), String> {
+    state.with_tile(&pane, |session| {
+        session.mouse(&event).map_err(|e| e.to_string())
     })
 }
 
@@ -1128,6 +1139,7 @@ pub fn run() {
             close_tile,
             scroll,
             wheel,
+            mouse,
             send_keys,
             paste,
             answer,
