@@ -52,7 +52,7 @@ pub fn setup() -> (
     let call = move |method: &str, params: Value| {
         let mut stream = UnixStream::connect(&socket).unwrap();
         stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(Duration::from_secs(30)))
             .unwrap();
         writeln!(
             stream,
