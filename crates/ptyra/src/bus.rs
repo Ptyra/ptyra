@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::blocks::BlockIds;
 use crate::layout::{Layout, Record, SplitError};
 use crate::live::{rpc_error, rpc_ok, Live, PendingWait, Wait};
-use crate::Index;
+use crate::{Index, Mouse, MouseAction, MouseButton, Screen};
 
 pub type WorktreeFinish = Box<dyn FnOnce(&mut Bus) -> String + Send>;
 type WorktreeJob = Box<dyn FnOnce() -> WorktreeFinish + Send>;
@@ -501,9 +501,47 @@ impl Bus {
     /// It writes nothing when the program does not take the wheel or another client
     /// holds the lease.
     fn wheel_view(&mut self, id: &Value, params: &Value) -> (String, Vec<u8>) {
-        let at = |key: &str| params[key].as_u64().and_then(|n| u16::try_from(n).ok());
         let lines = params["lines"].as_i64().and_then(|n| i32::try_from(n).ok());
-        let (Some(row), Some(col), Some(lines)) = (at("row"), at("col"), lines) else {
+        let Some(lines) = lines else {
+            return (rpc_error(id, "Rejected"), Vec::new());
+        };
+        self.point_view(id, params, |screen, row, col| screen.wheel(lines, row, col))
+    }
+
+    /// `view.mouse { row, col, action, button, ctrl?, alt? }` presses, drags or releases a
+    /// button over the shown pane's program. It writes nothing when the program did not ask
+    /// for that event or another client holds the lease.
+    fn mouse_view(&mut self, id: &Value, params: &Value) -> (String, Vec<u8>) {
+        let action = match params["action"].as_str() {
+            Some("press") => MouseAction::Press,
+            Some("move") => MouseAction::Move,
+            Some("release") => MouseAction::Release,
+            _ => return (rpc_error(id, "Rejected"), Vec::new()),
+        };
+        let button = match params["button"].as_str() {
+            Some("left") => MouseButton::Left,
+            Some("middle") => MouseButton::Middle,
+            Some("right") => MouseButton::Right,
+            _ => return (rpc_error(id, "Rejected"), Vec::new()),
+        };
+        let event = Mouse {
+            action,
+            button,
+            ctrl: params["ctrl"] == true,
+            alt: params["alt"] == true,
+        };
+        self.point_view(id, params, |screen, row, col| screen.mouse(event, row, col))
+    }
+
+    /// Writes what `bytes` gives for the cell at `row` and `col` to the shown pane's program.
+    fn point_view(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        bytes: impl FnOnce(&Screen, u16, u16) -> Vec<u8>,
+    ) -> (String, Vec<u8>) {
+        let at = |key: &str| params[key].as_u64().and_then(|n| u16::try_from(n).ok());
+        let (Some(row), Some(col)) = (at("row"), at("col")) else {
             return (rpc_error(id, "Rejected"), Vec::new());
         };
         let pane = self
@@ -513,7 +551,7 @@ impl Bus {
             return (rpc_error(id, "UnknownPane"), Vec::new());
         };
         let bytes = if live.can_write() {
-            screen.lock().expect("screen").wheel(lines, row, col)
+            bytes(&screen.lock().expect("screen"), row, col)
         } else {
             Vec::new()
         };
@@ -1474,6 +1512,7 @@ impl Bus {
                 | "view.input"
                 | "view.click"
                 | "view.wheel"
+                | "view.mouse"
                 | "view.answer"
                 | "view.appearance"
         ) {
@@ -1500,6 +1539,9 @@ impl Bus {
         }
         if method == "view.wheel" {
             return self.wheel_view(&id, &params);
+        }
+        if method == "view.mouse" {
+            return self.mouse_view(&id, &params);
         }
         if method == "view.input" {
             let keys = params
@@ -1620,6 +1662,7 @@ impl Bus {
                 "links": links,
                 "pointer": pointer,
                 "wheel": shown_vt.is_some_and(|state| state.wheel),
+                "mouse": shown_vt.is_some_and(|state| state.mouse),
                 "kitty_flags": kitty_flags,
                 "cursor": cursor,
                 "colors": self.default_colors(),

@@ -108,6 +108,9 @@ export function createTauriSource(): PtyraSource {
     wheel(pane, row, col, lines) {
       return invoke("wheel", { pane, row, col, lines });
     },
+    mouse(pane, event) {
+      return invoke("mouse", { pane, event });
+    },
     sendKeys(pane, keys) {
       return invoke("send_keys", { pane, keys });
     },

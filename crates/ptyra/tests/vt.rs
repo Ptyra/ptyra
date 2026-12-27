@@ -712,6 +712,40 @@ fn the_wheel_follows_the_programs_modes() {
     assert!(!screen.vt_state().wheel);
 }
 
+/// A button goes to a program only for the events it asked for, in the form it asked for.
+#[test]
+fn the_mouse_follows_the_programs_modes() {
+    use ptyra::{Mouse, MouseAction::*, MouseButton::*};
+    let mut screen = Screen::new(24, 80);
+    let send = |screen: &Screen, action, button, ctrl| {
+        let event = Mouse {
+            action,
+            button,
+            ctrl,
+            alt: false,
+        };
+        String::from_utf8(screen.mouse(event, 4, 9)).unwrap()
+    };
+    // Full screen is enough for the wheel, not for a button.
+    screen.feed(b"\x1b[?1049h");
+    assert!(!screen.vt_state().mouse);
+    assert_eq!(send(&screen, Press, Left, false), "");
+    screen.feed(b"\x1b[?1000h\x1b[?1006h");
+    assert!(screen.vt_state().mouse);
+    assert_eq!(send(&screen, Press, Left, false), "\x1b[<0;10;5M");
+    assert_eq!(send(&screen, Move, Left, false), "", "clicks only");
+    assert_eq!(send(&screen, Release, Left, false), "\x1b[<0;10;5m");
+    assert_eq!(send(&screen, Press, Middle, false), "\x1b[<1;10;5M");
+    assert_eq!(send(&screen, Press, Right, true), "\x1b[<18;10;5M");
+    screen.feed(b"\x1b[?1002h");
+    assert_eq!(send(&screen, Move, Left, false), "\x1b[<32;10;5M");
+    screen.feed(b"\x1b[?1006l");
+    assert_eq!(send(&screen, Press, Left, false), "\x1b[M *%");
+    assert_eq!(send(&screen, Release, Left, false), "\x1b[M#*%");
+    screen.feed(b"\x1b[?1000l\x1b[?1002l");
+    assert!(!screen.vt_state().mouse);
+}
+
 /// DECSCUSR picks the cursor's shape. Until a program sends it, and after a reset, it is a block.
 #[test]
 fn a_program_picks_the_cursor_shape() {

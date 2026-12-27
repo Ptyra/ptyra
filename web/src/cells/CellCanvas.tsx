@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./cells.css";
 import { terminalSelection, type Selected } from "./selection.ts";
-import type { PtyraSource, Screen } from "../source.ts";
+import type { MouseInput, PtyraSource, Screen } from "../source.ts";
 import { matchCommands } from "./commands.ts";
 import { keysFromEvent } from "./keys.ts";
 import { createGlPainter, type GlPainter } from "./gl.ts";
@@ -192,6 +192,9 @@ export function CellCanvas({
     let pixels = 0;
     let available = 0;
     let takesWheel = false;
+    let takesMouse = false;
+    // The pane's row drawn at the top: a short view crops rows, a tall one puts history above them.
+    let topRow = 0;
     let offset = 0;
     const rowHeight = () => (metricsRef.current?.cellH ?? 18) * scale;
     const visibleRows = (screen: Screen) => {
@@ -295,6 +298,7 @@ export function CellCanvas({
     const paint = (screen: Screen) => {
       rawRef.current = screen;
       screen = history ?? withEditor(screen, editorRef.current);
+      topRow = 0;
       const t0 = paintNotice ? performance.now() : 0;
       const dpr = currentDpr();
       let metrics = metricsRef.current;
@@ -310,11 +314,13 @@ export function CellCanvas({
         const key = pageKey(screen, visible);
         if (loaded !== key && timer === undefined) timer = window.setTimeout(fillAbove, 80);
         const prefix = above.slice(-(visible - screen.rows.length));
+        topRow = -prefix.length;
         screen = { ...screen, rows: prefix.concat(screen.rows),
           cursor: screen.cursor && { ...screen.cursor, row: screen.cursor.row + prefix.length } };
       }
       if (!history && screen.rows.length > visible) {
         const first = Math.max(0, (screen.cursor?.row ?? screen.rows.length - 1) + 1 - visible);
+        topRow = first;
         screen = { ...screen, rows: screen.rows.slice(first, first + visible),
           cursor: screen.cursor && { ...screen.cursor, row: screen.cursor.row - first } };
       }
@@ -478,24 +484,77 @@ export function CellCanvas({
       offset -= delta;
       if (delta) void scroll(delta);
     };
+    /** The pane's cell under the pointer. A pointer outside the pane gets the nearest one. */
+    const cellAt = (at: { clientX: number; clientY: number }, live: Screen) => {
+      const rect = canvas.getBoundingClientRect();
+      const clamp = (n: number, count: number) => Math.max(0, Math.min(count - 1, n));
+      return {
+        row: clamp(Math.floor((at.clientY - rect.top) / rowHeight()) + topRow, live.rows.length),
+        col: clamp(Math.floor((at.clientX - rect.left) / ((metricsRef.current?.cellW ?? 9) * scale)), colsOf(live)),
+      };
+    };
     // A full-screen program scrolls its own page, so the wheel and a finger's drag go to it.
     const toProgram = (event: Event, at: { clientX: number; clientY: number }, deltaY: number) => {
       const live = rawRef.current;
-      const canvas = canvasRef.current;
-      if (!takesWheel || navigation || !source.wheel || !live?.rows.length || !canvas) return false;
+      if (!takesWheel || navigation || !source.wheel || !live?.rows.length) return false;
       event.preventDefault();
       const height = rowHeight();
       pixels += deltaY;
       const lines = Math.trunc(pixels / height);
       pixels -= lines * height;
       if (!lines) return true;
-      const rect = canvas.getBoundingClientRect();
-      const cell = (from: number, size: number, count: number) =>
-        Math.max(0, Math.min(count - 1, Math.floor(from / size)));
-      const col = cell(at.clientX - rect.left, (metricsRef.current?.cellW ?? 9) * scale, colsOf(live));
-      const row = cell(at.clientY - rect.top, height, live.rows.length);
+      const { row, col } = cellAt(at, live);
       void source.wheel(targetPane(), row, col, lines).catch(() => {});
       return true;
+    };
+    // A program that took the mouse gets clicks and drags. With Shift they select text here.
+    let held: { target: string; button: MouseInput["button"]; row: number; col: number } | undefined;
+    const forProgram = (event: MouseEvent) =>
+      takesMouse && !navigation && !event.shiftKey && event.target === input && keysAllowed();
+    const sendMouse = (action: MouseInput["action"], event: MouseEvent) => {
+      if (!held) return;
+      const { target, button, row, col } = held;
+      void source.mouse?.(target, { row, col, action, button, ctrl: event.ctrlKey, alt: event.altKey }).catch(() => {});
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      const live = rawRef.current;
+      const button = (["left", "middle", "right"] as const)[event.button];
+      if (!button || !source.mouse || !live?.rows.length || !forProgram(event)) return;
+      event.preventDefault();
+      if (held) return;
+      selection.clear();
+      held = { target: targetPane(), button, ...cellAt(event, live) };
+      sendMouse("press", event);
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+    };
+    const onMouseMove = (event: MouseEvent) => {
+      const live = rawRef.current;
+      if (!held || !live?.rows.length) return;
+      // The button went up where this page could not see it.
+      if (!event.buttons) return endMouse(event);
+      const at = cellAt(event, live);
+      if (at.row === held.row && at.col === held.col) return;
+      Object.assign(held, at);
+      sendMouse("move", event);
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      if (!held || (["left", "middle", "right"] as const)[event.button] !== held.button) return;
+      event.preventDefault();
+      if (rawRef.current?.rows.length) Object.assign(held, cellAt(event, rawRef.current));
+      endMouse(event);
+    };
+    const endMouse = (event: MouseEvent) => {
+      sendMouse("release", event);
+      dropMouse();
+    };
+    const dropMouse = () => {
+      held = undefined;
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+    const onContextMenu = (event: MouseEvent) => {
+      if (source.mouse && forProgram(event)) event.preventDefault();
     };
     let finger = 0;
     const onTouchStart = (event: TouchEvent) => {
@@ -674,6 +733,9 @@ export function CellCanvas({
     wrap.addEventListener("wheel", onWheel, { passive: false });
     wrap.addEventListener("touchstart", onTouchStart, { passive: true });
     wrap.addEventListener("touchmove", onTouchMove, { passive: false });
+    // Before the selection's own listener, which leaves a claimed press alone.
+    wrap.addEventListener("mousedown", onMouseDown, true);
+    wrap.addEventListener("contextmenu", onContextMenu);
     wrap.addEventListener("mousedown", focusInput);
     clearInput();
     input.addEventListener("beforeinput", onBeforeInput);
@@ -709,6 +771,7 @@ export function CellCanvas({
         pixels = 0;
         if (takesWheel) resume();
       }
+      if (update.mouse !== undefined) takesMouse = update.mouse;
       if (update.scrollback_rows !== undefined && available !== update.scrollback_rows) {
         available = update.scrollback_rows;
         if (!navigation && rawRef.current && !update.screen && window.innerWidth < 700) paint(rawRef.current);
@@ -761,6 +824,9 @@ export function CellCanvas({
       observer?.disconnect();
       dprQuery?.removeEventListener("change", onDpr);
       canvas.removeEventListener("webglcontextlost", onContextLost);
+      dropMouse();
+      wrap.removeEventListener("mousedown", onMouseDown, true);
+      wrap.removeEventListener("contextmenu", onContextMenu);
       wrap.removeEventListener("mousedown", focusInput);
       input.removeEventListener("beforeinput", onBeforeInput);
       input.removeEventListener("keydown", onKey);

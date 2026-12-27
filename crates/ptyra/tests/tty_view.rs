@@ -310,6 +310,10 @@ fn view_tokens() {
         ("view.input", json!({"keys":"bad\r"})),
         ("view.input", json!({"paste":"bad"})),
         ("view.click", json!({"row":0,"col":0})),
+        (
+            "view.mouse",
+            json!({"row":0,"col":0,"action":"press","button":"left"}),
+        ),
         ("view.appearance", json!({"appearance":"light"})),
         ("view.answer", json!({"id":ask["id"],"choice":"yes"})),
     ] {

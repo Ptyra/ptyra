@@ -119,10 +119,12 @@ bool ts_mouse_tracking(Ts *ts) {
   return on;
 }
 
-// One wheel step over a cell, in the tracking mode and format the program chose.
+// One mouse event over a cell, in the tracking mode and format the program chose. Writes
+// nothing when the program did not ask for that event.
 // ponytail: cells count as 1x1 pixels, so mode 1016 gets cell positions. Pass real cell
 // sizes when the server knows them.
-size_t ts_wheel(Ts *ts, bool up, uint16_t row, uint16_t col, uint16_t rows, uint16_t cols, char *out, size_t cap) {
+size_t ts_mouse(Ts *ts, int action, int button, uint16_t mods, uint16_t row, uint16_t col, uint16_t rows, uint16_t cols,
+                char *out, size_t cap) {
   GhosttyMouseEncoder encoder = NULL;
   GhosttyMouseEvent event = NULL;
   size_t written = 0;
@@ -132,8 +134,12 @@ size_t ts_wheel(Ts *ts, bool up, uint16_t row, uint16_t col, uint16_t rows, uint
         .size = sizeof size, .screen_width = cols, .screen_height = rows, .cell_width = 1, .cell_height = 1};
     ghostty_mouse_encoder_set_from_terminal(encoder, ts->term);
     ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
-    ghostty_mouse_event_set_action(event, GHOSTTY_MOUSE_ACTION_PRESS);
-    ghostty_mouse_event_set_button(event, up ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE);
+    // Every motion ptyra sends is a drag.
+    bool pressed = action != GHOSTTY_MOUSE_ACTION_RELEASE;
+    ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed);
+    ghostty_mouse_event_set_action(event, (GhosttyMouseAction)action);
+    ghostty_mouse_event_set_button(event, (GhosttyMouseButton)button);
+    ghostty_mouse_event_set_mods(event, mods);
     ghostty_mouse_event_set_position(event, (GhosttyMousePosition){.x = col, .y = row});
     if (ghostty_mouse_encoder_encode(encoder, event, out, cap, &written) != GHOSTTY_SUCCESS) written = 0;
   }

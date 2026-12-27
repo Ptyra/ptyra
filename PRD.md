@@ -103,7 +103,7 @@ The native client shows the workspace tree, panes, and occupant names with a sta
 
 **At a verified prompt.** An editor is bound to the prompt line. Submit sends the line through Submit. A dirty line is visible to API clients as `pending_input`. The shell's own history keys keep working because the editor has yielded them. Once a line is submitted, the prompt is no longer waiting: keys typed before the shell starts the command go to the PTY as type-ahead, as in any terminal. Keys the editor still holds when the shell starts a command are written to the PTY then, not dropped.
 
-**Anywhere else.** The pane is the emulator grid. Mouse selection is a client gesture. Mouse reporting still goes to the program when the program asked for it. Those are different paths, which is the bug tmux cannot fix from inside the xterm mouse mode. Scroll position is per client. Search in the primary screen searches that client's scrollback and the block index. Search does not search alternate-screen redraws.
+**Anywhere else.** The pane is the emulator grid. Mouse selection is a client gesture. Mouse reporting still goes to the program when the program asked for it: in the desktop app and the browser terminal a click or a drag then goes to the program, and Shift with it selects text instead. Those are different paths, which is the bug tmux cannot fix from inside the xterm mouse mode. Scroll position is per client. Search in the primary screen searches that client's scrollback and the block index. Search does not search alternate-screen redraws.
 
 The terminal view uses `view.frame.paint` for colored rows when present and falls back to `text`. It shows the newest history rows in order and clips each row to the host width.
 
@@ -388,6 +388,7 @@ Every other action is a control call on the control socket. A view uses these (s
 | Keys and paste | `view.input { client, token, keys \| paste }` |
 | Click at the prompt | `view.click { client, token, row, col }` |
 | Wheel over a program | `view.wheel { client, token, row, col, lines }` |
+| Click or drag in a program | `view.mouse { client, token, row, col, action, button, ctrl?, alt? }` |
 | Read the screen, tree, history, asks, notices | `view.frame { client, after? }` |
 | Scroll, select, copy, search, jump, inspect a cell | `view.scroll`, `view.select`, `view.copy`, `view.search`, `view.jump`, `view.inspect` |
 | Answer an ask | `view.answer { client, token, id, choice }` |
@@ -535,6 +536,8 @@ Every integrated shell sends `133;A` before the prompt, `133;B` after it, `633;E
 `633;E;<cmd>;<nonce>` escapes `\` as `\\`, `;` as `\x3b`, and a newline as `\x0a`. The server decodes them. Each shell start gets a fresh random nonce in `PTYRA_NONCE`. The hooks keep it in a shell variable and remove it from the environment, so programs the shell runs do not inherit it. An ssh the server starts carries the nonce inside its bootstrap, so a program on the remote host that can read the process table could read it there.
 
 Wheel. `view.wheel { client, row, col, lines }` turns the wheel over the shown pane's program. A program that took the mouse gets one wheel report per line, in the tracking mode and format it set. A program on the alternate screen that did not, with mode 1007 on (the default), gets one up or down arrow per line. Otherwise, or while another client holds the lease, it writes nothing. `view.frame` has `wheel: true` when the program takes the wheel, and a client then sends the wheel there instead of scrolling its own history.
+
+Mouse. `view.mouse { client, row, col, action, button, ctrl?, alt? }` presses, drags (`move`), or releases a button over the shown pane's program. The program gets a report only for the events its tracking mode asks for, in the format it set. Otherwise, or while another client holds the lease, it writes nothing. `view.frame` has `mouse: true` while the program has the mouse, and the desktop app and the browser terminal then send left, middle and right clicks and drags there. With Shift they select text instead. A click that moves the keyboard to another pane only does that. Movement with no button down is not sent.
 
 Click-to-move. `view.click { client, row, col }` on the text pane moves the cursor at the prompt by writing left or right arrow keys, as many as the columns between the cursor and the click on the cursor's row. It writes only while the pane's block is `prompt` or `input`, its last `A` carried `click_events=1`, the alternate screen is off, the program has not taken the mouse, and no other client holds the lease. Otherwise it writes nothing and returns `moved: 0`. A click on another row writes nothing.
 
@@ -686,7 +689,7 @@ Export to asciicast is a tool over the output log. The on-disk format is the chu
 
 JSON-RPC 2.0 on the control socket. Methods map one-to-one onto the command bus.
 
-**Human answers (M39).** At startup the server writes 128 fresh random bits in hex to `{PTYRA_STATE}/view.secret` (0600). Views locate it beside the resolved socket `.pid` file. Pane environments omit the secret and `PTYRA_STATE`. Only this file stores the secret. `view.attach` requires `secret` and rejects a missing or wrong value with `Rejected`. After checking the secret, the server rejects an unknown peer or ancestry, a descendant of the server or of any pane shell it started, a peer in the session of the server or of any pane it started (closed panes included), and a peer on a live pane's controlling terminal. The peer is pinned by its start time when the connection is accepted, and each parent must have started no later than its child, so a reused pid counts as unknown. A same-user process that leaves the pane tree and calls `setsid` can still use the file. A call from inside the server with no peer refuses `view.attach`. Clean shutdown removes the secret. On success it returns `id` and `token` (128 random bits from the OS, in hex). Send both as `client` and `token` for `view.input` (keys or paste), `view.click`, `view.answer` and `view.appearance` (which can send a mode 2031 report). A missing or mismatched token gets `Rejected` without changing state or writing bytes. Other view calls need no token. No view call resizes a PTY. Tokens stay out of logs, frames, events and errors. `ask.answer` on the control socket always returns `Rejected` and writes nothing.
+**Human answers (M39).** At startup the server writes 128 fresh random bits in hex to `{PTYRA_STATE}/view.secret` (0600). Views locate it beside the resolved socket `.pid` file. Pane environments omit the secret and `PTYRA_STATE`. Only this file stores the secret. `view.attach` requires `secret` and rejects a missing or wrong value with `Rejected`. After checking the secret, the server rejects an unknown peer or ancestry, a descendant of the server or of any pane shell it started, a peer in the session of the server or of any pane it started (closed panes included), and a peer on a live pane's controlling terminal. The peer is pinned by its start time when the connection is accepted, and each parent must have started no later than its child, so a reused pid counts as unknown. A same-user process that leaves the pane tree and calls `setsid` can still use the file. A call from inside the server with no peer refuses `view.attach`. Clean shutdown removes the secret. On success it returns `id` and `token` (128 random bits from the OS, in hex). Send both as `client` and `token` for `view.input` (keys or paste), `view.click`, `view.wheel`, `view.mouse`, `view.answer` and `view.appearance` (which can send a mode 2031 report). A missing or mismatched token gets `Rejected` without changing state or writing bytes. Other view calls need no token. No view call resizes a PTY. Tokens stay out of logs, frames, events and errors. `ask.answer` on the control socket always returns `Rejected` and writes nothing.
 
 **Desktop app (M40).** A view may pick its own pane, and the server lives as long as any pane does.
 
@@ -764,6 +767,7 @@ view.frame            { client, after? }
 view.input            { client, token, keys | paste }
 view.click            { client, token, row, col }
 view.wheel            { client, token, row, col, lines }   # negative lines is up
+view.mouse            { client, token, row, col, action: press|move|release, button: left|middle|right, ctrl?, alt? }
 view.answer           { client, token, id, choice }
 view.appearance       { client, token, appearance: light|dark }
 view.scroll           { client, rows, line | delta }
