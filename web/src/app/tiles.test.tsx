@@ -351,6 +351,22 @@ describe("tiled desktop UI", () => {
     await waitFor(() => expect(screen.getByTestId("tile-p2")).toBeVisible());
   });
 
+  it("a_split_while_zoomed_zooms_the_new_pane", async () => {
+    const user = userEvent.setup();
+    const source = spy(createMockSource({ asks: [], panes: [{ id: "p1", cwd: "/tmp", lines: ["p1"] }], tiles: { dir: "right", groups: [["p1"]] } }));
+    render(<App source={source} panels={{ navigator: true, history: true }} />);
+    await user.click(within(screen.getByTestId("tile-header-p1")).getByRole("button", { name: "Zoom" }));
+    await user.click(await within(screen.getByTestId("tile-header-p1")).findByRole("button", { name: "Split right" }));
+    await user.click(screen.getByRole("button", { name: "Split" }));
+    await waitFor(() => expect(screen.queryByTestId("tile-p1")).toBeNull());
+    const made = source.calls.zoom.at(-1)!;
+    expect(source.calls.zoom).toEqual(["p1", made]);
+    expect(screen.getByTestId("tile-" + made)).toBeVisible();
+    expect(screen.getByTestId("history")).toHaveTextContent("History · " + made);
+    await user.click(within(screen.getByTestId("tile-header-" + made)).getByRole("button", { name: "Unzoom" }));
+    await waitFor(() => expect(screen.getByTestId("tile-p1")).toBeVisible());
+  });
+
   it("selecting_a_pane_while_zoomed_zooms_that_pane", async () => {
     const user = userEvent.setup();
     const source = spy(tiled());

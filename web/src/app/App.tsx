@@ -373,6 +373,14 @@ export function App({
     void source.recentDestinations().then(setDestinations);
   };
 
+  // A zoomed tab keeps its zoom and shows the new pane, as choosing a pane does.
+  const showNew = async (from: string, pane: string) => {
+    openedRef.current.add(pane);
+    await source.openTile(pane);
+    if (zoomedPane(tabOf(treeRef.current, from))) await source.zoom(pane);
+    focusShown(pane);
+  };
+
   const finishSplit = async (ssh?: string, branch?: string) => {
     if (!split) {
       return;
@@ -387,9 +395,7 @@ export function App({
       }
       setSplit(null);
       setSplitError(null);
-      openedRef.current.add(pane);
-      await source.openTile(pane);
-      focusShown(pane);
+      await showNew(split.slot, pane);
     } catch (error) {
       setSplitError(branch ? "Cannot create worktree. Check the repository, branch and destination." : error instanceof Error ? error.message : String(error));
     }
@@ -648,9 +654,7 @@ export function App({
     } catch {
       throw new Error("Could not create the worktree " + issue.branch + ". It may already exist.");
     }
-    openedRef.current.add(made);
-    await source.openTile(made);
-    focusShown(made);
+    await showNew(pane, made);
     if (!narrow && layout.includes("Chat")) {
       localStorage.setItem("ptyra.chat.hidden", "no");
       setChat(true);
