@@ -745,6 +745,7 @@ export function App({
               agentIn={agentIn}
               selectionActions={selectionActions}
               commands={commands}
+              onError={setNotice}
               onFocus={(_slot, pane) => {
                 focusedRef.current = pane;
                 setFocused(pane);

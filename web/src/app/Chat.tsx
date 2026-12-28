@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChatFile, ChatMessage, Provider, PtyraSource } from "../source.ts";
+import type { ChatMessage, Provider, PtyraSource } from "../source.ts";
+import { quotePath, readDraft, type DraftFile } from "../files.ts";
 
-type DraftFile = ChatFile & { data: string };
 type Thread = { selection?: string; quoted?: boolean; draft: string; files: DraftFile[]; loaded?: boolean; messages: ChatMessage[]; busy?: boolean; request?: string; error?: string };
 /** Text for a pane's draft. A new object is a new request, and a quiet one leaves the keyboard alone. */
 export type Quote = { pane: string; text: string; quiet?: boolean };
@@ -19,29 +19,6 @@ export function context(messages: ChatMessage[], budget = CONTEXT_CHARS) {
   let used = 0, start = turns.length;
   while (start > 0 && used + turns[start - 1].text.length <= budget) used += turns[--start].text.length;
   return { history: turns.slice(start), total: turns.length };
-}
-
-function bytesToBase64(bytes: Uint8Array) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-async function readDraft(file: File): Promise<DraftFile> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error("File is empty or larger than 8 MiB.");
-  const mime = file.type || "application/octet-stream";
-  const data = bytesToBase64(bytes);
-  return {
-    name: file.name || (mime.startsWith("image/") ? "image.png" : "file"),
-    mime,
-    data,
-    preview: mime.startsWith("image/") ? `data:${mime};base64,${data}` : undefined,
-  };
-}
-
-function quotePath(path: string) {
-  return `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
 export function Chat({ pane, title, accent, source, providers, unavailable, configure, quote, agent }: {

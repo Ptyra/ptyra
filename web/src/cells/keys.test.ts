@@ -23,6 +23,12 @@ test("Shift+Tab, Insert, Ctrl+Space and Ctrl+6 reach the program", () => {
   expect(press("6", { ctrlKey: true })).toBe("\x1e");
 });
 
+test("Option+Backspace deletes a word and Cmd+Backspace deletes to the line start", () => {
+  expect(press("Backspace")).toBe("\x7f");
+  expect(press("Backspace", { altKey: true })).toBe("\x1b\x7f");
+  expect(press("Backspace", { metaKey: true })).toBe("\x15");
+});
+
 test("function keys send the xterm sequences", () => {
   const sent = Array.from({ length: 12 }, (_, i) => press(`F${i + 1}`));
   expect(sent).toEqual([

@@ -398,7 +398,7 @@ Every other action is a control call on the control socket. A view uses these (s
 
 Layout calls apply on the server, which broadcasts the layout. Clients do not predict layout. Last writer wins. Closing a pane aborts its running blocks and wakes its waiters. `focus` defaults to false.
 
-`Paste` is logical text. A view sends it as `view.input { paste }`, separate from `keys`. The server applies bracketed paste when the emulator mode is on. Clients do not wrap paste themselves. A control client's `input.paste` needs the input lease and is refused at the prompt. `block.run` rejects commands over the pane's canonical line limit before writing.
+`Paste` is logical text. A view sends it as `view.input { paste }`, separate from `keys`. The server applies bracketed paste when the emulator mode is on. Clients do not wrap paste themselves. In the desktop app and the browser terminal, a paste that holds files and no text, such as a screenshot, saves each file the way Chat does and pastes the quoted paths, without Enter. A control client's `input.paste` needs the input lease and is refused at the prompt. `block.run` rejects commands over the pane's canonical line limit before writing.
 
 The human at the keyboard writes when nobody holds the pane's input lease. A control client takes the lease with `input.acquire` or through `block.run`, and while it holds it other writers get `Busy`.
 
