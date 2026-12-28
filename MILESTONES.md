@@ -70,6 +70,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M61 Updates | in progress | The desktop app checks for a newer release when it opens and asks before installing it. |
 | M62 Speaking to Chat | done | A microphone button in Chat starts macOS dictation in the message box. |
 | M63 Look | in progress | Settings changes terminal colors, font, and the zsh prompt inside ptyra only. |
+| M64 Quitting | in progress | Quitting the desktop app while something runs asks whether to keep the server running or stop it. |
 
 ## How to read this
 
@@ -1322,6 +1323,18 @@ Proof so far (2026-12-28). `a_saved_theme_recolors_text_already_on_screen`, `osc
 - [x] Import against a sample iTerm settings file. iTerm's file is only read. Proof: the tests in `iterm.rs`.
 - [x] With no saved look, frames and prompts match today's. Proof: `no_look_sends_no_palette`, and the existing shell tests still pass with the default look.
 - [x] `~/.zshrc`, `~/.p10k.zsh`, and iTerm's settings are byte-for-byte unchanged after the run.
+
+## M64 Quitting
+
+Status: in progress. PRD section 7, "Quitting (M64)". Asked for by the user on 2026-12-28, while M61 waits for the first signed release and M63 for its check in the Mac app.
+
+Proof so far (2026-12-28). `web/src/app/Quit.test.tsx`. In a packaged debug app on this Mac with a throwaway home folder, a temporary hook closed the window and pressed the real buttons: Cancel stayed, Keep running and a second request quit and left the server and `sleep 500` running, and Stop everything ended both and saved the panes. AppKit's `terminate`, which macOS sends, quit without a question. Open: Cmd+Q pressed by a person.
+
+- [x] Closing the window while something runs asks, names what is running, and focuses Keep running.
+- [x] Keep running leaves the server and shells alone. Stop everything stops the server cleanly.
+- [x] Nothing running, or no server, quits without a question and stops nothing.
+- [x] A second request, or a quit from macOS, is never held up.
+- [ ] A person presses Cmd+Q in the real app and sees the question.
 
 ## Complaint record
 

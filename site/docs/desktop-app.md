@@ -2,7 +2,7 @@
 
 > Panes, tabs, splits, worktrees, Chat, notifications and phone access in the ptyra desktop app.
 
-The desktop app shows every pane of your ptyra server. It starts the server the first time you open it, and finds the running one after that. Closing the app leaves the server and every shell running.
+The desktop app shows every pane of your ptyra server. It starts the server the first time you open it, and finds the running one after that. Quitting the app can leave the server and every shell running.
 
 ## The window
 
@@ -149,7 +149,9 @@ Restarting the server ends every shell and the programs in it. Save your work fi
 
 ## Restarts and resuming agents
 
-Quitting the app leaves the server running, so nothing restarts. When the server itself stops cleanly, for example when you restart your Mac, it saves each open pane's directory, shell and recent screen text. The next start opens a fresh shell in each pane, with the saved text above it. Saved text is never typed into the shell. A crash or force quit can lose output since the last clean stop.
+When you quit while an agent or a command is running, ptyra asks what to do. **Keep running** closes the app and leaves every shell working. **Stop everything** also stops the server, which ends every program in your panes. **Cancel** stays in the app. With nothing running, the app quits and leaves the server on. Pressing Cmd+Q again while the question is open quits and keeps everything running. Quitting from the Dock, or shutting down your Mac, does not ask. On Windows, closing the app never asks and leaves the server running.
+
+When the server itself stops cleanly, for example when you restart your Mac, it saves each open pane's directory, shell and recent screen text. The next start opens a fresh shell in each pane, with the saved text above it. Saved text is never typed into the shell. A crash or force quit can lose output since the last clean stop.
 
 If an agent reported its state in a pane during the week before shutdown, that pane offers **Resume** or **Skip** at its first prompt. Resume asks Claude Code, Codex, Grok or OpenCode to continue its latest session in that directory. Typing anything dismisses the offer.
 

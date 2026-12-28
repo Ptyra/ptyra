@@ -144,6 +144,10 @@ export interface PtyraSource {
   setSplitMenu?(right: boolean, down: boolean): Promise<void>;
   /** App menu commands such as `split-right` (desktop only). Returns an unsubscribe. */
   onMenu?(listener: (id: string) => void): () => void;
+  /** The user asked to quit (desktop only). Answer with `quit`. */
+  onQuit?(listener: () => void): () => void;
+  /** Quit and stop the server, quit and leave it running, or null to stay. */
+  quit?(stop: boolean | null): Promise<void>;
   onNotification?(listener: (n: Notification) => void): () => void;
   onDockClick?(listener: () => void): () => void;
   /** The app window became key or stopped being key. The web view's own focus can lag (desktop only). */

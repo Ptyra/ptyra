@@ -141,7 +141,8 @@ pub async fn check_update(
     }))
 }
 
-fn restart(app: AppHandle, state: &AppState) -> Result<(), String> {
+/// Stops the server and keeps this app from starting another.
+pub(super) fn stop_server(state: &AppState) -> Result<(), String> {
     #[cfg(unix)]
     {
         state.updates.stopping.store(true, Ordering::Release);
@@ -155,13 +156,18 @@ fn restart(app: AppHandle, state: &AppState) -> Result<(), String> {
             state.updates.stopping.store(false, Ordering::Release);
             return Err(format!("Could not stop the server: {e}"));
         }
-        app.restart()
+        Ok(())
     }
     #[cfg(windows)]
     {
-        let _ = (app, state);
+        let _ = state;
         Err("Server restart unavailable on Windows".into())
     }
+}
+
+fn restart(app: AppHandle, state: &AppState) -> Result<(), String> {
+    stop_server(state)?;
+    app.restart()
 }
 
 #[tauri::command]

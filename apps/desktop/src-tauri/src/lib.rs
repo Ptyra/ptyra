@@ -4,6 +4,7 @@ mod bench;
 mod iterm;
 #[cfg(target_os = "macos")]
 mod notify;
+mod quit;
 mod update;
 #[cfg(any(windows, test))]
 mod wsl;
@@ -21,7 +22,7 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu},
     AppHandle, Emitter, Manager, RunEvent, State, WindowEvent,
 };
 
@@ -495,7 +496,20 @@ fn app_menu(
     // and so would the Mac's Cmd+letter keys read as Ctrl+letter.
     let mac = cfg!(target_os = "macos");
     let menu = if mac {
-        Menu::default(app)?
+        let menu = Menu::default(app)?;
+        // The default Quit ends the app before it can ask about the server.
+        if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
+            let last = first.items()?.len().saturating_sub(1);
+            first.remove_at(last)?;
+            first.append(&MenuItem::with_id(
+                app,
+                "quit",
+                "Quit ptyra",
+                true,
+                Some("Cmd+Q"),
+            )?)?;
+        }
+        menu
     } else {
         Menu::new(app)?
     };
@@ -1207,6 +1221,7 @@ pub fn run() {
             update::check_update,
             update::install_update,
             update::restart_server,
+            quit::quit,
             bench::bench_mode,
             bench::bench_push,
             bench::bench_done,
@@ -1214,6 +1229,9 @@ pub fn run() {
         ])
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
+            if id == "quit" {
+                quit::ask(app);
+            }
             if matches!(
                 id,
                 "go-to-pane"
@@ -1252,6 +1270,10 @@ pub fn run() {
                         }
                     }
                 }
+            }
+            WindowEvent::CloseRequested { api, .. } if quit::asks() => {
+                api.prevent_close();
+                quit::ask(window.app_handle());
             }
             WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
                 if let Some(state) = window.try_state::<AppState>() {
