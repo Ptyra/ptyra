@@ -613,6 +613,372 @@ fn the_sudo_wrapper_is_opt_in() {
     }
 }
 
+fn save_prompt(server: &Server, style: &str, items: &[&str]) {
+    let attached = server.rpc("view.attach", "{}");
+    let look = value!({
+        "colors": null,
+        "prompt": {"style": style, "items": items}
+    });
+    let reply = server.rpc(
+        "look.set",
+        &view::params(&attached, &value!({"look": look}).to_string()),
+    );
+    assert!(reply.contains("\"result\""), "{reply}");
+}
+
+fn open_pane(server: &Server, cwd: Option<&Path>) -> String {
+    let params = match cwd {
+        Some(cwd) => value!({"cwd": cwd, "focus": true}),
+        None => value!({"focus": true}),
+    };
+    let created = json(&server.rpc("pane.create", &params.to_string()));
+    created["result"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{created}"))
+        .to_string()
+}
+
+fn frame_text(server: &Server, client: &str) -> String {
+    json(&server.rpc("view.frame", &format!(r#"{{"client":"{client}"}}"#)))["result"]["text"]
+        .as_str()
+        .unwrap_or("")
+        .to_string()
+}
+
+fn show_pane(server: &Server, pane: &str) -> String {
+    let attached = server.rpc("view.attach", "{}");
+    let client = json(&attached)["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let shown = server.rpc(
+        "view.show",
+        &view::params(&attached, &value!({"pane": pane}).to_string()),
+    );
+    assert!(shown.contains("\"result\""), "{shown}");
+    client
+}
+
+fn wait_prompt(server: &Server, client: &str, needle: &str) -> String {
+    let mut text = String::new();
+    wait_until(
+        || {
+            text = frame_text(server, client);
+            text.contains(needle)
+        },
+        &format!("{needle} in prompt"),
+        15,
+    );
+    text
+}
+
+/// Both prompt styles draw, blocks still report, and children cannot see `PTYRA_PROMPT`.
+#[test]
+fn a_prompt_style_draws_and_keeps_blocks() {
+    let Some(shell) = find("/bin/zsh") else {
+        eprintln!("skip zsh: not installed");
+        return;
+    };
+    for style in ["simple", "two-line"] {
+        let server = Server::start(&format!("prompt-{style}"), &shell, &[]);
+        save_prompt(&server, style, &["path", "branch", "duration"]);
+        let pane = open_pane(&server, None);
+        let client = show_pane(&server, &pane);
+        let text = wait_prompt(&server, &client, "❯");
+        assert!(text.contains('❯'), "{style}: {text}");
+        let run = server.run_on(&pane, "echo m63; false");
+        assert_eq!(run["block"]["exit_code"], 1, "{style}: {run}");
+        assert_eq!(
+            run["block"]["command_reported"], "echo m63; false",
+            "{style}: {run}"
+        );
+        let hidden = server.run_on(&pane, "/usr/bin/printenv PTYRA_PROMPT");
+        assert_eq!(hidden["block"]["exit_code"], 1, "{style}: {hidden}");
+        let timed = server.run_on(&pane, "sleep 3");
+        assert_eq!(timed["block"]["exit_code"], 0, "{style}: {timed}");
+        let mut after = String::new();
+        wait_until(
+            || {
+                after = frame_text(&server, &client);
+                duration_seconds(&after).is_some_and(|secs| secs >= 3)
+            },
+            &format!("{style}: duration in prompt"),
+            15,
+        );
+        assert!(
+            duration_seconds(&after).is_some_and(|secs| secs >= 3),
+            "{style}: {after}"
+        );
+        // Enter on an empty line ran nothing, so the next prompt shows no duration.
+        thread::sleep(Duration::from_secs(3));
+        let attached = server.rpc("view.attach", "{}");
+        server.rpc(
+            "view.show",
+            &view::params(&attached, &value!({"pane": pane}).to_string()),
+        );
+        let arrows = after.matches('❯').count();
+        server.rpc("view.input", &view::params(&attached, r#"{"keys":"\r"}"#));
+        wait_until(
+            || {
+                after = frame_text(&server, &client);
+                after.matches('❯').count() > arrows
+            },
+            &format!("{style}: a prompt after Enter"),
+            15,
+        );
+        let durations = after
+            .split_whitespace()
+            .filter(|word| duration_seconds(word).is_some())
+            .count();
+        assert_eq!(durations, 1, "{style}: {after}");
+    }
+}
+
+/// Click-to-move still works at a drawn prompt.
+#[test]
+fn a_prompt_style_keeps_click_to_move() {
+    let server = Server::start("prompt-click", Path::new("/bin/zsh"), &[]);
+    save_prompt(&server, "two-line", &["path"]);
+    let pane = open_pane(&server, None);
+    let attached = server.rpc("view.attach", "{}");
+    let me = json(&attached)["result"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    server.rpc(
+        "view.show",
+        &view::params(&attached, &value!({"pane": pane}).to_string()),
+    );
+    wait_prompt(&server, &me, "❯");
+    for keys in ["echo abcdef", "\u{1b}[C"] {
+        server.rpc(
+            "view.input",
+            &view::params(&attached, &value!({"keys": keys}).to_string()),
+        );
+    }
+    let (row, col) = server.find_text(&me, "echo abcdef");
+    let click = server.rpc(
+        "view.click",
+        &view::params(
+            &attached,
+            &value!({"client": me, "row": row, "col": col + 5}).to_string(),
+        ),
+    );
+    assert!(click.contains(r#""moved":6"#), "{click}");
+    server.rpc("view.input", &view::params(&attached, r#"{"keys":"X\r"}"#));
+    server.find_text(&me, "Xabcdef");
+}
+
+/// A prompt style replaces Powerlevel10k and a theme that resets PROMPT every time.
+#[test]
+fn a_prompt_style_replaces_a_theme() {
+    let Some(shell) = find("/bin/zsh") else {
+        eprintln!("skip zsh: not installed");
+        return;
+    };
+    let home = scratch("theme-home");
+    fs::write(
+        home.join(".zshrc"),
+        r#"
+prompt_powerlevel9k_teardown() { PROMPT='torn-down '; RPROMPT=; }
+precmd() { PROMPT='THEME> '; RPROMPT='RIGHT'; }
+"#,
+    )
+    .unwrap();
+    let server = Server::start(
+        "replace-theme",
+        &shell,
+        &[("HOME", home.to_str().unwrap()), ("PTYRA_SKIP_USER_RC", "")],
+    );
+    save_prompt(&server, "simple", &["path"]);
+    let pane = open_pane(&server, None);
+    let client = show_pane(&server, &pane);
+    let text = wait_prompt(&server, &client, "❯");
+    assert!(text.contains('❯'), "{text}");
+    assert!(!text.contains("THEME>"), "{text}");
+    assert!(!text.contains("RIGHT"), "{text}");
+    assert!(!text.contains("torn-down"), "{text}");
+}
+
+/// Folder and branch names are shown as text, even with prompt_subst.
+#[test]
+fn names_in_the_prompt_never_run() {
+    let Some(shell) = find("/bin/zsh") else {
+        eprintln!("skip zsh: not installed");
+        return;
+    };
+    let home = scratch("subst-home");
+    fs::write(home.join(".zshrc"), "setopt prompt_subst\n").unwrap();
+    let work = scratch("subst-work");
+    let folder = work.join("$(touch X)`touch Y`%F{red}");
+    fs::create_dir_all(&folder).unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&folder)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    git(&["init"]);
+    git(&["commit", "--allow-empty", "-m", "init"]);
+    git(&["checkout", "-b", "$(touch${IFS}X)"]);
+    let server = Server::start(
+        "never-run",
+        &shell,
+        &[("HOME", home.to_str().unwrap()), ("PTYRA_SKIP_USER_RC", "")],
+    );
+    save_prompt(&server, "simple", &["path", "branch"]);
+    let pane = open_pane(&server, Some(&folder));
+    let client = show_pane(&server, &pane);
+    let text = wait_prompt(&server, &client, "❯");
+    assert!(text.contains("$(touch${IFS}X)"), "{text}");
+    assert!(text.contains("%F{"), "{text}");
+    assert!(text.contains("red}"), "{text}");
+    assert!(!folder.join("X").exists(), "folder name ran");
+    assert!(!folder.join("Y").exists(), "backticks ran");
+    assert!(!work.join("X").exists(), "branch name ran");
+}
+
+/// No repository, a detached HEAD, and a missing git stay quiet.
+#[test]
+fn no_repository_is_quiet() {
+    let Some(shell) = find("/bin/zsh") else {
+        eprintln!("skip zsh: not installed");
+        return;
+    };
+    let server = Server::start("quiet-repo", &shell, &[]);
+    save_prompt(&server, "simple", &["path", "branch"]);
+
+    let plain = scratch("not-a-repo");
+    let pane = open_pane(&server, Some(&plain));
+    let client = show_pane(&server, &pane);
+    let text = wait_prompt(&server, &client, "❯");
+    assert!(!text.to_lowercase().contains("fatal"), "{text}");
+    assert!(!text.contains("not a git"), "{text}");
+
+    let repo = scratch("detached");
+    let git = |args: &[&str]| {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .status()
+            .unwrap()
+            .success());
+    };
+    git(&["init"]);
+    git(&["commit", "--allow-empty", "-m", "init"]);
+    git(&["checkout", "--detach"]);
+    let head = String::from_utf8(
+        Command::new("git")
+            .args(["rev-parse", "--short", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let head = head.trim();
+    let pane = open_pane(&server, Some(&repo));
+    let client = show_pane(&server, &pane);
+    let text = wait_prompt(&server, &client, head);
+    assert!(text.contains(head), "{text}");
+
+    let farm = scratch("no-git-path");
+    let path = path_without_git(&farm);
+    let server = Server::start("no-git", &shell, &[("PATH", path.as_str())]);
+    save_prompt(&server, "simple", &["path", "branch"]);
+    let pane = open_pane(&server, Some(&plain));
+    let client = show_pane(&server, &pane);
+    let text = wait_prompt(&server, &client, "❯");
+    assert!(!text.to_lowercase().contains("fatal"), "{text}");
+    assert!(!text.contains("command not found"), "{text}");
+}
+
+/// A PATH with every command except `git`, so the shell can still start.
+fn path_without_git(dir: &Path) -> String {
+    let mut seen = std::collections::HashSet::new();
+    for src in std::env::split_paths(&std::env::var("PATH").unwrap()) {
+        let Ok(entries) = fs::read_dir(&src) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name == "git" || !seen.insert(name.clone()) {
+                continue;
+            }
+            let _ = std::os::unix::fs::symlink(entry.path(), dir.join(&name));
+        }
+    }
+    dir.to_str().unwrap().to_string()
+}
+
+/// Instant prompt stays off for this shell, and the cache file is left alone.
+#[test]
+fn the_old_bar_never_flashes() {
+    let Some(shell) = find("/bin/zsh") else {
+        eprintln!("skip zsh: not installed");
+        return;
+    };
+    let home = scratch("flash-home");
+    let cache = scratch("flash-cache");
+    let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_string();
+    let file = cache.join(format!("p10k-instant-prompt-{user}.zsh"));
+    let body = r#"
+[[ $POWERLEVEL9K_INSTANT_PROMPT != 'off' ]] || return
+print -r -- OLD_BAR
+"#;
+    fs::write(&file, body).unwrap();
+    fs::write(
+        home.join(".zshrc"),
+        "if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n  source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\nfi\n",
+    )
+    .unwrap();
+    let server = Server::start(
+        "no-flash",
+        &shell,
+        &[
+            ("HOME", home.to_str().unwrap()),
+            ("XDG_CACHE_HOME", cache.to_str().unwrap()),
+            ("PTYRA_SKIP_USER_RC", ""),
+        ],
+    );
+    save_prompt(&server, "two-line", &["path"]);
+    let pane = open_pane(&server, None);
+    let client = show_pane(&server, &pane);
+    let text = wait_prompt(&server, &client, "❯");
+    assert!(!text.contains("OLD_BAR"), "{text}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), body);
+}
+
+/// Other shells keep their own prompt.
+#[test]
+fn other_shells_keep_their_prompt() {
+    let Some(shell) = find("/bin/bash") else {
+        eprintln!("skip bash: not installed");
+        return;
+    };
+    let server = Server::start("bash-prompt", &shell, &[]);
+    save_prompt(&server, "simple", &["path", "branch", "duration"]);
+    let pane = open_pane(&server, None);
+    let hidden = server.run_on(&pane, "/usr/bin/printenv PTYRA_PROMPT");
+    assert_eq!(hidden["block"]["exit_code"], 1, "{hidden}");
+    let client = show_pane(&server, &pane);
+    let text = frame_text(&server, &client);
+    assert!(!text.contains('❯'), "{text}");
+}
+
 fn find(name: &str) -> Option<PathBuf> {
     if name.starts_with('/') {
         return Path::new(name).exists().then(|| PathBuf::from(name));
@@ -875,6 +1241,13 @@ fn wait_until(mut ready: impl FnMut() -> bool, message: &str, secs: u64) {
         thread::sleep(Duration::from_millis(100));
     }
     panic!("{message}");
+}
+
+fn duration_seconds(text: &str) -> Option<u32> {
+    text.split_whitespace().find_map(|word| {
+        let digits = word.strip_suffix('s')?;
+        digits.parse().ok()
+    })
 }
 
 #[path = "support/view.rs"]

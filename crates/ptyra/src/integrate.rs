@@ -19,11 +19,65 @@ fi
 const ZSH_HOOKS: &str = r#"
 typeset -g __term_nonce=${PTYRA_NONCE-}
 unset PTYRA_NONCE
+typeset -g __ptyra_prompt=${PTYRA_PROMPT-}
+unset PTYRA_PROMPT
+typeset -gi __ptyra_ec=0
+typeset -gi __ptyra_started=-1
+if [[ -n $__ptyra_prompt ]]; then
+  (( $+functions[prompt_powerlevel9k_teardown] )) && prompt_powerlevel9k_teardown
+fi
+__ptyra_duration() {
+  local -i sec=$1
+  if (( sec >= 3600 )); then
+    print -r -- "$(( sec / 3600 ))h $(( (sec % 3600) / 60 ))m"
+  elif (( sec >= 60 )); then
+    print -r -- "$(( sec / 60 ))m $(( sec % 60 ))s"
+  else
+    print -r -- "${sec}s"
+  fi
+}
+# Once per prompt. psvar text is printed as it is, so a branch name never runs.
+__ptyra_read_items() {
+  local items=${__ptyra_prompt#*:} branch= duration=
+  if [[ $items == *branch* ]] && (( $+commands[git] )); then
+    branch=$(command git symbolic-ref --quiet --short HEAD 2>/dev/null) ||
+      branch=$(command git rev-parse --short HEAD 2>/dev/null) || branch=
+  fi
+  if [[ $items == *duration* ]] && (( __ptyra_started >= 0 )); then
+    local -i elapsed=$(( SECONDS - __ptyra_started ))
+    (( elapsed >= 3 )) && duration=$(__ptyra_duration $elapsed)
+  fi
+  __ptyra_started=-1
+  psvar[1]=$branch
+  psvar[2]=$duration
+}
+__ptyra_set_prompt() {
+  [[ -n $__ptyra_prompt ]] || return
+  local style=${__ptyra_prompt%%:*} items=${__ptyra_prompt#*:}
+  local -a parts
+  [[ $items == *path* ]] && parts+=$'%F{4}%~%f'
+  [[ $items == *branch* && -n $psvar[1] ]] && parts+=$'%F{5}%1v%f'
+  [[ $items == *time* ]] && parts+=$'%F{8}%D{%H:%M}%f'
+  [[ $items == *duration* && -n $psvar[2] ]] && parts+=$'%F{8}%2v%f'
+  local body=${(j:  :)parts}
+  local arrow=%F{2}
+  (( __ptyra_ec )) && arrow=%F{1}
+  if [[ $style == two-line ]]; then
+    PROMPT="${body:+$body
+}${arrow}"$'❯%f '
+  else
+    PROMPT="${body:+$body }${arrow}"$'❯%f '
+  fi
+  RPROMPT=
+}
 __term_precmd() {
   local ec=$?
+  __ptyra_ec=$ec
   print -n "\e]133;D;${ec}\a\e]7;file://${HOST}${PWD}\a"
+  [[ -z $__ptyra_prompt ]] || __ptyra_read_items
 }
 __term_wrap_ps1() {
+  __ptyra_set_prompt
   if [[ $PS1 != *$'\e]133;A'* ]]; then
     [[ $PS1 == *[^%]% || $PS1 == % ]] && PS1=$PS1%
     # libghostty-vt clears every prompt row before reflow only with redraw=1.
@@ -44,6 +98,7 @@ __term_mark() {
 }
 __term_preexec() {
   local line=${1:-$3}
+  __ptyra_started=$SECONDS
   line=${line//\\/\\\\}
   line=${line//;/\\x3b}
   line=${line//$'\n'/\\x0a}
@@ -146,6 +201,14 @@ declare -F codex >/dev/null 2>&1 || function codex {
 }
 if [[ -n ${PTYRA_SUDO-} ]]; then
   sudo() { command sudo --preserve-env=TERM,TERMINFO "$@"; }
+fi
+"#;
+
+/// Instant prompt draws from a cache before `.zshrc` finishes. Off for this shell
+/// only, and not exported, so iTerm's cache file is left alone (M63).
+const ZSH_BEFORE: &str = r#"
+if [[ -n ${PTYRA_PROMPT-} ]]; then
+  typeset -g POWERLEVEL9K_INSTANT_PROMPT=off
 fi
 "#;
 
@@ -280,7 +343,11 @@ impl ShellHooks {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("hooks dir");
         fs::write(dir.join(".zshenv"), ZSHENV).expect("zshenv");
-        fs::write(dir.join(".zshrc"), format!("{ZSHRC_PASS}{ZSH_HOOKS}")).expect("zshrc");
+        fs::write(
+            dir.join(".zshrc"),
+            format!("{ZSH_BEFORE}{ZSHRC_PASS}{ZSH_HOOKS}"),
+        )
+        .expect("zshrc");
         fs::write(dir.join("bashrc"), format!("{BASHRC_PASS}{BASH_HOOKS}")).expect("bashrc");
         fs::write(dir.join("hooks.fish"), FISH_HOOKS).expect("fish");
         fs::write(dir.join("hooks.nu"), NU_HOOKS).expect("nu");

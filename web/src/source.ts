@@ -80,7 +80,10 @@ export type ChatFile = { name: string; mime: string; path?: string; preview?: st
 export type ChatMessage = { from: string; text: string; files?: ChatFile[] };
 export type Provider = { saved?: boolean; name: string; base: string; models: string };
 export type PanelName = "Navigator" | "Chat" | "History" | "Hidden";
-export type Borders = { layout?: PanelName[]; providers?: Provider[]; active: number; profiles: { name: string; colors: string[] }[] };
+export type Font = { family: string; size: number };
+export type LookColors = { name: string; foreground: string; background: string; cursor: string; ansi: string[] };
+export type Look = { colors: LookColors | null; prompt: { style: "shell" | "simple" | "two-line"; items: ("path" | "branch" | "time" | "duration")[] } };
+export type Borders = { layout?: PanelName[]; providers?: Provider[]; font?: Font; active: number; profiles: { name: string; colors: string[] }[] };
 export type UpdateStatus = {
   app: string;
   server: string | null;
@@ -108,6 +111,8 @@ export interface PtyraSource {
   complete?(chat: { id?: string; files?: { name: string; mime: string; data: string }[]; subscription: "claude" | "codex" | "grok"; prompt: string; history?: { role: "user" | "assistant"; text: string }[] } | { id?: string; files?: { name: string; mime: string; data: string }[]; base: string; model: string; prompt: string; saved?: string; history?: { role: "user" | "assistant"; text: string }[] }): Promise<string>;
   rename?(kind: "workspace" | "tab" | "pane", id: string, title: string): Promise<void>;
   borders?(save?: Borders): Promise<Borders | (string | null)[]>;
+  look?(save?: Look): Promise<Look>;
+  itermColors?(): Promise<LookColors | null>;
   subscribe(listener: (u: SourceUpdate) => void): () => void;
   show?(pane: string): Promise<void>;
   openTile(pane: string): Promise<void>;

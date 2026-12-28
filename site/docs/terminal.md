@@ -64,6 +64,8 @@ On Linux the sockets are in `$XDG_RUNTIME_DIR/ptyra/` and the state in `~/.local
 
 The bottom row tells you what the pane is doing. Its color and first word change with the state.
 
+Terminal colors and the zsh prompt follow the look saved in the desktop app's **Settings > Look**. The font stays with that app. A new local zsh uses the chosen prompt style; other shells keep their own prompt.
+
 | Status | Color | Means |
 |---|---|---|
 | `edit ls` | Green | At a prompt. ptyra's editor holds what you type until Enter |
@@ -167,7 +169,7 @@ A script inside a pane can use these to find its server and its own pane, as the
 
 ## Where state goes
 
-Each server keeps its logs, command index and layout in `PTYRA_STATE`. The default changes with every start, so set your own directory when you want the next start to reopen the same panes:
+Each server keeps its logs, command index, layout and look in `PTYRA_STATE`. The default changes with every start, so set your own directory when you want the next start to reopen the same panes:
 
 ```sh
 PTYRA_STATE="$HOME/.ptyra" ptyra

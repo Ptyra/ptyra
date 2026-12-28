@@ -410,8 +410,10 @@ export class GlPainter {
     if (cursor?.visible && cursor.row === y) {
       const x = cursor.col * cellW;
       if (x < limit) {
+        const cursorLook = defaultLook(screen.palette).cursor;
+        const cursorFg = packRgb(cursorLook[0], cursorLook[1], cursorLook[2]);
         for (const rect of cursorRects(cursor.shape, x, top, Math.min(cellW, limit - x), cellH, Math.max(1, dpr))) {
-          this.solid(...rect, fg, 1);
+          this.solid(...rect, cursorFg, 1);
         }
       }
     }

@@ -153,6 +153,22 @@ On a clean shutdown the server saves recent primary-screen rows and their colors
 
 On a Mac, the desktop app's Chat has a microphone button beside Attach. It puts the keyboard in the message box and starts macOS's own dictation there, the same one as Edit, Start Dictation. The words appear in the box as the user speaks, and nothing is sent until the user presses Send or Enter. macOS shows when it is listening and ends it, asks for its own permissions, and picks the language and whether speech stays on the Mac. ptyra never opens the microphone, records nothing, and sends no audio anywhere. The button is disabled while a reply is running. The Linux and Windows apps and the browser terminal do not show it: Windows has Win+H, and a phone's keyboard has its own microphone.
 
+### Look (M63)
+
+Settings has a Look section that changes terminal colors, font, and the zsh prompt inside ptyra only. iTerm, `~/.zshrc`, and `~/.p10k.zsh` stay as they are. With nothing saved, ptyra looks as it did before this milestone.
+
+The server stores colors and prompt in `{state}/look.json` (0600), written through a temporary file and a rename. The default look is `{"colors": null, "prompt": {"style": "shell", "items": ["path", "branch", "duration"]}}`. `colors` is null, meaning today's colors, or `{name, foreground, background, cursor, ansi}` with 16 `#rrggbb` colors and a name of 1 to 40 characters. `style` is `shell`, `simple`, or `two-line`. `items` is a subset of `path`, `branch`, `time`, and `duration` without repeats; the prompt always draws them in that order. Unknown extra fields are ignored. A missing, damaged, or invalid file loads the default.
+
+`look.get {}` returns the saved look. `look.set { client, token, look }` needs a view's token, like `view.answer`, so a program in a pane cannot call it. A missing or mismatched token gets `Rejected`. A bad color, unknown style, unknown item, or repeated item gets `Invalid look`. Both change nothing. A successful set saves the look, returns it, and recolors every open pane at once, including text already on screen. New and restarted panes get the look too.
+
+The theme sets the emulator's default foreground, background, cursor, and the first 16 palette entries. Entries 16 to 255 stay the emulator's built-in colors. OSC 4, 10, 11, and 12 then answer with those defaults, and a color a program set itself still wins until the program resets it. Appearance reports do not overwrite a theme's foreground, background, or cursor. Colors a program set as exact RGB do not change.
+
+The font and size stay with the app's preferences, beside the border colors. They are not on the bus.
+
+The prompt style applies to local zsh panes opened after Save. Open panes keep theirs. bash, fish, nushell, elvish, and ssh panes keep their own prompt. When the style is not `shell`, a new local zsh gets `PTYRA_PROMPT`, for example `two-line:path,branch,duration`. The hooks read it and unset it, so a child does not see it. Before the user's `.zshrc`, that shell sets `POWERLEVEL9K_INSTANT_PROMPT` off for itself only, not exported, and does not delete or rewrite `~/.cache/p10k-instant-prompt-*`. After `.zshrc`, the hooks call `prompt_powerlevel9k_teardown` if it exists, then set `PROMPT` and `RPROMPT` in a precmd that runs after every other theme hook and before the 133 marks.
+
+`simple` is the items, then `❯ `, on one line. `two-line` is the items on one line, then `❯ `. Items are two spaces apart. Path is color 4, branch 5, time and duration 8. The arrow is 2, or 1 after a failed command. Time is when the prompt appeared, `%D{%H:%M}`. Duration appears after a command of 3 seconds or more, as `47s`, `2m 47s`, or `1h 2m`. The branch is `git symbolic-ref --quiet --short HEAD`, else `git rev-parse --short HEAD`, with errors hidden and no `git status`. A folder that is not a repository, a detached HEAD, or a missing `git` prints no error in the prompt. The branch and duration go in `psvar` and print with `%Nv`, and the path prints with `%~`, so a folder or branch named with `$(...)`, `%`, or backquotes is shown as text and never run.
+
 ### Selected text (M55)
 
 In the desktop app and the browser terminal, releasing the mouse on a selection opens a small popup beside it. Copy-on-select stays off: selecting alone copies nothing and sends nothing. The popup offers:
@@ -445,7 +461,7 @@ Cell {
 
 Row diffs are run-length spans of identical style, including underline and link. A run never splits a wide glyph. The column after a width-2 cell is a width-0 spacer, so column indexes match `cols`.
 
-The server owns the palette (OSC 4/10/11) and sends it with the snapshot, and with a diff when it changes. Two clients of one pane render the same colors.
+The server owns the palette (OSC 4/10/11) and sends it with the snapshot. While a saved theme is set (M63), that palette has 259 entries, each `(r, g, b, 255)`: the 256 colors, then the current foreground, background, and cursor. With no theme the field stays empty, as before. A palette change is sent as a snapshot, because a diff has no palette field. Two clients of one pane render the same colors.
 
 Unicode width follows the emulator. A private `TERM` that remote hosts do not have is a bug. The local emulator is correct on purpose, and the terminfo entry is installed the way `kitten ssh` installs one. That install must not become a remote shell wrapper.
 
@@ -772,6 +788,8 @@ view.wheel            { client, token, row, col, lines }   # negative lines is u
 view.mouse            { client, token, row, col, action: press|move|release, button: left|middle|right, ctrl?, alt? }
 view.answer           { client, token, id, choice }
 view.appearance       { client, token, appearance: light|dark }
+look.get
+look.set              { client, token, look }
 view.scroll           { client, rows, line | delta }
 view.select           { client, text? }
 view.copy             { client }

@@ -233,6 +233,12 @@ impl Session {
             json!({"resize":{"rows":rows,"cols":cols}})
         )
     }
+    pub fn look(&self, save: Option<Value>) -> Result<Value> {
+        match save {
+            None => self.rpc.lock().unwrap().call("look.get", json!({})),
+            Some(look) => self.view("look.set", json!({ "look": look })),
+        }
+    }
     pub fn rename(&self, kind: &str, id: &str, title: &str) -> Result<()> {
         let method = match kind {
             "workspace" => "workspace.rename",

@@ -58,6 +58,18 @@ A question from a script or agent appears above its pane with a button for each 
 
 To change the colors, open **Settings**, then **Border colors**. A profile sets one color for the navigator, one for History, and four colors (free, busy, done, needs you) for each pane position, so side-by-side panes can be told apart. Create, rename and switch profiles there, then **Save**.
 
+## Look
+
+Open **Settings**, then **Look**, to change terminal colors, the font, and the zsh prompt. Nothing outside ptyra changes: iTerm, `~/.zshrc`, and `~/.p10k.zsh` stay as they are. With nothing chosen, panes look as they did before.
+
+**Colors.** Pick Default (today's colors), Tokyo Night, Catppuccin Mocha, Dracula, Nord, Solarized Dark, or Solarized Light. Changing one color names the choice Custom. On a Mac, **Import from iTerm** copies the colors of iTerm's default profile into Custom when iTerm's settings exist. **Save** recolors every open pane, including text already on screen. Colors a program set as exact RGB do not change.
+
+**Font.** The list is System plus the common monospaced fonts found on this computer, and Other for typing a name. Size is 9 to 32. Icons still come from the bundled symbols font. **Save** applies at once, and the pane's columns and rows follow the new size.
+
+**Prompt.** Applies to zsh panes opened after **Save**. Open panes keep theirs. The default stays My shell's own. Simple is the chosen items and `❯` on one line. Two lines puts the items on one line and `❯` on the next. Time is when the prompt appeared. How long it took appears after a command of 3 seconds or more. The arrow is red after a failed command.
+
+The preview uses the choices above and does not change any pane. If the server is older than this app, Settings still opens and the font still saves; colors and the prompt ask you to restart the server.
+
 ## Notifications
 
 On a Mac, the Dock badge counts panes with an open question, a blocked agent, a failed command, or an unseen agent reply, including one with background work still running. A failure or reply stays on the badge until you look at that pane. Open questions and blocked agents still count after you look. If the window is inactive, the Dock icon also bounces once. The badge needs no permission. On Linux and Windows it posts a desktop notification and marks the window as needing attention. For notification banners on a Mac, open **System Settings**, then **Notifications**, then **ptyra**, turn on **Allow notifications**, and reopen ptyra. A pane you are already looking at stays quiet. Notifications come from questions, failed commands, and agents that report `blocked`, `background` or `done`.

@@ -157,6 +157,8 @@ pub struct Bus {
     origin_outside: bool,
     registered: HashMap<u64, String>,
     ext_jobs: Vec<ExtCmd>,
+    look: crate::look::Look,
+    repaint: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -251,11 +253,14 @@ impl Bus {
             origin_outside: false,
             registered: HashMap::new(),
             ext_jobs: Vec::new(),
+            look: crate::look::Look::default(),
+            repaint: false,
         }
     }
 
     pub fn set_state_dir(&mut self, state: PathBuf) {
         self.installed = crate::extensions::load_state(&state);
+        self.look = crate::look::Look::load(&state);
         self.state_dir = state;
     }
 
@@ -441,6 +446,22 @@ impl Bus {
         screen: std::sync::Arc<std::sync::Mutex<crate::Screen>>,
     ) {
         self.screens.insert(pane.to_string(), screen);
+        self.paint_look(pane);
+    }
+
+    fn paint_look(&self, pane: &str) {
+        let Some(screen) = self.screens.get(pane) else {
+            return;
+        };
+        screen
+            .lock()
+            .expect("screen")
+            .set_colors(self.look.colors.as_ref());
+    }
+
+    /// True once after `look.set`.
+    pub fn take_repaint(&mut self) -> bool {
+        std::mem::take(&mut self.repaint)
     }
 
     /// The pane's M33 state, read from its emulator by the main loop.
@@ -697,6 +718,19 @@ impl Bus {
                 live.set_nonce(&nonce);
             }
             env.insert("PTYRA_NONCE".to_string(), nonce);
+        }
+        if let Some(prompt) = self.look.prompt_env() {
+            if let Some(record) = self.layout.record(pane) {
+                let shell = record
+                    .shell
+                    .clone()
+                    .filter(|shell| !shell.is_empty())
+                    .or_else(|| std::env::var("SHELL").ok())
+                    .unwrap_or_default();
+                if record.ssh.is_none() && shell.ends_with("zsh") {
+                    env.insert("PTYRA_PROMPT".to_string(), prompt);
+                }
+            }
         }
         if let Some(token) = crate::random_hex(16) {
             if let Some(live) = self.lives.get_mut(pane) {
@@ -1040,7 +1074,9 @@ impl Bus {
 
     /// The server's default colors for the focused view's appearance (M35).
     fn default_colors(&self) -> Value {
-        if self.owner_appearance() == Some(false) {
+        if let Some(colors) = &self.look.colors {
+            json!({"fg": colors.foreground, "bg": colors.background})
+        } else if self.owner_appearance() == Some(false) {
             json!({"fg": "#1c1c1c", "bg": "#f7f7f7"})
         } else {
             json!({"fg": "#d8d8d8", "bg": "#1c1c1c"})
@@ -1098,6 +1134,24 @@ impl Bus {
         view.scroll = target;
         let client = view.id.clone();
         rpc_ok(id, json!({"client": client, "scroll": target}))
+    }
+
+    /// `look.set { client, token, look }`: save the look and recolor every open pane.
+    fn set_look(&mut self, id: &Value, params: &Value) -> String {
+        let look: crate::look::Look =
+            match serde_json::from_value::<crate::look::Look>(params["look"].clone()) {
+                Ok(look) if look.validate() => look,
+                _ => return rpc_error(id, "Invalid look"),
+            };
+        if look.save(&self.state_dir).is_err() {
+            return rpc_error(id, "Rejected");
+        }
+        self.look = look.clone();
+        for pane in self.screens.keys() {
+            self.paint_look(pane);
+        }
+        self.repaint = true;
+        rpc_ok(id, json!(look))
     }
 
     /// `view.appearance { client, token, appearance }`: `light` or `dark`.
@@ -1514,6 +1568,7 @@ impl Bus {
                 | "view.mouse"
                 | "view.answer"
                 | "view.appearance"
+                | "look.set"
         ) {
             let Some(view) = self.view(&params) else {
                 return (rpc_error(&id, "Rejected"), Vec::new());
@@ -1570,6 +1625,12 @@ impl Bus {
             }
             self.staged_pane = Some(pane);
             return (rpc_ok(&id, json!({"wrote": bytes.len()})), bytes);
+        }
+        if method == "look.get" {
+            return (rpc_ok(&id, json!(self.look)), Vec::new());
+        }
+        if method == "look.set" {
+            return (self.set_look(&id, &params), Vec::new());
         }
         if method == "view.frame" {
             let tree = self.tree();

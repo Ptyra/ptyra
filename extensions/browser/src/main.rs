@@ -28,6 +28,9 @@ enum CommandKind {
     Borders {
         save: Option<desk_core::Borders>,
     },
+    Look {
+        save: Option<Value>,
+    },
     OpenTile,
     CloseTile,
     Focus,
@@ -493,6 +496,13 @@ fn run(
             return Ok(Value::Null);
         }
         Borders { save } => return Ok(json!(location().borders(save)?)),
+        Look { save } => {
+            return tiles
+                .values()
+                .next()
+                .ok_or_else(|| Error::other("no session"))?
+                .look(save)
+        }
         Extensions => {
             return tiles
                 .values()
@@ -559,6 +569,7 @@ fn run(
         | CreateTab
         | Rename { .. }
         | Borders { .. }
+        | Look { .. }
         | Extensions
         | ExtensionEvents { .. } => unreachable!(),
     }

@@ -4,7 +4,7 @@ import { HistoryDrawer } from "./HistoryDrawer.tsx";
 import { Navigator } from "./Navigator.tsx";
 import { SplitDialog } from "./SplitDialog.tsx";
 import { StatusLine } from "./StatusLine.tsx";
-import type { SelectionAction } from "../cells/CellCanvas.tsx";
+import { setTerminalFont, type SelectionAction } from "../cells/CellCanvas.tsx";
 import { pastCommands } from "../cells/commands.ts";
 import { Chat, type Quote } from "./Chat.tsx";
 import { BorderSettings, defaultLayout, loadBorders } from "./BorderSettings.tsx";
@@ -59,6 +59,7 @@ export function App({
   const [extensions, setExtensions] = useState(false);
   const [colors, setColors] = useState<Borders>(() => loadBorders());
   const palette = colors.profiles[colors.active].colors;
+  useEffect(() => { setTerminalFont(colors.font); }, [colors.font]);
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [narrow, setNarrow] = useState(window.innerWidth < 700);
   const [drawer, setDrawer] = useState(false);
@@ -123,7 +124,10 @@ export function App({
     if (status.server !== "running" || !source.borders) return;
     let live = true;
     source.borders().then((saved) => {
-      if (live) setColors(loadBorders(saved));
+      if (!live) return;
+      const next = loadBorders(saved);
+      setColors(next);
+      setTerminalFont(next.font);
     }).catch(() => { if (live) setNotice("Could not load border colors"); });
     return () => { live = false; };
   }, [source, status.server]);

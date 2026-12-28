@@ -29,6 +29,8 @@
     "allow-complete",
     "allow-cancel",
     "allow-borders",
+    "allow-look",
+    "allow-iterm-colors",
     "allow-extensions",
     "allow-extension",
     "allow-extension-events",
