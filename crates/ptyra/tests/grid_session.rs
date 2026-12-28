@@ -311,8 +311,12 @@ fn pane_params(pane: &str) -> String {
 
 fn rpc(socket: &str, id: u64, method: &str, params: &str) -> String {
     let mut stream = UnixStream::connect(socket).expect("connect");
+    // Starting the server or a shell can be slow on a busy machine. A read must stay quick:
+    // a stall is a bug.
+    let starting = matches!(method, "pane.list" | "pane.create");
+    let wait = if starting { 30 } else { 2 };
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(wait)))
         .expect("timeout");
     writeln!(
         stream,
