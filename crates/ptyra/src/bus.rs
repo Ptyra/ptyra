@@ -131,6 +131,8 @@ pub struct Bus {
     events: Vec<Event>,
     next_event: u64,
     staged_pane: Option<String>,
+    /// Where the left button went down, until it moves off that cell or comes up.
+    left_press: Option<(String, Value, Value)>,
     views: Vec<View>,
     next_view: u64,
     primary_log: HashMap<String, String>,
@@ -232,6 +234,7 @@ impl Bus {
             events: Vec::new(),
             next_event: 0,
             staged_pane: None,
+            left_press: None,
             views: Vec::new(),
             next_view: 1,
             primary_log: HashMap::new(),
@@ -551,7 +554,23 @@ impl Bus {
             ctrl: params["ctrl"] == true,
             alt: params["alt"] == true,
         };
-        self.point_view(id, params, |screen, row, col| screen.mouse(event, row, col))
+        let left = matches!(button, MouseButton::Left);
+        let (response, bytes) =
+            self.point_view(id, params, |screen, row, col| screen.mouse(event, row, col));
+        if let Some(pane) = self.staged_pane.clone().filter(|_| !bytes.is_empty()) {
+            // A left click may pick a choice, so it answers as Enter does. A drag does not.
+            let at = Some((pane.clone(), params["row"].clone(), params["col"].clone()));
+            match action {
+                MouseAction::Press => self.left_press = at.filter(|_| left),
+                MouseAction::Move if self.left_press != at => self.left_press = None,
+                MouseAction::Move => {}
+                MouseAction::Release => {
+                    let click = left && self.left_press.take() == at;
+                    self.note_answer(&pane, click);
+                }
+            }
+        }
+        (response, bytes)
     }
 
     /// Writes what `bytes` gives for the cell at `row` and `col` to the shown pane's program.

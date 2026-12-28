@@ -103,6 +103,57 @@ fn an_answer_ends_blocked() {
     assert!(is("claude:unknown"), "Esc answered it: {}", server.tree());
 }
 
+/// Clicking a choice answers a question too. A drag, another button, and the wheel do not.
+#[test]
+fn a_click_ends_blocked() {
+    let server = Server::start("click");
+    let token = server.token();
+    let attached: serde_json::Value =
+        serde_json::from_str(&server.rpc("view.attach", "{}")).expect("attach");
+    let (client, view) = (&attached["result"]["id"], &attached["result"]["token"]);
+    server.run_nowait(&format!(
+        "printf '\\033[?1002h\\033[?1006h\\033]7701;%s;claude;blocked\\007' '{token}'; sleep 5"
+    ));
+    let is = |state: &str| agent_of(&server.tree()).as_deref() == Some(state);
+    let send = |method: &str, mut params: serde_json::Value| {
+        params["client"] = client.clone();
+        params["token"] = view.clone();
+        let wrote = server.rpc(method, &params.to_string());
+        assert!(
+            wrote.contains("\"wrote\":") && !wrote.contains("\"wrote\":0"),
+            "{wrote}"
+        );
+    };
+    let mouse = |action: &str, button: &str, col: u16| {
+        send(
+            "view.mouse",
+            serde_json::json!({"row": 3, "col": col, "action": action, "button": button}),
+        )
+    };
+    wait_until(|| is("claude:blocked"), "blocked");
+    server.rpc("input.release", "{}");
+    mouse("press", "right", 4);
+    mouse("release", "right", 4);
+    assert!(is("claude:blocked"), "a right click is not an answer");
+    mouse("press", "left", 4);
+    mouse("move", "left", 8);
+    mouse("release", "left", 8);
+    assert!(is("claude:blocked"), "a drag is not an answer");
+    send(
+        "view.wheel",
+        serde_json::json!({"row": 3, "col": 4, "lines": 1}),
+    );
+    assert!(is("claude:blocked"), "the wheel is not an answer");
+    mouse("press", "left", 4);
+    assert!(is("claude:blocked"), "a press alone is not a click");
+    mouse("release", "left", 4);
+    assert!(
+        is("claude:unknown"),
+        "a click answered it: {}",
+        server.tree()
+    );
+}
+
 /// A wrong token, a bad name, or an unknown state changes nothing.
 /// Agents run hooks with no controlling terminal, where `/dev/tty` cannot be opened. The
 /// pane's `PTYRA_TTY` still reaches it, for `ptyra report` and the printed hook line.

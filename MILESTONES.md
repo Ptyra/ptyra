@@ -1243,7 +1243,7 @@ Proof (2026-12-25). `claude_is_connected_in_every_shell` (five shells, arguments
 - [x] A nested run started by Claude Code adds nothing, and a server started from inside Claude Code still connects its panes (found on 2026-12-25, when such a restart left two panes yellow).
 - [x] A session's start reports `idle`, and an idle agent's pane is drawn free while its command runs.
 - [x] An agent CLI that has not reported for a few seconds shows "no status" with a link to the setup page, and the note goes when it reports.
-- [x] A person's answer to a blocked agent turns its pane busy at once, and moving through the choices does not.
+- [x] A person's answer to a blocked agent, by key or by left click, turns its pane busy at once, and moving through the choices does not (click added 2026-12-28, `a_click_ends_blocked`).
 - [x] Real Claude Code, typed as `claude` in a pane of the real app with no hooks in its settings, shows free at the start, working, needs attention for a permission prompt and for a question, and done, recorded here.
 - [x] Codex connects the same way, and Codex and Grok report `blocked` while they wait on the user's answer (added 2026-12-27, after a pane stayed yellow while Codex waited on its question).
 
