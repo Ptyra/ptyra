@@ -164,6 +164,11 @@ export function createTauriSource(): PtyraSource {
       const stop = listen<string>("ptyra://menu", ({ payload }) => listener(payload));
       return () => void stop.then((unlisten) => unlisten());
     },
+    onQuit(listener) {
+      const stop = listen("ptyra://quit", () => listener());
+      return () => void stop.then((unlisten) => unlisten());
+    },
+    quit: stop => invoke("quit", { stop }),
     onNotification(listener) {
       const stop = listen<Notification>("ptyra://notification", ({ payload }) => listener(payload));
       return () => void stop.then((unlisten) => unlisten());

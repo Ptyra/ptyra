@@ -153,6 +153,12 @@ On a clean shutdown the server saves recent primary-screen rows and their colors
 
 On a Mac, the desktop app's Chat has a microphone button beside Attach. It puts the keyboard in the message box and starts macOS's own dictation there, the same one as Edit, Start Dictation. The words appear in the box as the user speaks, and nothing is sent until the user presses Send or Enter. macOS shows when it is listening and ends it, asks for its own permissions, and picks the language and whether speech stays on the Mac. ptyra never opens the microphone, records nothing, and sends no audio anywhere. The button is disabled while a reply is running. The Linux and Windows apps and the browser terminal do not show it: Windows has Win+H, and a phone's keyboard has its own microphone.
 
+### Quitting (M64)
+
+Quitting the desktop app from its menu, with Cmd+Q, or by closing its window asks what happens to the server when a pane has an agent or a command running. The question counts the open shells and names what is running. Keep running, which has the focus, quits and leaves the server and every shell running. Stop everything stops the server the way a normal stop does (SIGTERM) and quits, so the next start reopens the panes in their directories and offers to resume agents (M48). If the server cannot be stopped, the app stays open and says why. Cancel and Escape stay in the app. With nothing running, or no running server, the app quits without asking and stops nothing.
+
+A second request to quit before the answer quits and leaves the server running, so a window that cannot draw the question never traps the user. A quit from macOS itself (logging out, restarting, the Dock menu) is not held up by the question and leaves the server to macOS. On Windows, where the server runs inside WSL2, closing the window quits as before. Only a person's click stops the server. It is not on the command bus.
+
 ### Look (M63)
 
 Settings has a Look section that changes terminal colors, font, and the zsh prompt inside ptyra only. iTerm, `~/.zshrc`, and `~/.p10k.zsh` stay as they are. With nothing saved, ptyra looks as it did before this milestone.

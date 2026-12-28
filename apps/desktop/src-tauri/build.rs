@@ -50,6 +50,7 @@ fn main() {
             "check_update",
             "install_update",
             "restart_server",
+            "quit",
             "bench_mode",
             "bench_push",
             "bench_done",

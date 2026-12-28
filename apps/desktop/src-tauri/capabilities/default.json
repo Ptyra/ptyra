@@ -51,6 +51,7 @@
     "allow-check-update",
     "allow-install-update",
     "allow-restart-server",
+    "allow-quit",
     "allow-bench-mode",
     "allow-bench-push",
     "allow-bench-done",

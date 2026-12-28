@@ -11,6 +11,7 @@ import { BorderSettings, defaultLayout, loadBorders } from "./BorderSettings.tsx
 import { RenameDialog, type RenameTarget } from "./RenameDialog.tsx";
 import { UpdateDialog, useUpdates } from "./Updates.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { QuitDialog } from "./QuitDialog.tsx";
 import { Switcher } from "./Switcher.tsx";
 import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
@@ -90,6 +91,7 @@ export function App({
   const [destinations, setDestinations] = useState<string[]>([]);
   const [splitError, setSplitError] = useState<string | null>(null);
   const [closeTabId, setCloseTabId] = useState<string | null>(null);
+  const [quitting, setQuitting] = useState(false);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -290,7 +292,7 @@ export function App({
   const tabs = tree.flatMap(node => node.tabs).filter(tab => tab.panes.length > 0);
   const closingTab = tabs.find(tab => tab.id === closeTabId);
   const updates = useUpdates(source.updates, status.server === "running" ? tabs.length > 0 : status.server !== "starting",
-    !!(asks.length || split || switcherOpen || confirmClose || closingTab || rename || settings || githubPane || extensions));
+    !!(asks.length || split || switcherOpen || confirmClose || closingTab || rename || settings || githubPane || extensions || quitting));
   useEffect(() => {
     if (!closingTab) setCloseTabId(null);
   }, [closingTab]);
@@ -346,6 +348,7 @@ export function App({
     focusShown(pane);
   };
   showPaneRef.current = showPane;
+  const askQuitRef = useRef(() => {});
 
   const closeTab = async () => {
     setCloseTabId(null);
@@ -420,7 +423,7 @@ export function App({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (updates.question || settings || extensions || rename || githubPane || !event.metaKey) {
+      if (quitting || updates.question || settings || extensions || rename || githubPane || !event.metaKey) {
         return;
       }
       if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
@@ -483,7 +486,7 @@ export function App({
 
   useEffect(() => {
     return source.onMenu?.((payload) => {
-      if (updates.question || settings || extensions || rename || githubPane) return;
+      if (quitting || updates.question || settings || extensions || rename || githubPane) return;
       const slot = slotOf(focusedRef.current);
       if ((payload === "work-right" || payload === "work-down") && slot) {
         openSplit(slot, payload === "work-right" ? "right" : "below", true);
@@ -505,7 +508,7 @@ export function App({
         setSwitcherOpen((open) => !open);
       }
     });
-  }, [source, tiles, shownBySlot, blocks, settings, extensions, rename, githubPane, updates.question]);
+  }, [source, tiles, shownBySlot, blocks, settings, extensions, rename, githubPane, updates.question, quitting]);
 
   // A destination is remembered once a shell there reports its host (OSC 7), so a typo or
   // an offline machine is not kept. A pane that ends first gets a notice: its tile closes
@@ -646,6 +649,12 @@ export function App({
     const name = agentIn(id) ?? blocks.find(b => b.pane === id && b.state === "running")?.command;
     return name && <p key={id}>{name} is running in {paneOf(tree, id)?.title ?? id}.</p>;
   };
+  const openPanes = tabs.flatMap(tab => tab.panes);
+  askQuitRef.current = () => {
+    if (status.server === "running" && openPanes.some(runningIn)) setQuitting(true);
+    else void source.quit?.(false);
+  };
+  useEffect(() => source.onQuit?.(() => askQuitRef.current()), [source]);
   const startIssue = async (pane: string, number: number) => {
     const slot = slotOf(pane);
     const direction = (["right", "below"] as const).find(way => slot && canSplit(tabOf(tree, slot)?.tiles, slot, way));
@@ -854,8 +863,9 @@ export function App({
         </div>
       </Dialog>
     )}
+    {quitting && source.quit && <QuitDialog quit={source.quit} panes={openPanes} runningIn={runningIn} close={() => setQuitting(false)} />}
     {updates.question && source.updates && <UpdateDialog updates={source.updates} question={updates.question}
-      panes={tabs.flatMap(tab => tab.panes)} runningIn={runningIn} close={updates.close} />}
+      panes={openPanes} runningIn={runningIn} close={updates.close} />}
     {rename && <RenameDialog target={rename} source={source} close={() => setRename(null)} />}
     {settings && (
       <BorderSettings onRelease={updates.offer} start={section} source={source} onLaunch={async pane => { await source.openTile(pane); focusShown(pane); }} colors={colors} preview={setColors} save={source.borders} close={() => setSettings(false)} />
