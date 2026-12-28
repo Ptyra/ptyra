@@ -703,10 +703,9 @@ impl Bus {
                 live.set_report_token(&token);
             }
             env.insert("PTYRA_REPORT".to_string(), token);
-            env.insert(
-                "PTYRA_CLAUDE_SETTINGS".to_string(),
-                crate::report::claude_settings().to_string(),
-            );
+            for (name, value) in crate::report::agent_env() {
+                env.insert(name.to_string(), value);
+            }
         }
         env
     }

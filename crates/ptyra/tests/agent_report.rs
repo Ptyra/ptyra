@@ -548,7 +548,7 @@ fn report_outside_a_pane_is_silent() {
     assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
 }
 
-/// `ptyra hooks claude|codex` print portable configuration.
+/// `ptyra hooks claude|codex|grok` print portable configuration.
 #[test]
 fn hooks_print_portable_config() {
     let claude = Command::new(env!("CARGO_BIN_EXE_ptyra"))
@@ -597,27 +597,7 @@ fn hooks_print_portable_config() {
             "done",
         ),
     ] {
-        let mut child = Command::new("sh")
-            .args(["-c", stop])
-            .env("PTYRA_REPORT", "token")
-            .env("PTYRA_TTY", "/dev/stdout")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success(), "{output:?}");
-        assert_eq!(
-            output.stdout,
-            format!("\x1b]7701;token;claude;{state}\x07").as_bytes(),
-            "{event}"
-        );
+        assert_eq!(run_hook(stop, event), format!("claude;{state}"), "{event}");
     }
     // An idle reminder or a sign-in notice is not the agent waiting on the human.
     assert_eq!(
@@ -637,13 +617,107 @@ fn hooks_print_portable_config() {
         .output()
         .expect("hooks codex");
     assert!(codex.status.success(), "{codex:?}");
-    let text = String::from_utf8_lossy(&codex.stdout);
-    for needle in ["notify", "PTYRA_REPORT", "/dev/tty", "printf", "codex;done"] {
-        assert!(
-            text.contains(needle),
-            "codex hooks missing {needle}: {text}"
-        );
+    let config: serde_json::Value = serde_json::from_slice(&codex.stdout).expect("codex json");
+    let hook = |event: &str| {
+        config["hooks"][event][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap_or_else(|| panic!("codex hooks missing {event}: {config}"))
+    };
+    for (event, input, state) in [
+        ("SessionStart", "{}", "idle"),
+        ("UserPromptSubmit", "{}", "working"),
+        ("PreToolUse", r#"{"tool_name":"Bash"}"#, "working"),
+        (
+            "PreToolUse",
+            r#"{"tool_name":"Bash","tool_input":{"command":"\"tool_name\":\"request_user_input\""}}"#,
+            "working",
+        ),
+        (
+            "PreToolUse",
+            r#"{"tool_name":"request_user_input"}"#,
+            "blocked",
+        ),
+        (
+            "PreToolUse",
+            r#"{"tool_name":"request_user_input_async"}"#,
+            "blocked",
+        ),
+        // The first waits for its answer. The second returns while its question is open.
+        (
+            "PostToolUse",
+            r#"{"tool_name":"request_user_input"}"#,
+            "working",
+        ),
+        (
+            "PostToolUse",
+            r#"{"tool_name":"request_user_input_async"}"#,
+            "blocked",
+        ),
+        ("PermissionRequest", "{}", "blocked"),
+        ("Stop", "{}", "done"),
+        ("Stop", r#"{"transcript_path":"/nowhere"}"#, "done"),
+        ("Interrupt", "{}", "idle"),
+        ("SessionEnd", "{}", "clear"),
+    ] {
+        let sent = run_hook(hook(event), input);
+        assert_eq!(sent, format!("codex;{state}"), "{event} {input}");
     }
+
+    // A question is open at the end of a turn until a user message follows it.
+    let item = |payload: &str| format!(r#"{{"type":"response_item","payload":{{{payload}}}}}"#);
+    let user = item(r#""type":"message","role":"user""#);
+    let ask = item(r#""type":"function_call","name":"request_user_input_async""#);
+    let reply = item(r#""type":"message","role":"assistant""#);
+    let quoted = item(
+        r#""type":"function_call_output","output":"\"type\":\"function_call\",\"name\":\"request_user_input_async\"""#,
+    );
+    let dir = scratch("codex transcript");
+    fs::create_dir_all(&dir).unwrap();
+    let transcript = dir.join("rollout.jsonl");
+    let event = serde_json::json!({"transcript_path": transcript, "last_assistant_message": "x"});
+    for (lines, state) in [
+        (vec![&user, &reply], "done"),
+        (vec![&user, &ask, &reply], "blocked"),
+        (vec![&user, &ask, &user, &reply], "done"),
+        (vec![&user, &quoted, &reply], "done"),
+    ] {
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        fs::write(&transcript, &text).unwrap();
+        let sent = run_hook(hook("Stop"), &event.to_string());
+        assert_eq!(sent, format!("codex;{state}"), "{text}");
+    }
+
+    let grok = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+        .args(["hooks", "grok"])
+        .output()
+        .expect("hooks grok");
+    assert!(grok.status.success(), "{grok:?}");
+    let config: serde_json::Value = serde_json::from_slice(&grok.stdout).expect("grok json");
+    let waits = &config["hooks"]["Notification"][0];
+    assert_eq!(waits["matcher"], "permission_prompt|elicitation_dialog");
+    let command = waits["hooks"][0]["command"].as_str().unwrap();
+    assert_eq!(run_hook(command, "{}"), "grok;blocked");
+}
+
+/// Runs one hook command with `input` on stdin and returns the `name;state` it reports.
+fn run_hook(command: &str, input: &str) -> String {
+    let mut child = Command::new("sh")
+        .args(["-c", command])
+        .env("PTYRA_REPORT", "token")
+        .env("PTYRA_TTY", "/dev/stdout")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A hook that reads no input may exit first.
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    text.strip_prefix("\x1b]7701;token;")
+        .and_then(|rest| rest.strip_suffix('\x07'))
+        .unwrap_or_else(|| panic!("{text:?}"))
+        .to_owned()
 }
 
 struct Server {

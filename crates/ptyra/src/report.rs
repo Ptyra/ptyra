@@ -231,3 +231,84 @@ pub fn claude_settings() -> serde_json::Value {
         "SessionEnd": [on("clear")],
     }})
 }
+
+/// What a pane's `claude` and `codex` functions pass to the agent (M57).
+pub fn agent_env() -> [(&'static str, String); 2] {
+    [
+        ("PTYRA_CLAUDE_SETTINGS", claude_settings().to_string()),
+        ("PTYRA_CODEX_CONFIG", codex_config()),
+    ]
+}
+
+/// Codex hooks that report its state. Panes pass them for one run (`codex_config`).
+/// Codex runs a hook with the user's login shell, so each command names `sh`.
+pub fn codex_hooks() -> serde_json::Value {
+    let run = |script: String| {
+        let command = format!("sh -c '{}'", script.replace('\'', "'\\''"));
+        json!([{"hooks": [{"type": "command", "command": command}]}])
+    };
+    let on = |state: &str| run(hook_printf("codex", state));
+    // Codex asks no permission for a question, so the tool is the only sign of one. Quotes
+    // inside the event's strings are escaped, so other text cannot match.
+    let unless = |tool: &str| {
+        run(format!(
+            r#"case "$(cat)" in *'"tool_name":"{tool}'*) {} ;; *) {} ;; esac"#,
+            hook_printf("codex", "blocked"),
+            hook_printf("codex", "working")
+        ))
+    };
+    // `request_user_input_async` returns at once and its question outlives the turn. It is open
+    // while the transcript has no user message after it.
+    // ponytail: reads the last 16 MB, since a transcript can pass 200 MB and Codex waits here.
+    let stop = run(format!(
+        r#"t=$(sed -n 's/.*"transcript_path":"\([^"]*\)".*/\1/p'); if tail -c 16000000 "$t" 2>/dev/null | LC_ALL=C awk '/"type":"function_call".*"name":"request_user_input_async"/{{q=1}} /"type":"response_item".*"role":"user"/{{q=0}} END{{exit !q}}'; then {}; else {}; fi"#,
+        hook_printf("codex", "blocked"),
+        hook_printf("codex", "done")
+    ));
+    json!({
+        "SessionStart": on("idle"),
+        "UserPromptSubmit": on("working"),
+        "PreToolUse": unless("request_user_input"),
+        "PostToolUse": unless("request_user_input_async\""),
+        "PermissionRequest": on("blocked"),
+        "Stop": stop,
+        "Interrupt": on("idle"),
+        "SessionEnd": on("clear"),
+    })
+}
+
+/// `codex_hooks` as the value of one `codex -c`, which is TOML. In a file they would run in
+/// Codex's shared background server, which has no pane.
+pub fn codex_config() -> String {
+    let hooks = codex_hooks();
+    let events: Vec<String> = hooks
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(event, groups)| {
+            let command = &groups[0]["hooks"][0]["command"];
+            format!(r#"{event}=[{{hooks=[{{type="command",command={command}}}]}}]"#)
+        })
+        .collect();
+    format!("hooks={{{}}}", events.join(","))
+}
+
+/// Grok hooks that report its state, for `~/.grok/hooks/ptyra.json`. Grok takes none for one run.
+pub fn grok_hooks() -> serde_json::Value {
+    let on = |state: &str| json!([{"hooks": [{"type": "command", "command": hook_printf("grok", state)}]}]);
+    json!({"hooks": {
+        "SessionStart": on("idle"),
+        "UserPromptSubmit": on("working"),
+        "PreToolUse": on("working"),
+        "PostToolUse": on("working"),
+        "PostToolUseFailure": on("working"),
+        "Notification": [{
+            "matcher": "permission_prompt|elicitation_dialog",
+            "hooks": on("blocked")[0]["hooks"],
+        }],
+        "Stop": on("done"),
+        "StopFailure": on("done"),
+        "StopCancelled": on("idle"),
+        "SessionEnd": on("clear"),
+    }})
+}
