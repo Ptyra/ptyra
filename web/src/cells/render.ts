@@ -63,20 +63,24 @@ function fromPalette(palette: Screen["palette"], index: number): Rgb | undefined
   return [entry[0], entry[1], entry[2]];
 }
 
-export function defaultLook(palette: Screen["palette"]): { fg: Rgb; bg: Rgb } {
+export function defaultLook(palette: Screen["palette"]): { fg: Rgb; bg: Rgb; cursor: Rgb } {
   if (palette.length >= 258) {
+    const fg = fromPalette(palette, 256) ?? FALLBACK_FG;
     return {
-      fg: fromPalette(palette, 256) ?? FALLBACK_FG,
+      fg,
       bg: fromPalette(palette, 257) ?? FALLBACK_BG,
+      cursor: fromPalette(palette, 258) ?? fg,
     };
   }
   if (palette.length >= 8) {
+    const fg = fromPalette(palette, 7) ?? FALLBACK_FG;
     return {
-      fg: fromPalette(palette, 7) ?? FALLBACK_FG,
+      fg,
       bg: fromPalette(palette, 0) ?? FALLBACK_BG,
+      cursor: fg,
     };
   }
-  return { fg: FALLBACK_FG, bg: FALLBACK_BG };
+  return { fg: FALLBACK_FG, bg: FALLBACK_BG, cursor: FALLBACK_FG };
 }
 
 export function defaultBackground(palette: Screen["palette"]): string {
@@ -517,7 +521,7 @@ export function drawRows(
   if (cursor?.visible && rowIndexes.includes(cursor.row)) {
     const x = cursor.col * metrics.cellW;
     if (x < limit) {
-      ctx.fillStyle = css(look.fg);
+      ctx.fillStyle = css(look.cursor);
       for (const rect of cursorRects(cursor.shape, x, cursor.row * metrics.cellH, Math.min(metrics.cellW, limit - x), metrics.cellH, 1)) {
         ctx.fillRect(...rect);
       }

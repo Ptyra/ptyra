@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./cells.css";
 import { terminalSelection, type Selected } from "./selection.ts";
-import type { MouseInput, PtyraSource, Screen } from "../source.ts";
+import type { Font, MouseInput, PtyraSource, Screen } from "../source.ts";
 import { quotePath, readDraft } from "../files.ts";
 import { matchCommands } from "./commands.ts";
 import { keysFromEvent } from "./keys.ts";
@@ -23,7 +23,27 @@ export function setPaintNotice(next: ((notice: PaintNotice) => void) | null): vo
 // Prompt themes (p10k, starship) draw icons from a Nerd Font's private-use area.
 // The system mono font sets the look; the bundled symbols font (cells.css)
 // supplies those icons by per-glyph fallback.
-const FONT = '13px ui-monospace, SFMono-Regular, Menlo, "ptyra-symbols", monospace';
+const SYSTEM_FONT = 'ui-monospace, SFMono-Regular, Menlo, "ptyra-symbols", monospace';
+const DEFAULT_FONT: Font = { family: "System", size: 13 };
+
+let terminalFont: Font = DEFAULT_FONT;
+const fontListeners = new Set<() => void>();
+
+export function setTerminalFont(next?: Font): void {
+  terminalFont = next && next.family && next.size >= 9 && next.size <= 32 ? next : DEFAULT_FONT;
+  for (const listener of fontListeners) listener();
+}
+
+function fontCss(font: Font = terminalFont): string {
+  const family = font.family === "System" || !font.family
+    ? SYSTEM_FONT
+    : `"${font.family}", "ptyra-symbols", monospace`;
+  return `${font.size}px ${family}`;
+}
+
+function rowHeightOf(size: number): number {
+  return Math.max(1, Math.round(18 * size / 13));
+}
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 
@@ -42,13 +62,14 @@ function fontContext(): CanvasRenderingContext2D | null {
 }
 
 function measure(dpr: number): Metrics {
+  const font = fontCss();
   const ctx = fontContext();
   if (ctx) {
-    ctx.font = FONT;
+    ctx.font = font;
     const cellW = Math.max(1, Math.ceil(ctx.measureText("M").width));
-    return { cellW, cellH: 18, font: FONT, dpr };
+    return { cellW, cellH: rowHeightOf(terminalFont.size), font, dpr };
   }
-  return { cellW: 8, cellH: 18, font: FONT, dpr };
+  return { cellW: 8, cellH: rowHeightOf(terminalFont.size), font, dpr };
 }
 
 function contentBox(wrap: HTMLElement): { width: number; height: number } {
@@ -148,7 +169,7 @@ export function CellCanvas({
   // Glyphs drawn before the symbols font loads are cached blank: repaint once it is in.
   useEffect(() => {
     let live = true;
-    document.fonts?.load(FONT, "\uf179").then(
+    document.fonts?.load(fontCss(), "\uf179").then(
       (faces) => {
         if (live && faces.length > 0) {
           setGeneration((n) => n + 1);
@@ -162,12 +183,24 @@ export function CellCanvas({
   }, []);
 
   useEffect(() => {
+    const bump = () => {
+      setGeneration((n) => n + 1);
+      void document.fonts?.load(fontCss(), "\uf179");
+    };
+    fontListeners.add(bump);
+    return () => {
+      fontListeners.delete(bump);
+    };
+  }, []);
+
+  useEffect(() => {
     const wrap = wrapRef.current;
     const canvas = canvasRef.current;
     const input = inputRef.current;
     if (!wrap || !canvas || !input) {
       return;
     }
+    metricsRef.current = null;
     const viewport = wrap.parentElement!;
     const spacer = wrap.nextElementSibling as HTMLElement;
     lastRef.current = null;

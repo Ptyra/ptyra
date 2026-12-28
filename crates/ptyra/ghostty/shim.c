@@ -18,6 +18,8 @@ typedef struct {
   int progress_value;
   // -1 unknown, 0 light, 1 dark. Unknown leaves DSR 996 unanswered.
   int appearance;
+  // A saved look owns the default colors. Appearance then leaves them alone.
+  int themed;
 } Ts;
 
 static void on_write(GhosttyTerminal t, void *user, const uint8_t *data, size_t len) {
@@ -53,11 +55,13 @@ static bool on_scheme(GhosttyTerminal t, void *user, GhosttyColorScheme *out) {
 }
 
 void ts_set_appearance(Ts *ts, int appearance);
+void ts_set_colors(Ts *ts, const uint8_t *rgb);
 
 Ts *ts_new(uint16_t cols, uint16_t rows) {
   Ts *ts = calloc(1, sizeof(Ts));
   if (!ts) return NULL;
   ts->appearance = -1;
+  ts->themed = 0;
   if (ghostty_terminal_new(NULL, &ts->term, cols, rows) != GHOSTTY_SUCCESS) {
     free(ts);
     return NULL;
@@ -192,12 +196,62 @@ void ts_progress(Ts *ts, int *state, int *value) {
 // #1c1c1c on #f7f7f7, dark and unknown are #d8d8d8 on #1c1c1c.
 void ts_set_appearance(Ts *ts, int appearance) {
   ts->appearance = appearance;
+  if (ts->themed) return;
   GhosttyColorRgb dark = {0xd8, 0xd8, 0xd8}, ink = {0x1c, 0x1c, 0x1c}, paper = {0xf7, 0xf7, 0xf7};
   bool light = appearance == 0;
   GhosttyColorRgb *fg = light ? &ink : &dark, *bg = light ? &paper : &ink;
   ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, fg);
   ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, bg);
   ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, fg);
+}
+
+// `rgb` is foreground, background, cursor, then 16 colors, or NULL for today's.
+// Entries 16 to 255 come from the emulator's built-in default palette. OSC 4, 10,
+// 11, and 12 overrides stay until the program resets them.
+void ts_set_colors(Ts *ts, const uint8_t *rgb) {
+  if (!rgb) {
+    ts->themed = 0;
+    ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, NULL);
+    ts_set_appearance(ts, ts->appearance);
+    return;
+  }
+  ts->themed = 1;
+  GhosttyColorRgb palette[256];
+  if (ghostty_terminal_get(ts->term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette) != GHOSTTY_SUCCESS)
+    return;
+  for (int i = 0; i < 16; i++) {
+    palette[i].r = rgb[9 + i * 3];
+    palette[i].g = rgb[10 + i * 3];
+    palette[i].b = rgb[11 + i * 3];
+  }
+  ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
+  GhosttyColorRgb fg = {rgb[0], rgb[1], rgb[2]};
+  GhosttyColorRgb bg = {rgb[3], rgb[4], rgb[5]};
+  GhosttyColorRgb cursor = {rgb[6], rgb[7], rgb[8]};
+  ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg);
+  ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg);
+  ghostty_terminal_set(ts->term, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor);
+}
+
+// Current foreground, background, and cursor, 9 bytes.
+bool ts_colors(Ts *ts, uint8_t *out) {
+  GhosttyColorRgb fg, bg, cursor;
+  if (ghostty_terminal_get(ts->term, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, &fg) != GHOSTTY_SUCCESS)
+    return false;
+  if (ghostty_terminal_get(ts->term, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, &bg) != GHOSTTY_SUCCESS)
+    return false;
+  if (ghostty_terminal_get(ts->term, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR, &cursor) != GHOSTTY_SUCCESS)
+    return false;
+  out[0] = fg.r;
+  out[1] = fg.g;
+  out[2] = fg.b;
+  out[3] = bg.r;
+  out[4] = bg.g;
+  out[5] = bg.b;
+  out[6] = cursor.r;
+  out[7] = cursor.g;
+  out[8] = cursor.b;
+  return true;
 }
 
 static int color_of(GhosttyStyleColor color, uint8_t *rgb) {

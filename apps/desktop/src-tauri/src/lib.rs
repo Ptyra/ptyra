@@ -1,6 +1,7 @@
 #[cfg(target_os = "macos")]
 mod badge;
 mod bench;
+mod iterm;
 #[cfg(target_os = "macos")]
 mod notify;
 mod update;
@@ -818,6 +819,33 @@ fn borders(
 }
 
 #[tauri::command]
+fn look(
+    save: Option<serde_json::Value>,
+    state: State<AppState>,
+) -> Result<serde_json::Value, String> {
+    state.with_any(|session| session.look(save).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn iterm_colors() -> Result<Option<iterm::Colors>, String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(None)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let Some(home) = env::var_os("HOME") else {
+            return Ok(None);
+        };
+        let path = PathBuf::from(home).join("Library/Preferences/com.googlecode.iterm2.plist");
+        let Ok(bytes) = fs::read(&path) else {
+            return Ok(None);
+        };
+        Ok(iterm::colors(&bytes))
+    }
+}
+
+#[tauri::command]
 fn get_panels(state: State<AppState>) -> Result<Panels, String> {
     let path = state.panels_path.lock().map_err(|e| e.to_string())?;
     Ok(read_panels(&path))
@@ -1157,6 +1185,8 @@ pub fn run() {
             complete,
             cancel,
             borders,
+            look,
+            iterm_colors,
             extensions,
             extension,
             extension_events,

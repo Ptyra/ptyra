@@ -45,6 +45,7 @@ pub mod kitty;
 mod layout;
 mod live;
 mod log;
+pub mod look;
 mod model;
 mod pty;
 pub mod report;
@@ -152,6 +153,7 @@ pub struct GridScreen {
     pub pane: String,
     pub buffer: frame::Buffer,
     pub rows: Vec<SharedRow>,
+    pub palette: Vec<(u8, u8, u8, u8)>,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -190,6 +192,8 @@ pub struct Screen {
     sync_since: Option<std::time::Instant>,
     /// The last control sequences, for the inspector (M35).
     sequences: Sequences,
+    /// A saved theme is on this emulator (M63). Frames then carry the palette.
+    themed: bool,
 }
 
 /// The pane's last 32 control sequences, escaped, for `view.inspect` (M35). A
@@ -397,6 +401,7 @@ impl Screen {
             sequences: Sequences::default(),
             cached: Default::default(),
             stale: true.into(),
+            themed: false,
         }
     }
 
@@ -443,7 +448,30 @@ impl Screen {
                 frame::Buffer::Primary
             },
             rows: self.rows().clone(),
+            palette: self.frame_palette(),
         }
+    }
+
+    /// 259 palette entries while a theme is set: 256 colors, then foreground,
+    /// background, cursor. Empty otherwise, as before M63.
+    fn frame_palette(&self) -> Vec<(u8, u8, u8, u8)> {
+        if !self.themed {
+            return Vec::new();
+        }
+        let Some(palette) = self.term.palette() else {
+            return Vec::new();
+        };
+        let Some([fg, bg, cursor]) = self.term.colors() else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(259);
+        for [r, g, b] in palette {
+            out.push((r, g, b, 255));
+        }
+        out.push((fg[0], fg[1], fg[2], 255));
+        out.push((bg[0], bg[1], bg[2], 255));
+        out.push((cursor[0], cursor[1], cursor[2], 255));
+        out
     }
 
     pub fn snapshot(&self, pane: &str, seq: u64) -> frame::Snapshot {
@@ -453,7 +481,7 @@ impl Screen {
             seq,
             buffer: grid.buffer,
             rows: grid.rows.iter().map(|r| r.as_ref().clone()).collect(),
-            palette: vec![],
+            palette: grid.palette,
         }
     }
 
@@ -701,6 +729,23 @@ impl Screen {
                 format!("\x1b[?997;{}n", if dark { 1 } else { 2 }).into_bytes()
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// Sets the emulator's default colors. `None` restores today's. Clears the row
+    /// cache so text already on screen is read again with the new palette (M63).
+    pub fn set_colors(&mut self, colors: Option<&look::Colors>) {
+        self.cached.get_mut().clear();
+        self.stale.set(true);
+        match colors.and_then(look::Colors::rgb_bytes) {
+            Some(rgb) => {
+                self.themed = true;
+                self.term.set_colors(Some(&rgb));
+            }
+            None => {
+                self.themed = false;
+                self.term.set_colors(None);
+            }
         }
     }
 

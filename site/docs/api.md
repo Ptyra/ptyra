@@ -204,6 +204,7 @@ while True:
 |---|---|
 | `Busy` | The pane cannot take input now: a command is running, a question is open, the lease is held, or a full-screen program owns the screen |
 | `Rejected` | The request is not allowed or not valid, such as `ask.answer` over the socket or an unknown filter |
+| `Invalid look` | `look.set` was given a bad color, an unknown prompt style, or a repeated prompt item |
 | `UnknownPane` | No open pane has that id |
 
 A refused request never writes anything to the pane.
@@ -236,5 +237,7 @@ A refused request never writes anything to the pane.
 | `ask.list` | | Open questions |
 | `events.subscribe` | `filter`, `since?` | Read events after a cursor |
 | `model.complete` | `prompt` or `chat` | Ask the configured model. The reply never reaches a pane |
+| `look.get` | | The saved terminal colors and prompt style |
+| `look.set` | `client`, `token`, `look` | Save the look. Needs a view's token. A bad look is `Invalid look` and changes nothing |
 
 An `idempotency_key` makes a retried `block.run` safe: the same key returns the first run's block and types nothing again.

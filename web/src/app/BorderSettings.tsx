@@ -1,12 +1,13 @@
-import { useState, type CSSProperties } from "react";
-import type { Borders, PanelName, PtyraSource } from "../source.ts";
+import { useEffect, useState, type CSSProperties } from "react";
+import type { Borders, Font, Look, PanelName, PtyraSource } from "../source.ts";
 import { UpdateSettings, type Offer } from "./Updates.tsx";
 import { Dialog } from "./Dialog.tsx";
+import { defaultFont, defaultLook, LookSettings, validFont } from "./LookSettings.tsx";
 
 import { modelsOf, providerId } from "./Chat.tsx";
 
 export const defaultLayout: PanelName[] = ["Navigator", "Chat", "History"];
-const sections = ["Border colors", "Panels", "AI providers"];
+const sections = ["Border colors", "Panels", "AI providers", "Look"];
 const states = ["Free", "Busy", "Done", "Needs attention"];
 const defaults = [...Array(4).fill(["#24db86", "#ffdf36", "#b399ff", "#ff5263"]).flat(), "#509cff", "#ffa924"];
 
@@ -35,6 +36,30 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
 }) {
   const [section, setSection] = useState(start);
   const [secrets, setSecrets] = useState<Record<string,string>>({});
+  const [look, setLook] = useState<Look>(defaultLook);
+  const [lookEdited, setLookEdited] = useState(false);
+  const [lookMissing, setLookMissing] = useState(!source.look);
+  const [lookReady, setLookReady] = useState(!source.look);
+  const [font, setFont] = useState<Font>(colors.font ?? defaultFont);
+  useEffect(() => {
+    if (!source.look) {
+      setLookMissing(true);
+      setLookReady(true);
+      return;
+    }
+    let live = true;
+    source.look().then((saved) => {
+      if (!live) return;
+      setLook(saved);
+      setLookMissing(false);
+      setLookReady(true);
+    }).catch(() => {
+      if (!live) return;
+      setLookMissing(true);
+      setLookReady(true);
+    });
+    return () => { live = false; };
+  }, [source]);
   const [cli, setCli] = useState("claude");
   const [launchError, setLaunchError] = useState(false);
   const layout = colors.layout ?? defaultLayout;
@@ -83,7 +108,7 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
     }
   }
   async function submit() {
-    if (saving || invalid || providerError) return;
+    if (saving || invalid || providerError || !validFont(font)) return;
     setSaving(true);
     try {
       const next = providers.map(p => {
@@ -94,8 +119,9 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
         const key = secrets[providerId(p)];
         if (key) await source.storeKey!(p.name, p.base, key);
       }
-      const settings = { ...colors, providers: next };
+      const settings = { ...colors, providers: next, font };
       await save?.(settings);
+      if (lookEdited) await source.look!(look);
       preview(settings);
       for (const p of original.providers ?? []) {
         if (p.saved && !next.some(q => q.saved && providerId(p) === providerId(q)))
@@ -120,7 +146,9 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
       <div className="settings-tabs">{(source.updates ? [...sections, "Updates"] : sections).map((name,i) =>
         <button type="button" key={name} className={section === i ? "btn" : "btn g"} onClick={() => setSection(i)}>{name}</button>)}</div>
       <div className="settings-body">
-      {section === 3 && source.updates && <UpdateSettings updates={source.updates} onRelease={onRelease} />}
+      {section === 3 && lookReady && <LookSettings source={source} look={look} lookMissing={lookMissing} font={font}
+        onLook={next => { setLook(next); setLookEdited(true); }} onFont={setFont} />}
+      {section === 4 && source.updates && <UpdateSettings updates={source.updates} onRelease={onRelease} />}
       {section === 1 && <div className="layout-settings">
         {["Left", "Right", "Bottom"].map((position,i) => <label key={position}>{position}
           <select className="search" value={layout[i]} onChange={e => {
@@ -199,7 +227,7 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
         {section < 2 && <button className="btn g" type="button" disabled={saving} onClick={() => section === 0 ? edit({ ...profile, colors: defaults }) : preview({ ...colors, layout: defaultLayout })}>Reset defaults</button>}
         <span className="spacer" />
         <button className="btn g" type="button" disabled={saving} onClick={cancel}>Cancel</button>
-        <button className="btn" type="submit" autoFocus disabled={saving || invalid || providerError}>Save</button>
+        <button className="btn" type="submit" autoFocus disabled={saving || invalid || providerError || !validFont(font)}>Save</button>
       </div>
     </Dialog>
   );

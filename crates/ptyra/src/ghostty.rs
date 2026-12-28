@@ -64,6 +64,8 @@ extern "C" {
     fn ts_kitty_flags(ts: *mut Ts) -> i32;
     fn ts_progress(ts: *mut Ts, state: *mut i32, value: *mut i32);
     fn ts_set_appearance(ts: *mut Ts, appearance: i32);
+    fn ts_set_colors(ts: *mut Ts, rgb: *const u8);
+    fn ts_colors(ts: *mut Ts, out: *mut u8) -> bool;
     fn ts_style_ids(ts: *mut Ts, row: u32, cols: u16, ids: *mut u16) -> bool;
     #[allow(clippy::too_many_arguments)]
     fn ts_cell(
@@ -260,6 +262,24 @@ impl Terminal {
             Some(true) => 1,
         };
         unsafe { ts_set_appearance(self.0, value) }
+    }
+
+    /// Theme RGB: foreground, background, cursor, then 16 colors. `None` restores today's.
+    pub fn set_colors(&mut self, rgb: Option<&[u8; 57]>) {
+        unsafe { ts_set_colors(self.0, rgb.map_or(std::ptr::null(), |bytes| bytes.as_ptr())) }
+    }
+
+    /// Current foreground, background, and cursor.
+    pub fn colors(&self) -> Option<[[u8; 3]; 3]> {
+        let mut flat = [0u8; 9];
+        if !unsafe { ts_colors(self.0, flat.as_mut_ptr()) } {
+            return None;
+        }
+        Some([
+            [flat[0], flat[1], flat[2]],
+            [flat[3], flat[4], flat[5]],
+            [flat[6], flat[7], flat[8]],
+        ])
     }
 
     pub fn style_ids(&self, row: u32, ids: &mut [u16]) -> bool {

@@ -28,6 +28,8 @@ fn main() {
             "complete",
             "cancel",
             "borders",
+            "look",
+            "iterm_colors",
             "extensions",
             "extension",
             "extension_events",

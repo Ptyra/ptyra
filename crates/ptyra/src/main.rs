@@ -356,6 +356,13 @@ fn serve() -> ExitCode {
                 last_read.remove(&id);
             }
         }
+        // A saved look repaints every pane, idle ones too (M63).
+        if bus.take_repaint() {
+            for id in panes.keys() {
+                stale.insert(id.clone());
+                last_read.remove(id);
+            }
+        }
         bus.save_layout(&layout_path);
         let open = bus.open_ids();
         let gone: Vec<String> = panes
@@ -952,6 +959,7 @@ fn encode_flushed(
             && base.buffer == screen.buffer
             && base.rows.len() == screen.rows.len()
             && base.rows.first().map(|r| r.len()) == screen.rows.first().map(|r| r.len())
+            && base.palette == screen.palette
     }) {
         let rows: Vec<_> = screen
             .rows
@@ -978,7 +986,7 @@ fn encode_flushed(
         pane: screen.pane.clone(),
         buffer: screen.buffer.clone(),
         rows: screen.rows.iter().map(|r| r.as_ref().clone()).collect(),
-        palette: vec![],
+        palette: screen.palette.clone(),
     }))
 }
 
@@ -1799,6 +1807,7 @@ impl Rpc {
                 | "view.click"
                 | "view.wheel"
                 | "view.appearance"
+                | "look.set"
                 | "extension.install"
                 | "extension.uninstall"
                 | "extension.enable"
