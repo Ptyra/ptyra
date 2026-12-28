@@ -63,7 +63,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M54 GitHub | done | A GitHub extension labels each pane with its pull request and asks when checks fail. |
 | M55 Selected text | done | Selecting text in a pane offers Copy, Add to Chat, and Add to an agent. |
 | M56 GitHub actions | done | From a pane, a person creates or merges its pull request, hands failed checks to an agent, or starts work on an issue. |
-| M57 Claude Code connects by itself | done | `claude` in a pane reports its state with no setup, and a pane whose agent does not report says so. |
+| M57 Claude Code and Codex connect by themselves | done | `claude` or `codex` in a pane reports its state with no setup, and a pane whose agent does not report says so. |
 | M58 Past commands while typing | done | Typing at a prompt lists matching past commands at the cursor, and a pick never runs one. |
 | M59 Rename and close tabs | done | Rename the current tab or confirm closing all its panes. |
 | M60 Background work after a reply | done | A pane whose agent replied but still has work running stays busy and says "background". |
@@ -1232,9 +1232,9 @@ Proof (2026-12-24). `a_view_method_needs_a_token_the_extension_never_sees` (toke
 - [x] The button shows only on local panes while the extension runs, and the dialog works with the keyboard, in dark and light, and at a phone's width.
 - [x] On a real GitHub repository, all four actions work from the real web UI, recorded here.
 
-## M57 Claude Code connects by itself
+## M57 Claude Code and Codex connect by themselves
 
-Status: done 2026-12-25. PRD section 11, "Claude Code connects by itself (M57)". Asked for by the user on 2026-12-25, after panes stayed yellow while Claude Code waited on them or had finished: its hooks had never been set up, and nothing said so.
+Status: done 2026-12-25. PRD section 11, "Claude Code and Codex connect by themselves (M57)". Asked for by the user on 2026-12-25, after panes stayed yellow while Claude Code waited on them or had finished: its hooks had never been set up, and nothing said so.
 
 Proof (2026-12-25). `claude_is_connected_in_every_shell` (five shells, arguments, nested run, alias, own function), `ssh_pane_reports_through_the_bootstrap`, and in web/src/app/tiles.test.tsx `says_when_a_running_agent_does_not_report` and the state colors test (an idle agent is drawn free). Real Claude Code 2.1.358, typed as `claude` in a pane of the real web UI on a scratch server, with a home folder whose settings had no hooks: free at the start (3 s), working, needs attention at "Do you want to proceed?" with the pane under Needs you, done, needs attention at an AskUserQuestion, and done. The same program started with `command claude` showed "claude: no status". Its folder-trust screen comes before any hook, so it shows that note too. Claude Code sent no event in 85 s after Esc at a permission prompt, and none after Yes until the approved command finished (23 s in one run), so a person's answer now ends `blocked` at once: `an_answer_ends_blocked`, and with real Claude Code the pane turned busy and left Needs you 0.16 s after Enter while the approved command ran on, and also after Esc. Repeated `--settings` flags both applied, and `mcp list`, `auth status`, and `--version` worked with the flag in front.
 
@@ -1244,6 +1244,9 @@ Proof (2026-12-25). `claude_is_connected_in_every_shell` (five shells, arguments
 - [x] An agent CLI that has not reported for a few seconds shows "no status" with a link to the setup page, and the note goes when it reports.
 - [x] A person's answer to a blocked agent turns its pane busy at once, and moving through the choices does not.
 - [x] Real Claude Code, typed as `claude` in a pane of the real app with no hooks in its settings, shows free at the start, working, needs attention for a permission prompt and for a question, and done, recorded here.
+- [x] Codex connects the same way, and Codex and Grok report `blocked` while they wait on the user's answer (added 2026-12-27, after a pane stayed yellow while Codex waited on its question).
+
+Proof for Codex and Grok (2026-12-27). `codex_is_connected_in_every_shell` and `hooks_print_portable_config`. Real Codex 0.180.0 and Grok 2.0.21 against a local fake model, on scratch servers with throwaway home folders, reading each pane's `agent`. Codex, typed as `codex` with nothing in its settings but a hook of its own, which still ran: `blocked` at a question that pauses the turn, at a question still open after the turn ended, and at a command approval, then `working` and `done` after the answer, in zsh and for the pausing question in fish. With Codex's shared background server running, the same hooks in `hooks.json` reported with the server's environment, and the `-c` ones with the pane's. Codex asked for trust once per home folder. Grok, with the printed file in `~/.grok/hooks`: `blocked` at a question and at an approval, then `working` and `done`. Codex sends no event before its first prompt, so a new session shows "no status" until then.
 
 ## M58 Past commands while typing
 

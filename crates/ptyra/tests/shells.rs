@@ -113,6 +113,55 @@ fn claude_is_connected_in_every_shell() {
     }
 }
 
+/// `codex` gets ptyra's hooks for one run the same way (M57).
+#[test]
+fn codex_is_connected_in_every_shell() {
+    let dir = scratch("codex-bin");
+    fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("codex");
+    fs::write(
+        &program,
+        "#!/bin/sh\nfor a; do printf '%s\\0' \"$a\"; done > \"$CODEX_ARGS\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = dir.join("args");
+    let out = out.to_str().unwrap();
+    for name in SHELLS {
+        let Some(shell) = find(name) else {
+            eprintln!("skip {name}: not installed");
+            continue;
+        };
+        // The server itself may have been started from inside Codex.
+        let env = [
+            ("PATH", path.as_str()),
+            ("CODEX_ARGS", out),
+            ("CODEX_THREAD_ID", "outer"),
+        ];
+        let server = Server::start(&format!("codex-{}", base(name)), &shell, &env);
+        let ran = |line: &str| -> Vec<String> {
+            let _ = fs::remove_file(out);
+            let run = server.run(line);
+            assert_eq!(run["block"]["exit_code"], 0, "{name}: {run}");
+            let text = fs::read_to_string(out).unwrap_or_else(|e| panic!("{name}: {e} {run}"));
+            text.split_terminator('\0').map(str::to_owned).collect()
+        };
+        let config = ptyra::report::codex_config();
+        let args = ran("codex resume 'two words' --x=1");
+        assert_eq!(
+            args,
+            ["-c", &config, "resume", "two words", "--x=1"],
+            "{name}"
+        );
+        // Codex's own shell: a nested run must not report over the outer one.
+        if matches!(base(name), "zsh" | "bash") {
+            let args = ran("export CODEX_THREAD_ID=1; codex exec");
+            assert_eq!(args, ["exec"], "{name}");
+        }
+    }
+}
+
 /// bash 3.2 reports the command line through its DEBUG trap, not a bash 4 feature.
 #[test]
 fn macos_bash_3_2_is_integrated() {

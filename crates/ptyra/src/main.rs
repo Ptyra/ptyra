@@ -64,7 +64,7 @@ fn main() -> ExitCode {
         Some("hooks") => hooks_cli(args.next().as_deref()),
         Some("extension") => extension_cli(args.collect()),
         Some(_) => {
-            eprintln!("usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]");
+            eprintln!("usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|grok|opencode|extension ...]");
             ExitCode::from(2)
         }
         None => {
@@ -119,34 +119,24 @@ fn hooks_cli(agent: Option<&str>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("codex") => {
-            let cmd = |state: &str| ptyra::report::hook_printf("codex", state);
-            println!(
-                "# Codex hooks.json (user or project). Paste; ptyra does not write this file."
-            );
-            let body = serde_json::json!({
-                "hooks": {
-                    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
-                    "PreToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
-                    "PostToolUse": [{ "hooks": [{ "type": "command", "command": cmd("working") }] }],
-                    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": cmd("blocked") }] }],
-                    "Stop": [{ "hooks": [{ "type": "command", "command": cmd("done") }] }],
-                    "SessionEnd": [{ "hooks": [{ "type": "command", "command": cmd("clear") }] }],
-                }
-            });
+            // A pane's `codex` already passes these. Pasted, they need `codex --no-daemon`.
+            let body = serde_json::json!({ "hooks": ptyra::report::codex_hooks() });
             println!(
                 "{}",
                 serde_json::to_string_pretty(&body).unwrap_or_default()
             );
-            println!();
-            println!("# Codex config.toml, top level. notify runs on agent-turn-complete.");
+            ExitCode::SUCCESS
+        }
+        Some("grok") => {
+            let body = ptyra::report::grok_hooks();
             println!(
-                "notify = [\"sh\", \"-c\", {}]",
-                serde_json::to_string(&cmd("done")).unwrap_or_default()
+                "{}",
+                serde_json::to_string_pretty(&body).unwrap_or_default()
             );
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("usage: ptyra hooks claude|codex|opencode");
+            eprintln!("usage: ptyra hooks claude|codex|grok|opencode");
             ExitCode::from(2)
         }
     }
@@ -168,9 +158,10 @@ fn dump(args: Vec<String>) -> ExitCode {
     }
 }
 
-/// A server started from inside Claude Code inherits that session's variables. Its panes are
-/// new terminals, not part of that session: their `claude` would act as its child and report nothing.
-fn leave_claude_session() {
+/// A server started from inside Claude Code or Codex inherits that session's variables. Its panes
+/// are new terminals, not part of that session: their agent would act as its child and report nothing.
+fn leave_agent_session() {
+    env::remove_var("CODEX_THREAD_ID");
     if env::var_os("CLAUDECODE").is_none_or(|value| value.is_empty()) {
         return;
     }
@@ -192,7 +183,7 @@ fn leave_claude_session() {
 }
 
 fn serve() -> ExitCode {
-    leave_claude_session();
+    leave_agent_session();
     ptyra::interactive();
     let wake = Arc::new(Wake::default());
     let mut fds = [-1; 2];

@@ -22,7 +22,7 @@ ptyra --help
 ```
 
 ```text
-usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|opencode|extension ...]
+usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|grok|opencode|extension ...]
 ```
 
 ### Windows 11 with WSL2

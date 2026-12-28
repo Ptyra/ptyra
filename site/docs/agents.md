@@ -1,8 +1,8 @@
 # Agent setup
 
-> Each pane shows when its agent is working, done, or waiting on you. Claude Code needs no setup. Codex, OpenCode and Grok need a one-time one.
+> Each pane shows when its agent is working, done, or waiting on you. Claude Code and Codex connect by themselves. OpenCode and Grok need a one-time setup.
 
-ptyra does not read an agent's screen to guess what it is doing. Instead, the agent's own hooks report its state to the pane it runs in. ptyra connects Claude Code for you. The others are a one-time paste: ptyra prints the configuration, and never writes into an agent's settings.
+ptyra does not read an agent's screen to guess what it is doing. Instead, the agent's own hooks report its state to the pane it runs in. ptyra connects Claude Code and Codex for you. The others are a one-time paste: ptyra prints the configuration, and never writes into an agent's settings.
 
 If a pane's header says "no status" next to an agent's name, that agent has not reported anything yet. Until it does, the pane shows only that a command is running, even when the agent is waiting for you.
 
@@ -58,17 +58,13 @@ The hooks use shell commands and `cat`, so they need no `ptyra` binary and also 
 
 ## Codex
 
-```sh
-ptyra hooks codex
-```
+Type `codex` in a pane. ptyra starts your own `codex` with its hooks added for that run, through Codex's `-c` option, in the same shells as Claude Code. Your settings files are not changed, and your own hooks still run.
 
-This prints two parts. Paste the first, a `hooks` object, into Codex's `hooks.json` at user or project level. Paste the second, a `notify` line, at the top level of `~/.codex/config.toml`:
+The first time, Codex says "Hooks need review" and asks whether you trust them. Choose **Review hooks** to read them, or **Trust all and continue**. Until you do, Codex reports nothing. It asks again only when a ptyra update changes the hooks. Codex sends nothing before your first prompt, so a new session says "no status" until then.
 
-```toml
-notify = ["sh", "-c", "printf '\\033]7701;%s;codex;done\\007' \"$PTYRA_REPORT\" > \"${PTYRA_TTY:-/dev/tty}\" 2>/dev/null || true"]
-```
+The pane shows **Needs you** when Codex asks permission or asks you a question, and keeps showing it when Codex ends its turn with the question still open.
 
-Codex runs `notify` when a turn completes, so the pane shows **Done** even without the hooks file.
+With these hooks Codex runs in the pane by itself, not through its shared background server, which cannot tell panes apart. To start Codex without them, type `command codex`. If you start it another way, `ptyra hooks codex` prints a `hooks` object for `~/.codex/hooks.json`. Start Codex with `--no-daemon` in that case.
 
 ## OpenCode
 
@@ -85,13 +81,24 @@ The plugin calls `ptyra report`, so the `ptyra` command must be on your PATH. Wi
 sudo ln -s /Applications/ptyra.app/Contents/MacOS/ptyra /usr/local/bin/ptyra
 ```
 
-## Grok and other agents
+## Grok
+
+Save the printed hooks as a file of their own, then restart Grok:
+
+```sh
+mkdir -p ~/.grok/hooks
+ptyra hooks grok > ~/.grok/hooks/ptyra.json
+```
+
+The pane shows **Needs you** when Grok asks permission or asks you a question. If you turned on Grok's `shared_daemon` setting or use `--leader`, start Grok with `--no-leader`, because a shared process cannot tell panes apart.
+
+## Other agents
 
 Any agent with hooks can report with the `ptyra report` command:
 
 ```sh
-ptyra report grok working
-ptyra report grok done
+ptyra report myagent working
+ptyra report myagent done
 ```
 
 The first word is the agent's name, the second its state. Outside a ptyra pane the command does nothing and exits 0, so a hook never fails because of it. A plain `printf` works too, with no binary needed:

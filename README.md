@@ -93,7 +93,7 @@ Inside a Git repository, choose **Pane > Split right in worktree** or **Split do
 
 A pane that received an authenticated agent report in the week before shutdown offers **Resume** or **Skip** at its first restored prompt. Typing dismisses the offer. Resume asks Claude Code, Codex, Grok or OpenCode for its latest session in that directory. The CLI chooses the session, so two panes in one directory can resume the same conversation.
 
-Claude Code reports its state with no setup when you type `claude` in a pane. Run `ptyra hooks codex` for Codex's hook settings. For OpenCode, save the output of `ptyra hooks opencode` as `.opencode/plugins/ptyra.js` with ptyra on PATH. A Grok hook can call `ptyra report grok working` or `ptyra report grok done`. Starting a CLI alone does not register a report.
+Claude Code and Codex report their state with no setup when you type `claude` or `codex` in a pane. Codex asks you to trust ptyra's hooks the first time. For OpenCode, save the output of `ptyra hooks opencode` as `.opencode/plugins/ptyra.js` with ptyra on PATH. For Grok, save the output of `ptyra hooks grok` as `~/.grok/hooks/ptyra.json`. Starting a CLI alone does not register a report.
 
 ## Browser terminal
 
