@@ -14,9 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Private repositories pay for minutes, macOS at ten times the Linux rate.
-        # A private push builds Linux only. Tags, manual runs, and a public repository build all.
-        os: ${{ fromJSON((github.event.repository.private && github.ref_type != 'tag' && github.event_name == 'push') && '["ubuntu-22.04"]' || '["ubuntu-22.04","ubuntu-22.04-arm","macos-15","macos-15-intel"]') }}
+        # macOS builds only for a release tag or a run started by hand: its machines are scarce,
+        # and cost ten times the Linux rate in a private repository, where a push builds x86_64 only.
+        os: ${{ fromJSON((github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && '["ubuntu-22.04","ubuntu-22.04-arm","macos-15","macos-15-intel"]' || github.event.repository.private && '["ubuntu-22.04"]' || '["ubuntu-22.04","ubuntu-22.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     env:
       # Ubuntu runner completion directories trigger an interactive compinit prompt.
