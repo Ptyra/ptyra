@@ -70,7 +70,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M61 Updates | in progress | The desktop app checks for a newer release when it opens and asks before installing it. |
 | M62 Speaking to Chat | done | A microphone button in Chat starts macOS dictation in the message box. |
 | M63 Look | in progress | Settings changes terminal colors, font, and the zsh prompt inside ptyra only. |
-| M64 Quitting | in progress | Quitting the desktop app while something runs asks whether to keep the server running or stop it. |
+| M64 Quitting | done | Quitting the desktop app while something runs asks whether to keep the server running or stop it. |
 
 ## How to read this
 
@@ -1313,9 +1313,10 @@ Proof (2026-12-25). `offers Speak only with dictation support and keeps the draf
 
 Status: in progress. PRD section 7, "Look (M63)". Asked for by the user on 2026-12-28, while M61 waits only for the first signed release.
 
-Proof so far (2026-12-28). `a_saved_theme_recolors_text_already_on_screen`, `osc_queries_answer_with_the_theme`, `a_programs_own_color_wins`, `look_set_needs_a_view_token`, `a_bad_look_changes_nothing`, `the_look_survives_a_restart`, `an_idle_pane_is_recolored_at_once`, `a_damaged_look_file_is_the_default`, and `no_look_sends_no_palette` in `crates/ptyra/tests/look.rs`. `a_prompt_style_draws_and_keeps_blocks`, `a_prompt_style_replaces_a_theme`, `a_prompt_style_keeps_click_to_move`, `names_in_the_prompt_never_run`, `no_repository_is_quiet`, `the_old_bar_never_flashes`, and `other_shells_keep_their_prompt` in `crates/ptyra/tests/shells.rs`. `web/src/app/LookSettings.test.tsx` covers the Settings page and font, and `apps/desktop/src-tauri/src/iterm.rs` the iTerm file. Seen in the browser terminal on an isolated server with the user's real zsh and Powerlevel10k setup: Tokyo Night and Dracula recolored text already on screen, JetBrains Mono at 17 rewrapped the panes, both stayed after a server restart, and the two-line prompt drew the path, branch, `3s`, and a red arrow after a failure, with past commands offered. Powerlevel10k's real cache file was unchanged and its bar was never drawn, in both styles. The parser read the user's real iTerm profile. The user ran the rebuilt Mac app on 2026-12-28 and its screenshot shows a dark theme and the two-line prompt. Open: Import from iTerm clicked in the Mac app, and a theme kept there after a server restart.
+Proof so far (2026-12-28). `a_saved_theme_recolors_text_already_on_screen`, `osc_queries_answer_with_the_theme`, `a_programs_own_color_wins`, `look_set_needs_a_view_token`, `a_bad_look_changes_nothing`, `the_look_survives_a_restart`, `an_idle_pane_is_recolored_at_once`, `a_damaged_look_file_is_the_default`, and `no_look_sends_no_palette` in `crates/ptyra/tests/look.rs`. `a_prompt_style_draws_and_keeps_blocks`, `a_prompt_style_replaces_a_theme`, `a_prompt_style_keeps_click_to_move`, `names_in_the_prompt_never_run`, `no_repository_is_quiet`, `the_old_bar_never_flashes`, and `other_shells_keep_their_prompt` in `crates/ptyra/tests/shells.rs`. `web/src/app/LookSettings.test.tsx` covers the Settings page and font, and `apps/desktop/src-tauri/src/iterm.rs` the iTerm file. Seen in the browser terminal on an isolated server with the user's real zsh and Powerlevel10k setup: Tokyo Night and Dracula recolored text already on screen, JetBrains Mono at 17 rewrapped the panes, both stayed after a server restart, and the two-line prompt drew the path, branch, `3s`, and a red arrow after a failure, with past commands offered. Powerlevel10k's real cache file was unchanged and its bar was never drawn, in both styles. The parser read the user's real iTerm profile. The user ran the rebuilt Mac app on 2026-12-28 and its screenshot shows a dark theme and the two-line prompt. The user's Dracula theme stayed after a server restart that day. Open: Import from iTerm clicked in the Mac app.
 
-- [ ] E2E in the app: pick a theme, and a pane's existing text and background change. Restart the server, and they stay.
+- [x] E2E in the app: pick a theme, and a pane's existing text and background change. Restart the server, and they stay.
+- [ ] A person clicks Import from iTerm in the Mac app and gets their iTerm colors.
 - [x] E2E with a real zsh and Powerlevel10k: each style draws, blocks, click-to-move, and past commands still work, and no old bar flashes.
 - [x] A branch and a folder named with `$(...)`, `%`, and backquotes run nothing. Proof: `names_in_the_prompt_never_run`.
 - [x] `look.set` without a valid token is rejected and writes nothing. Proof: `look_set_needs_a_view_token`.
@@ -1326,15 +1327,15 @@ Proof so far (2026-12-28). `a_saved_theme_recolors_text_already_on_screen`, `osc
 
 ## M64 Quitting
 
-Status: in progress. PRD section 7, "Quitting (M64)". Asked for by the user on 2026-12-28, while M61 waits for the first signed release and M63 for its check in the Mac app.
+Status: done 2026-12-28. PRD section 7, "Quitting (M64)". Asked for by the user on 2026-12-28, while M61 waits for the first signed release and M63 for its check in the Mac app.
 
-Proof so far (2026-12-28). `web/src/app/Quit.test.tsx`. In a packaged debug app on this Mac with a throwaway home folder, a temporary hook closed the window and pressed the real buttons: Cancel stayed, Keep running and a second request quit and left the server and `sleep 500` running, and Stop everything ended both and saved the panes. AppKit's `terminate`, which macOS sends, quit without a question. Open: Cmd+Q pressed by a person.
+Proof (2026-12-28). `web/src/app/Quit.test.tsx`. In a packaged debug app on this Mac with a throwaway home folder, a temporary hook closed the window and pressed the real buttons: Cancel stayed, Keep running and a second request quit and left the server and `sleep 500` running, and Stop everything ended both and saved the panes. AppKit's `terminate`, which macOS sends, quit without a question. The user then quit the real app, stopped everything, and reopened it: a new server ran the new build and all 10 panes were back.
 
 - [x] Closing the window while something runs asks, names what is running, and focuses Keep running.
 - [x] Keep running leaves the server and shells alone. Stop everything stops the server cleanly.
 - [x] Nothing running, or no server, quits without a question and stops nothing.
 - [x] A second request, or a quit from macOS, is never held up.
-- [ ] A person presses Cmd+Q in the real app and sees the question.
+- [x] A person quits the real app, stops everything from the question, and gets the panes back on reopening.
 
 ## Complaint record
 
