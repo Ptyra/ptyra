@@ -835,10 +835,10 @@ fn names_in_the_prompt_never_run() {
     save_prompt(&server, "simple", &["path", "branch"]);
     let pane = open_pane(&server, Some(&folder));
     let client = show_pane(&server, &pane);
-    let text = wait_prompt(&server, &client, "❯");
+    // A long prompt wraps at a column that depends on the temporary folder's name.
+    let text = wait_prompt(&server, &client, "❯").replace('\n', "");
     assert!(text.contains("$(touch${IFS}X)"), "{text}");
-    assert!(text.contains("%F{"), "{text}");
-    assert!(text.contains("red}"), "{text}");
+    assert!(text.contains("%F{red}"), "{text}");
     assert!(!folder.join("X").exists(), "folder name ran");
     assert!(!folder.join("Y").exists(), "backticks ran");
     assert!(!work.join("X").exists(), "branch name ran");
