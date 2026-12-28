@@ -9,8 +9,12 @@ const NUMBER_KEYS: Record<string, number> = {
 };
 
 export function keysFromEvent(event: KeyboardEvent): string | null {
-  if (event.metaKey || event.isComposing) {
+  if (event.isComposing) {
     return null;
+  }
+  if (event.metaKey) {
+    // The Mac's delete-to-line-start is Ctrl+U in a terminal. Other Cmd keys belong to the app.
+    return event.key === "Backspace" ? "\x15" : null;
   }
   const ctrl = event.ctrlKey;
   const alt = event.altKey;
@@ -20,7 +24,7 @@ export function keysFromEvent(event: KeyboardEvent): string | null {
     return "\r";
   }
   if (key === "Backspace") {
-    return "\x7f";
+    return alt ? "\x1b\x7f" : "\x7f";
   }
   if (key === "Tab") {
     return event.shiftKey ? "\x1b[Z" : "\t";

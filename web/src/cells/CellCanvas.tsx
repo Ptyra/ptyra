@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./cells.css";
 import { terminalSelection, type Selected } from "./selection.ts";
 import type { MouseInput, PtyraSource, Screen } from "../source.ts";
+import { quotePath, readDraft } from "../files.ts";
 import { matchCommands } from "./commands.ts";
 import { keysFromEvent } from "./keys.ts";
 import { createGlPainter, type GlPainter } from "./gl.ts";
@@ -111,6 +112,7 @@ export function CellCanvas({
   focusedRef,
   selectionActions,
   commands,
+  onError,
 }: {
   source: PtyraSource;
   pane?: string;
@@ -120,12 +122,15 @@ export function CellCanvas({
   selectionActions?: SelectionAction[];
   /** Past commands, newest first, offered while typing at the prompt. */
   commands?: string[];
+  onError?: (message: string) => void;
 }) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuRef = useRef<Menu | null>(null);
   const pickRef = useRef<(index: number) => void>(() => {});
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   const [selected, setSelected] = useState<Selected | null>(null);
   const [copied, setCopied] = useState<string>();
   const selectedRef = useRef<Selected | null>(null);
@@ -601,7 +606,7 @@ export function CellCanvas({
       clearInput();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (selection.copyShortcut(event) || event.metaKey) {
+      if (selection.copyShortcut(event) || (event.metaKey && event.key !== "Backspace")) {
         return;
       }
       if (["Control", "Shift", "Alt"].includes(event.key)) return;
@@ -678,6 +683,19 @@ export function CellCanvas({
       }
       sendText(text);
     };
+    // A terminal carries only text, so a pasted image goes in as the path of a saved copy.
+    const pasteFiles = async (target: string, files: File[]) => {
+      try {
+        const paths: string[] = [];
+        for (const file of files) {
+          const { name, mime, data } = await readDraft(file);
+          paths.push(quotePath((await source.attach!({ name, mime, data })).path));
+        }
+        await source.paste(target, paths.join(" ") + " ");
+      } catch (error) {
+        onErrorRef.current?.(error instanceof Error ? error.message : "Could not paste that file.");
+      }
+    };
     const onPaste = (event: ClipboardEvent) => {
       resume();
       selection.clear();
@@ -685,12 +703,11 @@ export function CellCanvas({
       holdInput();
       clearInput();
       const text = event.clipboardData?.getData("text") ?? "";
-      if (text && keysAllowed()) {
-        const target = targetPane();
-        if (target) {
-          void source.paste(target, text);
-        }
-      }
+      const files = [...(event.clipboardData?.files ?? [])];
+      const target = targetPane();
+      if (!target || !keysAllowed()) return;
+      if (text) void source.paste(target, text);
+      else if (files.length && source.attach) void pasteFiles(target, files);
     };
     const onCompositionStart = () => {
       composing = true;

@@ -43,6 +43,7 @@ export function Tiles({
   onClose,
   onAnswer,
   onGitHub,
+  onError,
 }: {
   onRename: (target: RenameTarget) => void;
   source: PtyraSource;
@@ -63,6 +64,7 @@ export function Tiles({
   onClose: (pane: string) => void;
   onAnswer: (pane: string, askId: string, choice: string) => void;
   onGitHub?: (pane: string) => void;
+  onError?: (message: string) => void;
 }) {
   const { tab, slots, zoomed } = slotsFor(tree, focused, shownBySlot);
   const tiles = tab?.tiles ?? undefined;
@@ -133,6 +135,7 @@ export function Tiles({
                 focusedRef={focusedRef}
                 selectionActions={selectionActions(shown)}
                 commands={commands}
+                onError={onError}
               />
             )}
           </div>

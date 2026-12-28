@@ -248,6 +248,44 @@ describe("CellCanvas", () => {
     expect(source.sent).toEqual([]);
   });
 
+  it("a_pasted_image_is_saved_and_its_path_pasted", async () => {
+    stubCanvas();
+    const source = inputSource();
+    const errors: string[] = [];
+    let fail = false;
+    source.attach = async ({ name, mime }) => {
+      if (fail) throw new Error("disk full");
+      return { path: `/state/it's ${name}`, name, mime };
+    };
+    render(<CellCanvas source={source} onError={(message) => errors.push(message)} />);
+    const input = await screen.findByTestId("pane-input");
+    const pasteImage = (text: string) => {
+      const paste = new Event("paste", { bubbles: true, cancelable: true });
+      const files = [new File(["png"], "shot.png", { type: "image/png" })];
+      Object.defineProperty(paste, "clipboardData", { value: { getData: () => text, files } });
+      input.dispatchEvent(paste);
+    };
+    pasteImage("");
+    await waitFor(() => expect(source.pasted).toEqual(["'/state/it'\\''s shot.png' "]));
+    pasteImage("copied cells");
+    expect(source.pasted[1]).toBe("copied cells");
+    fail = true;
+    pasteImage("");
+    await waitFor(() => expect(errors).toEqual(["disk full"]));
+    expect(source.pasted).toHaveLength(2);
+  });
+
+  it("cmd_backspace_reaches_the_program", async () => {
+    stubCanvas();
+    const source = inputSource();
+    render(<CellCanvas source={source} />);
+    const input = await screen.findByTestId("pane-input");
+    for (const key of ["Backspace", "k"]) {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey: true, bubbles: true, cancelable: true }));
+    }
+    expect(source.sent).toEqual(["\x15"]);
+  });
+
   it("typing_a_via_the_input_event_calls_send_keys", async () => {
     stubCanvas();
     const source = inputSource();
