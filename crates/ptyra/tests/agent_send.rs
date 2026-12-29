@@ -388,6 +388,46 @@ fn a_shell_left_by_a_killed_agent_never_gets_a_message() {
     assert_eq!(server.pty_in(), before, "wrote to the shell");
 }
 
+/// A script runs an agent and then becomes a shell, in the same process group.
+#[test]
+fn a_script_that_becomes_a_shell_never_gets_a_message() {
+    let server = Server::start("become");
+    server.install_chat(true);
+    let pane = server.pane();
+    server.turn_on(&pane);
+    let pid = server.dir.join("agent-pid");
+    let script = server.dir.join("agent.sh");
+    fs::write(
+        &script,
+        format!(
+            "sh -c 'echo $$ > {}; printf \"\\033]7701;%s;claude;idle\\007\" \"$PTYRA_REPORT\"; exec sleep 100'\nexec /bin/bash --norc --noprofile -i\n",
+            pid.display()
+        ),
+    )
+    .unwrap();
+    let command = format!("/bin/bash {}", script.display());
+    let params = json!({"pane": pane, "command": command, "wait": false});
+    wait_until(
+        || rpc(&server.socket, "block.run", &params.to_string()).contains("\"result\""),
+        "script",
+    );
+    server.rpc("input.release", &json!({"pane": pane}).to_string());
+    let idle = || agent_on(&server.tree(), &pane).as_deref() == Some("claude:idle");
+    wait_until(idle, "idle");
+    let sent = server.chat("agent.send", json!({"pane": pane, "text": "to the agent"}));
+    assert!(sent.contains(r#""sent":true"#), "{sent}");
+    thread::sleep(Duration::from_millis(600));
+
+    let agent: i32 = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
+    assert_eq!(unsafe { libc::kill(agent, libc::SIGKILL) }, 0);
+    thread::sleep(Duration::from_millis(600));
+    assert!(idle(), "nothing reported that the agent left");
+    let before = server.pty_in();
+    let refused = server.chat("agent.send", json!({"pane": pane, "text": "touch nope"}));
+    assert!(refused.contains("NoAgent"), "{refused}");
+    assert_eq!(server.pty_in(), before, "wrote to the shell");
+}
+
 /// Turning chat off also takes back what the extension has not read yet.
 #[test]
 fn turning_chat_off_drops_unread_replies() {

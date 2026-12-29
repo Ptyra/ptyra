@@ -334,12 +334,17 @@ impl PtyPane {
         let _ = self.writer.flush();
     }
 
-    /// The process group that reads the terminal, or none while the shell itself does.
+    /// The process group that reads the terminal, or none while the pane's shell does.
     pub fn front(&self) -> Option<i32> {
         let fd = self._master.as_raw_fd()?;
         // SAFETY: tcgetpgrp reads a valid fd and returns -1 on failure.
         let front = unsafe { libc::tcgetpgrp(fd) };
         (front > 0 && front as u32 != self.pid).then_some(front)
+    }
+
+    /// `front`, or none while that group is only a shell which a program or script left there.
+    pub fn program_in_front(&self) -> Option<i32> {
+        self.front().filter(|group| runs_a_program(*group))
     }
 
     /// True while the program has echo off for line input, as a password prompt does.
@@ -393,4 +398,67 @@ impl Drop for PtyPane {
     fn drop(&mut self) {
         self.hangup();
     }
+}
+
+/// True when something other than a shell is in this process group. A group that cannot be
+/// read counts as a shell, since a chat message must never reach one.
+fn runs_a_program(group: i32) -> bool {
+    const SHELLS: [&str; 13] = [
+        "sh", "bash", "zsh", "fish", "nu", "elvish", "dash", "ksh", "tcsh", "csh", "ash",
+        "busybox", "pwsh",
+    ];
+    group_programs(group)
+        .iter()
+        .any(|name| !SHELLS.contains(&name.as_str()))
+}
+
+/// The file name of the program each process in the group runs. A script counts as its shell.
+#[cfg(target_os = "macos")]
+fn group_programs(group: i32) -> Vec<String> {
+    let mut pids = [0i32; 256];
+    // SAFETY: the buffer and its size in bytes match. Unused entries stay 0.
+    unsafe {
+        libc::proc_listpgrppids(
+            group,
+            pids.as_mut_ptr().cast(),
+            std::mem::size_of_val(&pids) as i32,
+        )
+    };
+    let read = |pid: i32| {
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: both calls write at most the given size and return the length, or 0 or less.
+        let mut len =
+            unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        if len <= 0 {
+            // An agent that updated itself no longer has a file at its path.
+            len = unsafe { libc::proc_name(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        }
+        let path = String::from_utf8_lossy(path.get(..usize::try_from(len).ok()?)?).into_owned();
+        let name = path.rsplit('/').next()?;
+        (!name.is_empty()).then(|| name.to_string())
+    };
+    pids.into_iter()
+        .filter(|pid| *pid > 0)
+        .filter_map(read)
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn group_programs(group: i32) -> Vec<String> {
+    let read = |entry: std::fs::DirEntry| {
+        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+        // After the command: state ppid pgrp.
+        let pgrp = stat.rsplit(')').next()?.split_whitespace().nth(2)?;
+        if pgrp.parse() != Ok(group) {
+            return None;
+        }
+        let exe = std::fs::read_link(entry.path().join("exe")).ok()?;
+        let name = exe.file_name()?.to_string_lossy().into_owned();
+        // An agent that updated itself no longer has a file at its path.
+        Some(name.trim_end_matches(" (deleted)").to_string())
+    };
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    all.flatten().filter_map(read).collect()
 }
