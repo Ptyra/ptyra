@@ -8,10 +8,12 @@ export function Extensions({
   source,
   colors,
   close,
+  onTelegram,
 }: {
   source: PtyraSource;
   colors: Borders;
   close: () => void;
+  onTelegram?: () => void;
 }) {
   const profile = colors.profiles[colors.active];
   const [rows, setRows] = useState<ExtensionRow[]>([]);
@@ -144,6 +146,9 @@ export function Extensions({
               )}
               {row.installed && row.enabled && row.kind === "view" && !serving && (
                 <button type="button" className="btn" onClick={() => void openView(row)}>Open</button>
+              )}
+              {row.name === "telegram" && row.installed && row.enabled && onTelegram && (
+                <button type="button" className="btn" onClick={onTelegram}>Set up</button>
               )}
             </div>
           </div>

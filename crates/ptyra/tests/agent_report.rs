@@ -668,11 +668,12 @@ fn hooks_print_portable_config() {
         .output()
         .expect("hooks codex");
     assert!(codex.status.success(), "{codex:?}");
-    let config: serde_json::Value = serde_json::from_slice(&codex.stdout).expect("codex json");
+    let codex_config: serde_json::Value =
+        serde_json::from_slice(&codex.stdout).expect("codex json");
     let hook = |event: &str| {
-        config["hooks"][event][0]["hooks"][0]["command"]
+        codex_config["hooks"][event][0]["hooks"][0]["command"]
             .as_str()
-            .unwrap_or_else(|| panic!("codex hooks missing {event}: {config}"))
+            .unwrap_or_else(|| panic!("codex hooks missing {event}: {codex_config}"))
     };
     for (event, input, state) in [
         ("SessionStart", "{}", "idle"),
@@ -748,6 +749,101 @@ fn hooks_print_portable_config() {
     assert_eq!(waits["matcher"], "permission_prompt|elicitation_dialog");
     let command = waits["hooks"][0]["command"].as_str().unwrap();
     assert_eq!(run_hook(command, "{}"), "grok;blocked");
+
+    let claude_stop = &config_claude_hooks(&text);
+    assert!(
+        claude_stop[1]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("hook claude reply") && c.contains("PTYRA_HOOK")),
+        "{text}"
+    );
+    let claude: serde_json::Value = serde_json::from_str(&text).expect("claude json");
+    let question = &claude["hooks"]["PermissionRequest"][0]["hooks"][1];
+    assert_eq!(question["timeout"], 610, "{text}");
+    assert!(
+        question["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("hook claude question")),
+        "{text}"
+    );
+    assert!(
+        codex_config["hooks"]["Stop"][0]["hooks"][1]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("hook codex reply")),
+        "{codex_config}"
+    );
+    assert!(
+        codex_config["hooks"]["PermissionRequest"][0]["hooks"][1]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("hook codex alert")),
+        "{codex_config}"
+    );
+    assert!(
+        config["hooks"]["Stop"][0]["hooks"][1]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("hook grok reply")),
+        "{config}"
+    );
+    assert!(
+        config["hooks"]["Notification"][0]["hooks"][1]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("hook grok alert")),
+        "{config}"
+    );
+}
+
+fn config_claude_hooks(text: &str) -> serde_json::Value {
+    let config: serde_json::Value = serde_json::from_str(text).expect("claude json");
+    config["hooks"]["Stop"][0]["hooks"].clone()
+}
+
+/// Local panes get `PTYRA_HOOK`. An ssh pane does not.
+#[test]
+fn local_pane_gets_ptyra_hook_and_ssh_does_not() {
+    let server = Server::start("hook-env");
+    let path = server.dir.join("hook-path");
+    server.run(&format!("printenv PTYRA_HOOK > {}", path.display()));
+    wait_until(|| path.exists(), "local PTYRA_HOOK");
+    let hook = fs::read_to_string(&path).unwrap();
+    assert!(
+        hook.trim().ends_with("ptyra") || hook.contains("ptyra"),
+        "{hook:?}"
+    );
+
+    let fake = scratch("ssh-hook-bin");
+    let bin = fake.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let ssh = bin.join("ssh");
+    fs::write(
+        &ssh,
+        "#!/bin/sh\nfor last; do :; done\nexec /bin/sh -c \"$last\"\n",
+    )
+    .unwrap();
+    chmod_x(&ssh);
+    let path_env = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let server = Server::start_with(
+        "ssh-hook",
+        &[("PATH", path_env.as_str()), ("SHELL", "/bin/zsh")],
+    );
+    let created = server.rpc("pane.create", r#"{"ssh":["fake-host"]}"#);
+    let pane = id_of(&created);
+    wait_pane_prompt(&server, &pane);
+    let out = server.dir.join("ssh-hook");
+    run_on_pane(
+        &server.socket,
+        &pane,
+        &format!("printenv PTYRA_HOOK > {} || true", out.display()),
+    );
+    wait_until(|| out.exists(), "ssh PTYRA_HOOK file");
+    let remote = fs::read_to_string(&out).unwrap();
+    assert!(
+        remote.trim().is_empty(),
+        "ssh pane exported PTYRA_HOOK: {remote:?}"
+    );
 }
 
 /// Runs one hook command with `input` on stdin and returns the `name;state` it reports.

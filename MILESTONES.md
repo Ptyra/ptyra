@@ -71,6 +71,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M62 Speaking to Chat | done | A microphone button in Chat starts macOS dictation in the message box. |
 | M63 Look | in progress | Settings changes terminal colors, font, and the zsh prompt inside ptyra only. |
 | M64 Quitting | done | Quitting the desktop app while something runs asks whether to keep the server running or stop it. |
+| M65 Telegram | in progress | The user messages the agents in their panes from a private Telegram chat and answers Claude Code's permission questions. |
 
 ## How to read this
 
@@ -1336,6 +1337,21 @@ Proof (2026-12-28). `web/src/app/Quit.test.tsx`. In a packaged debug app on this
 - [x] Nothing running, or no server, quits without a question and stops nothing.
 - [x] A second request, or a quit from macOS, is never held up.
 - [x] A person quits the real app, stops everything from the question, and gets the panes back on reopening.
+
+## M65 Telegram
+
+Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and plan under docs/superpowers. Asked for by the user on 2026-12-28, who approved starting it while M61 waits for the first signed release and M63 for one check. Slack follows as M66.
+
+- [ ] A real Telegram chat messages an idle Claude Code, Codex and Grok, and each reply comes back.
+- [ ] Yes and No from chat answer a real Claude Code permission question, and the pane agrees.
+- [ ] Each of these writes nothing: an unpaired account, a pane that is off, a shell prompt, a half-typed prompt, a busy agent, a hidden-input prompt, and a program in a pane calling `agent.send`.
+- [ ] Text holding escape sequences or an end-of-paste marker arrives as plain text and submits once.
+- [ ] A restart keeps the pairing and which panes are on, and drops held messages with a note.
+- [ ] Reply and question text is in no log or state file.
+
+## M66 Slack
+
+Status: planned. Asked for by the user on 2026-12-28, after M65. The same private chat through Slack's Socket Mode, for the user only, on the core that M65's extension keeps free of Telegram names. Needs its PRD amendment before its first check.
 
 ## Complaint record
 

@@ -17,6 +17,7 @@ import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
 import { agentCli, canSplit, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
 import { GitHub } from "./GitHub.tsx";
+import { PrivacyNote, Telegram } from "./Telegram.tsx";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { Extensions } from "./Extensions.tsx";
@@ -54,6 +55,9 @@ export function App({
   const [quote, setQuote] = useState<Quote>();
   const [github, setGithub] = useState(false);
   const [githubPane, setGithubPane] = useState<string | null>(null);
+  const [telegram, setTelegram] = useState(false);
+  const [telegramOpen, setTelegramOpen] = useState(false);
+  const [privacyPane, setPrivacyPane] = useState<string | null>(null);
   const [sizes, setSizes] = useState(() => [216, 288, 156].map((fallback,i) =>
     Number(localStorage.getItem("ptyra.size." + i)) || fallback));
   const [settings, setSettings] = useState(false);
@@ -134,9 +138,9 @@ export function App({
     return () => { live = false; };
   }, [source, status.server]);
 
-  // The header's GitHub button comes and goes with the extension that serves it.
+  // The header's GitHub and phone buttons come and go with the extension that serves them.
   useEffect(() => {
-    if (status.server !== "running" || !source.extensionEvents || !source.github) return;
+    if (status.server !== "running" || !source.extensionEvents || !(source.github || source.telegram)) return;
     let cursor: number | undefined;
     let live = true;
     const tick = async () => {
@@ -145,7 +149,10 @@ export function App({
         const changed = cursor === undefined || !!page.events?.length;
         cursor = page.cursor;
         const rows = page.snapshot?.extensions ?? (changed ? (await source.extensions?.())?.extensions : undefined);
-        if (live && rows) setGithub(rows.some(row => row.claimed.includes("github.status")));
+        if (live && rows) {
+          setGithub(!!source.github && rows.some(row => row.claimed.includes("github.status")));
+          setTelegram(!!source.telegram && rows.some(row => row.claimed.includes("telegram.status")));
+        }
       } catch { /* The status line already says when the server is gone. */ }
     };
     void tick();
@@ -154,6 +161,7 @@ export function App({
       live = false;
       window.clearInterval(timer);
       setGithub(false);
+      setTelegram(false);
     };
   }, [source, status.server]);
 
@@ -292,7 +300,7 @@ export function App({
   const tabs = tree.flatMap(node => node.tabs).filter(tab => tab.panes.length > 0);
   const closingTab = tabs.find(tab => tab.id === closeTabId);
   const updates = useUpdates(source.updates, status.server === "running" ? tabs.length > 0 : status.server !== "starting",
-    !!(asks.length || split || switcherOpen || confirmClose || closingTab || rename || settings || githubPane || extensions || quitting));
+    !!(asks.length || split || switcherOpen || confirmClose || closingTab || rename || settings || githubPane || telegramOpen || privacyPane || extensions || quitting));
   useEffect(() => {
     if (!closingTab) setCloseTabId(null);
   }, [closingTab]);
@@ -421,9 +429,42 @@ export function App({
     void source.zoom(pane);
   };
 
+  const turnRemote = async (pane: string, on: boolean) => {
+    try {
+      await source.paneRemote?.(pane, on);
+    } catch {
+      setNotice(on ? "Could not turn chat on for this pane." : "Could not turn chat off for this pane.");
+    }
+  };
+  const togglePhone = (pane: string) => {
+    const current = paneOf(treeRef.current, pane);
+    if (!current || current.ssh) return;
+    if (current.remote) {
+      void turnRemote(pane, false);
+      return;
+    }
+    if (localStorage.getItem("ptyra.telegram.privacy") !== "yes") {
+      setPrivacyPane(pane);
+      return;
+    }
+    void turnRemote(pane, true);
+  };
+  const stopChat = async () => {
+    const failed: string[] = [];
+    for (const pane of treeRef.current.flatMap(node => node.tabs.flatMap(tab => tab.panes))) {
+      if (!pane.remote) continue;
+      try {
+        await source.paneRemote?.(pane.id, false);
+      } catch {
+        failed.push(pane.title || pane.id);
+      }
+    }
+    if (failed.length) throw new Error(`Chat is still on for ${failed.join(", ")}. Try again, or turn off the Telegram extension.`);
+  };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (quitting || updates.question || settings || extensions || rename || githubPane || !event.metaKey) {
+      if (quitting || updates.question || settings || extensions || rename || githubPane || telegramOpen || privacyPane || !event.metaKey) {
         return;
       }
       if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
@@ -486,7 +527,7 @@ export function App({
 
   useEffect(() => {
     return source.onMenu?.((payload) => {
-      if (quitting || updates.question || settings || extensions || rename || githubPane) return;
+      if (quitting || updates.question || settings || extensions || rename || githubPane || telegramOpen || privacyPane) return;
       const slot = slotOf(focusedRef.current);
       if ((payload === "work-right" || payload === "work-down") && slot) {
         openSplit(slot, payload === "work-right" ? "right" : "below", true);
@@ -508,7 +549,7 @@ export function App({
         setSwitcherOpen((open) => !open);
       }
     });
-  }, [source, tiles, shownBySlot, blocks, settings, extensions, rename, githubPane, updates.question, quitting]);
+  }, [source, tiles, shownBySlot, blocks, settings, extensions, rename, githubPane, telegramOpen, privacyPane, updates.question, quitting]);
 
   // A destination is remembered once a shell there reports its host (OSC 7), so a typo or
   // an offline machine is not kept. A pane that ends first gets a notice: its tile closes
@@ -702,7 +743,7 @@ export function App({
 
   return (
     <>
-    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={!!closingTab || settings || extensions || !!rename || !!githubPane}>
+    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={!!closingTab || settings || extensions || !!rename || !!githubPane || telegramOpen || !!privacyPane}>
       <TopBar
         onRename={setRename}
         onSettings={() => { setSection(0); setSettings(true); }}
@@ -770,6 +811,7 @@ export function App({
               }}
               onSplit={openSplit}
               onGitHub={github ? setGithubPane : undefined}
+              onPhone={telegram ? togglePhone : undefined}
               onZoom={zoomPane}
               onClose={requestClose}
               onAnswer={(pane, id, choice) => void source.answer(pane, id, choice)}
@@ -872,7 +914,15 @@ export function App({
     )}
     {githubPane && <GitHub key={githubPane} source={source} pane={githubPane} actions={selectionActions(githubPane)}
       onIssue={number => startIssue(githubPane, number)} close={() => setGithubPane(null)} />}
-    {extensions && <Extensions source={source} colors={colors} close={() => setExtensions(false)} />}
+    {telegramOpen && source.telegram && <Telegram source={source} stop={stopChat} close={() => setTelegramOpen(false)} />}
+    {privacyPane && <PrivacyNote close={() => setPrivacyPane(null)} accept={() => {
+      const pane = privacyPane;
+      setPrivacyPane(null);
+      localStorage.setItem("ptyra.telegram.privacy", "yes");
+      void turnRemote(pane, true);
+    }} />}
+    {extensions && <Extensions source={source} colors={colors} close={() => setExtensions(false)}
+      onTelegram={source.telegram ? () => { setExtensions(false); setTelegramOpen(true); } : undefined} />}
     </>
   );
 }

@@ -1,0 +1,12 @@
+{
+  "name": "telegram",
+  "version": "0.1.0",
+  "description": "Message the agents in your panes from one private Telegram chat.",
+  "kind": "service",
+  "run": ["./telegram"],
+  "methods": ["telegram.status", "telegram.connect", "telegram.forget"],
+  "view_methods": ["telegram.status", "telegram.connect", "telegram.forget"],
+  "agent_send": true,
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

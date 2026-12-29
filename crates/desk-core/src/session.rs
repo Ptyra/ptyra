@@ -288,6 +288,38 @@ impl Session {
             Ok(())
         })
     }
+    /// A view turns chat on or off for one pane (M65).
+    pub fn pane_remote(&self, pane: &str, on: bool) -> Result<()> {
+        self.view("pane.remote", json!({"pane": pane, "on": on}))?;
+        Ok(())
+    }
+    /// A person's Telegram action (M65), to run off any lock like `github`.
+    pub fn telegram(
+        &self,
+        action: &str,
+        mut params: Value,
+    ) -> Result<impl FnOnce() -> Result<Value> + Send + 'static> {
+        if params.is_null() {
+            params = json!({});
+        }
+        if !params.is_object() {
+            return Err(Error::other("Invalid Telegram action"));
+        }
+        let method = match action {
+            "status" | "connect" | "forget" => format!("telegram.{action}"),
+            _ => return Err(Error::other("Invalid Telegram action")),
+        };
+        let loc = self.location.clone();
+        params["client"] = json!(self.client);
+        params["token"] = json!(self.token);
+        Ok(move || {
+            let mut rpc = Rpc::connect(&loc)?;
+            rpc.0
+                .get_ref()
+                .set_read_timeout(Some(Duration::from_secs(65)))?;
+            rpc.call(&method, params)
+        })
+    }
     /// A person's GitHub action (M56), to run off any lock like `extension`.
     pub fn github(
         &self,
@@ -546,6 +578,8 @@ fn read_frames(
                     branch: p["branch"].as_str().map(str::to_owned),
                     worktree: p["worktree"].as_str().map(str::to_owned),
                     ssh: p["ssh"].as_str().map(str::to_owned),
+                    remote: p["remote"].as_bool().unwrap_or(false),
+                    from_chat: p["from_chat"].as_bool().unwrap_or(false),
                     labels: serde_json::from_value(p["labels"].clone()).unwrap_or_default(),
                 });
             }

@@ -43,6 +43,7 @@ export function Tiles({
   onClose,
   onAnswer,
   onGitHub,
+  onPhone,
   onError,
 }: {
   onRename: (target: RenameTarget) => void;
@@ -64,6 +65,7 @@ export function Tiles({
   onClose: (pane: string) => void;
   onAnswer: (pane: string, askId: string, choice: string) => void;
   onGitHub?: (pane: string) => void;
+  onPhone?: (pane: string) => void;
   onError?: (message: string) => void;
 }) {
   const { tab, slots, zoomed } = slotsFor(tree, focused, shownBySlot);
@@ -122,6 +124,7 @@ export function Tiles({
               onZoom={() => onZoom(shown)}
               onClose={() => onClose(shown)}
               onGitHub={onGitHub && pane?.cwd && !pane.ssh ? () => onGitHub(shown) : undefined}
+              onPhone={onPhone ? () => onPhone(shown) : undefined}
             />
             {ask ? (
               <AskBanner ask={ask} onAnswer={(id, choice) => onAnswer(shown, id, choice)} />

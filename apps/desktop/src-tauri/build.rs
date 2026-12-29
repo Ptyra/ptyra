@@ -34,6 +34,8 @@ fn main() {
             "extension",
             "extension_events",
             "github",
+            "telegram",
+            "pane_remote",
             "open_extension",
             "rename",
             "get_panels",

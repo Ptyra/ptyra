@@ -37,6 +37,7 @@ export function stubSource(partial: Partial<PtyraSource> = {}): PtyraSource {
     async searchBlocks() {
       return [];
     },
+    async paneRemote() {},
     ...partial,
   };
 }

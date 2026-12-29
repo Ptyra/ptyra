@@ -724,6 +724,13 @@ impl Log {
         self.write_record(json!({"t": "redacted", "stream": "pty_in", "pane": pane}));
     }
 
+    /// Marks `pty_in` bytes as a chat message typed into the pane (M65).
+    pub fn note_chat(&self, pane: &str, off: u64, len: usize) {
+        self.write_record(
+            json!({"t": "chat", "stream": "pty_in", "pane": pane, "off": off, "len": len}),
+        );
+    }
+
     fn write_record(&self, value: Value) {
         let mut records = self.records.borrow_mut();
         let file = records.get_or_insert_with(|| {

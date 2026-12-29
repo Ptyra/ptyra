@@ -239,5 +239,8 @@ A refused request never writes anything to the pane.
 | `model.complete` | `prompt` or `chat` | Ask the configured model. The reply never reaches a pane |
 | `look.get` | | The saved terminal colors and prompt style |
 | `look.set` | `client`, `token`, `look` | Save the look. Needs a view's token. A bad look is `Invalid look` and changes nothing |
+| `pane.remote` | `pane`, `on`, `client`, `token` | Turn [chat from the phone](telegram.html) on or off for a pane. Needs a view's token |
+| `agent.send` | `pane`, `text` | Give a pane's idle agent a message. Only for an enabled extension with `"agent_send": true` in its manifest, on its own connection |
+| `agent.decide` | `id`, `allow` | Answer Claude Code's permission question. Same rule as `agent.send` |
 
 An `idempotency_key` makes a retried `block.run` safe: the same key returns the first run's block and types nothing again.

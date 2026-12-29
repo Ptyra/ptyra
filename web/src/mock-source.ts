@@ -181,6 +181,8 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       zoomed: pane.zoomed,
       host: pane.host,
       ssh: pane.ssh,
+      remote: pane.remote,
+      from_chat: pane.from_chat,
       labels: pane.labels,
     };
   };
@@ -406,6 +408,12 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
         item.host = host;
         emitAll();
       }
+    },
+    async paneRemote(pane, on) {
+      const item = paneList.find((entry) => entry.id === pane);
+      if (!item || item.ssh) throw new Error("Rejected");
+      item.remote = on;
+      emitAll();
     },
     async recentDestinations() {
       return [...destinations];

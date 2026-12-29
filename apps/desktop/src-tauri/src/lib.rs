@@ -930,6 +930,21 @@ fn github(
 }
 
 #[tauri::command(async)]
+fn telegram(
+    action: String,
+    params: serde_json::Value,
+    state: State<AppState>,
+) -> Result<serde_json::Value, String> {
+    let call = state.with_any(|s| s.telegram(&action, params).map_err(|e| e.to_string()))?;
+    call().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pane_remote(pane: String, on: bool, state: State<AppState>) -> Result<(), String> {
+    state.with_any(|session| session.pane_remote(&pane, on).map_err(|e| e.to_string()))
+}
+
+#[tauri::command(async)]
 fn open_extension(name: String, state: State<AppState>) -> Result<String, String> {
     #[cfg(unix)]
     let link = desk_core::open_extension(&state.loc, &name);
@@ -1205,6 +1220,8 @@ pub fn run() {
             extension,
             extension_events,
             github,
+            telegram,
+            pane_remote,
             open_extension,
             get_panels,
             set_panels,

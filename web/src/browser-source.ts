@@ -14,7 +14,7 @@ export function createBrowserSource(key: string): PtyraSource {
     return new Promise<T>((resolve, reject) => {
       if (socket?.readyState !== WebSocket.OPEN) return reject(new Error("Disconnected"));
       const request = { resolve: (value: unknown) => resolve(value as T), reject };
-      const completion = ["complete", "chatAction", "cancel", "extension", "openExtension", "github"].includes(method) ? ++sequence : undefined;
+      const completion = ["complete", "chatAction", "cancel", "extension", "openExtension", "github", "telegram"].includes(method) ? ++sequence : undefined;
       socket.send(JSON.stringify({ method, pane, completion, ...params }));
       if (completion) completions.set(completion, request);
       else pending.push(request);
@@ -106,6 +106,8 @@ export function createBrowserSource(key: string): PtyraSource {
     extension: (action, name) => call("extension", undefined, { action, name }),
     extensionEvents: (since) => call("extensionEvents", undefined, { since }),
     github: (action, params) => call("github", undefined, { action, params }),
+    telegram: (action, params) => call("telegram", undefined, { action, params: params ?? {} }),
+    paneRemote: (pane, on) => call("paneRemote", pane, { on }),
     openExtension: (name) => call("openExtension", undefined, { name }),
     restart: async () => location.reload(),
   };
