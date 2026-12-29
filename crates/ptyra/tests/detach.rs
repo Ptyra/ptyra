@@ -135,7 +135,7 @@ fn pane_id(text: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }

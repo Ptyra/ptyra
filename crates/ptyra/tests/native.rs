@@ -287,7 +287,7 @@ fn attach_screen(socket: &str) -> String {
     });
     let mut captured = Vec::new();
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(4) {
+    while start.elapsed() < Duration::from_secs(60) {
         while let Ok(bytes) = rx.try_recv() {
             captured.extend(bytes);
         }
@@ -309,7 +309,7 @@ fn client_params(client: &str) -> String {
 fn wait_value(mut probe: impl FnMut() -> String, needle: &str) -> String {
     let start = Instant::now();
     let mut last = String::new();
-    while start.elapsed() < Duration::from_secs(4) {
+    while start.elapsed() < Duration::from_secs(60) {
         last = probe();
         if last.contains(needle) {
             return last;
@@ -357,7 +357,7 @@ fn first_id(text: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }

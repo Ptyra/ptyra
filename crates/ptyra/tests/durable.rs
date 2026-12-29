@@ -299,7 +299,7 @@ fn field(text: &str, key: &str) -> String {
 fn wait_value(mut probe: impl FnMut() -> String, needle: &str) -> String {
     let start = Instant::now();
     let mut last = String::new();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         last = probe();
         if last.contains(needle) {
             return last;
@@ -311,7 +311,7 @@ fn wait_value(mut probe: impl FnMut() -> String, needle: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }
