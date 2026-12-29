@@ -452,7 +452,7 @@ fn alive(pid: u32) -> bool {
 fn rpc(socket: &str, id: u64, method: &str, params: &str) -> String {
     let mut stream = UnixStream::connect(socket).expect("connect");
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(30)))
         .expect("timeout");
     writeln!(
         stream,

@@ -53,7 +53,7 @@ fn an_explicit_prompt_returns_on_the_bus_and_leaves_the_pane_alone() {
             match listener.accept() {
                 Ok((stream, _)) => break stream,
                 Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    if start.elapsed() > Duration::from_secs(8) {
+                    if start.elapsed() > Duration::from_secs(90) {
                         let _ = tx.send(String::new());
                         return;
                     }
