@@ -588,7 +588,8 @@ fn serve() -> ExitCode {
                         }
                     }
                     ptyra::OutEvent::Report(body) => {
-                        bus.note_front(id, panes.get(id).and_then(PtyPane::front));
+                        let front = panes.get(id).and_then(PtyPane::front);
+                        bus.note_front(id, front.and_then(peer::program_in));
                         bus.note_report(id, body);
                     }
                 }
@@ -1290,7 +1291,7 @@ fn start_shell(
 fn note_terminals(bus: &mut Bus, panes: &HashMap<String, PtyPane>) {
     for (id, pane) in panes {
         bus.note_secret(id, pane.secret_input());
-        bus.note_front(id, pane.program_in_front());
+        bus.note_front(id, pane.front().and_then(peer::program_in));
     }
 }
 

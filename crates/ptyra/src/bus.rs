@@ -140,9 +140,10 @@ pub struct Bus {
     /// Panes whose program has echo off for line input, read from the PTY each loop.
     secret: HashSet<String>,
     /// Panes whose shell, not a program it runs, reads the terminal (M65).
-    /// Who reads each pane's terminal, and who did when its agent last reported.
-    front: HashMap<String, i32>,
-    agent_front: HashMap<String, i32>,
+    /// The program (pid, start time) that reads each pane's terminal, and the one that did
+    /// when its agent last reported.
+    front: HashMap<String, (i32, u64)>,
+    agent_front: HashMap<String, (i32, u64)>,
     /// Each pane's (alternate screen, mouse tracking), read from its emulator each loop.
     flags: HashMap<String, (bool, bool)>,
     /// Each open pane's Kitty image side table, read from its emulator each loop.
@@ -657,7 +658,7 @@ impl Bus {
         }
     }
 
-    pub fn note_front(&mut self, pane: &str, front: Option<i32>) {
+    pub fn note_front(&mut self, pane: &str, front: Option<(i32, u64)>) {
         match front {
             Some(front) => self.front.insert(pane.to_string(), front),
             None => self.front.remove(pane),
@@ -1241,7 +1242,7 @@ impl Bus {
     fn chat_state(&self, pane: &str) -> Result<(), &'static str> {
         let live = self.lives.get(pane).ok_or("Rejected")?;
         // An agent that was killed reports nothing, so its last report may outlive it. What
-        // reads the terminal must still be the process group that made that report.
+        // reads the terminal must still be the very process that did at that report.
         let front = self.front.get(pane);
         if !live.command_running() || front.is_none() || front != self.agent_front.get(pane) {
             return Err("NoAgent");

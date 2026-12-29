@@ -141,6 +141,76 @@ pub fn info(pid: i32) -> Option<Proc> {
     })
 }
 
+/// The program that has been in this process group longest, by pid and start time, which for
+/// an agent's group is the agent and not a helper it started. Shells do not count, so a script
+/// that runs an agent is not taken for it. A chat message is typed only while the program
+/// found at the agent's last report is still the one found (M65).
+///
+/// ponytail: a helper that such a script started before the agent is taken for the agent.
+pub fn program_in(group: i32) -> Option<(i32, u64)> {
+    const SHELLS: [&str; 18] = [
+        "sh", "bash", "rbash", "zsh", "fish", "nu", "elvish", "dash", "ksh", "ksh93", "mksh",
+        "tcsh", "csh", "ash", "yash", "xonsh", "busybox", "pwsh",
+    ];
+    group_programs(group)
+        .into_iter()
+        .filter(|(_, name)| !SHELLS.contains(&name.as_str()))
+        .filter_map(|(pid, _)| Some((pid, info(pid)?.start?)))
+        .min_by_key(|(pid, start)| (*start, *pid))
+}
+
+/// Each process in the group and the file name of the program it runs. A script counts as its shell.
+#[cfg(target_os = "macos")]
+fn group_programs(group: i32) -> Vec<(i32, String)> {
+    let mut pids = [0i32; 256];
+    // SAFETY: the buffer and its size in bytes match. Unused entries stay 0.
+    unsafe {
+        libc::proc_listpgrppids(
+            group,
+            pids.as_mut_ptr().cast(),
+            std::mem::size_of_val(&pids) as i32,
+        )
+    };
+    let read = |pid: i32| {
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: both calls write at most the given size and return the length, or 0 or less.
+        let mut len =
+            unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        if len <= 0 {
+            // An agent that updated itself no longer has a file at its path.
+            len = unsafe { libc::proc_name(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        }
+        let path = String::from_utf8_lossy(path.get(..usize::try_from(len).ok()?)?).into_owned();
+        let name = path.rsplit('/').next()?;
+        (!name.is_empty()).then(|| (pid, name.to_string()))
+    };
+    pids.into_iter()
+        .filter(|pid| *pid > 0)
+        .filter_map(read)
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn group_programs(group: i32) -> Vec<(i32, String)> {
+    let read = |entry: std::fs::DirEntry| {
+        let pid = entry.file_name().to_str()?.parse().ok()?;
+        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+        // After the command: state ppid pgrp.
+        let pgrp = stat.rsplit(')').next()?.split_whitespace().nth(2)?;
+        if pgrp.parse() != Ok(group) {
+            return None;
+        }
+        let exe = std::fs::read_link(entry.path().join("exe")).ok()?;
+        let name = exe.file_name()?.to_string_lossy().into_owned();
+        // An agent that updated itself no longer has a file at its path.
+        Some((pid, name.trim_end_matches(" (deleted)").to_string()))
+    };
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    all.flatten().filter_map(read).collect()
+}
+
 /// True only when the peer is known, is not a descendant of any pid in `inside`, is
 /// not in a session led by one, and is not on a live pane's terminal. `inside` holds
 /// the server and every pane shell it ever started (each leads its own session), so a

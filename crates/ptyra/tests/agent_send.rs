@@ -371,7 +371,7 @@ fn a_shell_left_by_a_killed_agent_never_gets_a_message() {
     let attached = server.attach();
     server.view_keys(
         &attached,
-        "sh -c 'printf \"\\033]7701;%s;claude;idle\\007\" \"$PTYRA_REPORT\"; exec sleep 100'\r",
+        "python3 -c 'import os, time; print(\"\\033]7701;%s;claude;idle\\007\" % os.environ[\"PTYRA_REPORT\"], end=\"\", flush=True); time.sleep(100)'\r",
     );
     let idle = || agent_on(&server.tree(), &pane).as_deref() == Some("claude:idle");
     wait_until(idle, "idle");
@@ -396,11 +396,19 @@ fn a_script_that_becomes_a_shell_never_gets_a_message() {
     let pane = server.pane();
     server.turn_on(&pane);
     let pid = server.dir.join("agent-pid");
+    // Its helper stays in the group after the agent is killed, as an MCP server can.
+    let agent = server.dir.join("agent.py");
+    fs::write(
+        &agent,
+        "import os, subprocess, sys, time\nsubprocess.Popen(['sleep', '20'])\nopen(sys.argv[1], 'w').write(str(os.getpid()))\nprint('\\033]7701;%s;claude;idle\\007' % os.environ['PTYRA_REPORT'], end='', flush=True)\ntime.sleep(100)\n",
+    )
+    .unwrap();
     let script = server.dir.join("agent.sh");
     fs::write(
         &script,
         format!(
-            "sh -c 'echo $$ > {}; printf \"\\033]7701;%s;claude;idle\\007\" \"$PTYRA_REPORT\"; exec sleep 100'\nexec /bin/bash --norc --noprofile -i\n",
+            "python3 {} {}\nexec /bin/bash --norc --noprofile -i\n",
+            agent.display(),
             pid.display()
         ),
     )
@@ -1190,15 +1198,14 @@ time.sleep(30)
     }
 
     fn start_hidden(&self, pane: &str) {
-        let script = self.dir.join(format!("hidden-{pane}.sh"));
+        let script = self.dir.join(format!("hidden-{pane}.py"));
         fs::write(
             &script,
-            "#!/bin/sh\nstty -echo\nprintf '\\033]7701;%s;claude;idle\\007' \"$PTYRA_REPORT\" > \"${PTYRA_TTY:-/dev/tty}\"\nprintf 'HIDDEN-READY\\n'\nsleep 30\n",
+            "import os, time\nos.system('stty -echo')\nprint('\\033]7701;%s;claude;idle\\007HIDDEN-READY' % os.environ['PTYRA_REPORT'], flush=True)\ntime.sleep(30)\n",
         )
         .unwrap();
         chmod_x(&script);
-        let params =
-            json!({"pane": pane, "command": format!("sh {}", script.display()), "wait": false});
+        let params = json!({"pane": pane, "command": format!("python3 {}", script.display()), "wait": false});
         wait_until(
             || rpc(&self.socket, "block.run", &params.to_string()).contains("\"result\""),
             "start hidden",
