@@ -1200,6 +1200,73 @@ fn turning_chat_off_drops_a_held_message() {
     );
 }
 
+/// Telegram is slow to take a reply, and the person turns chat off meanwhile.
+#[test]
+fn turning_chat_off_drops_a_reply_still_waiting_to_send() {
+    let (bot, _store, server) = setup();
+    let pane = server.pane();
+    let _ = connect_pair(&bot, &server, TOKEN);
+    server.turn_on(&pane);
+    start_agent(&server, &pane, &server.dir.join("capture"));
+    let token = server.token(&pane);
+    wait_until(
+        || bot.texts().iter().any(|text| text.contains("Paired")),
+        "paired note",
+    );
+    thread::sleep(Duration::from_millis(700));
+    let sends = || {
+        let calls = bot.calls();
+        calls.iter().filter(|call| *call == "sendMessage").count()
+    };
+    let before = sends();
+    bot.fail_sends(4);
+    let reply = json!({"token": token, "kind": "reply", "text": "waiting-reply"});
+    rpc(&server.socket, "agent.event", &reply.to_string());
+    wait_until(|| sends() > before, "first try");
+    server.turn_off(&pane);
+    thread::sleep(Duration::from_millis(2500));
+    bot.fail_sends(0);
+    bot.push(private_text(2, 11, "/panes"));
+    wait_until(
+        || bot.texts().iter().any(|text| text.contains("Chat is off")),
+        "later messages still go out",
+    );
+    let texts = bot.texts();
+    assert!(
+        !texts.iter().any(|text| text.contains("waiting-reply")),
+        "{texts:?}"
+    );
+}
+
+/// Forget says so when it could not save, and a second try finishes it.
+#[test]
+fn a_forget_that_cannot_save_is_an_error() {
+    let (bot, store, server) = setup();
+    let _ = connect_pair(&bot, &server, TOKEN);
+    let writable = |mode: u32| {
+        let dir = server.data_dir();
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    writable(0o555);
+    let failed = server.view("telegram.forget", json!({}));
+    let status = server.view("telegram.status", json!({}));
+    let other = server.view("telegram.connect", json!({"bot_token": TOKEN2}));
+    let kept = fs::read_to_string(&store).unwrap_or_default();
+    writable(0o755);
+    assert!(failed.get("error").is_some(), "{failed}");
+    assert_eq!(status["result"]["state"], "error", "{status}");
+    // The file still names the old account, so no new token may be saved beside it.
+    assert!(other.get("error").is_some(), "{other}");
+    assert!(!kept.contains(TOKEN2), "{kept}");
+
+    let done = server.view("telegram.forget", json!({}));
+    assert!(done.get("error").is_none(), "{done}");
+    let after = server.view("telegram.status", json!({}));
+    assert_eq!(after["result"]["state"], "off", "{after}");
+    let saved = fs::read_to_string(server.telegram_json()).unwrap();
+    assert!(!saved.contains("paired"), "{saved}");
+}
+
 #[test]
 fn a_stranger_tap_is_not_answered() {
     let (bot, store, server) = setup();

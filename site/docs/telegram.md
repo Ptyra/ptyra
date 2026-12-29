@@ -56,6 +56,6 @@ If you saved Grok's hooks before this version, save them again. Codex asks you o
 
 Telegram bot chats are not end-to-end encrypted. Replies and commands from the panes you turned on pass through Telegram, and they can contain code or secrets.
 
-Whoever controls your Telegram account controls those panes, so turn on two-step verification in Telegram. If you lose your phone, press **Stop chat access** in the Telegram dialog, which turns every pane off, or **Forget**, which disconnects the bot.
+Whoever controls your Telegram account controls those panes, so turn on two-step verification in Telegram. If you lose your phone, press **Stop chat access** in the Telegram dialog, which turns every pane off, or **Forget**, which disconnects the bot. Turning a pane off also drops any reply from it that was still waiting to be sent.
 
 The bot token is kept in the Keychain on a Mac and in the Secret Service on Linux. ptyra does not write replies or questions to its logs.

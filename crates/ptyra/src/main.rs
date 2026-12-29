@@ -147,20 +147,18 @@ fn hook_cli(args: Vec<String>) -> ExitCode {
         let text = event
             .get("tool_input")
             .map(|input| match input["command"].as_str() {
-                // Anything else the call asks for, such as no sandbox, is shown with it.
-                Some(command) => {
+                // The person approves what they see, so the rest of the call is shown too.
+                Some(command) if tool == "Bash" => {
                     let mut rest = input.clone();
                     if let Some(rest) = rest.as_object_mut() {
-                        for known in ["command", "description", "timeout"] {
-                            rest.remove(known);
-                        }
+                        rest.remove("command");
                     }
                     match rest.as_object().is_some_and(|rest| !rest.is_empty()) {
                         true => format!("{command}\n{rest}"),
                         false => command.to_string(),
                     }
                 }
-                None => input.to_string(),
+                _ => input.to_string(),
             })
             .unwrap_or_default();
         (Some(tool), text)
@@ -589,7 +587,10 @@ fn serve() -> ExitCode {
                             pane.write_all(&typed);
                         }
                     }
-                    ptyra::OutEvent::Report(body) => bus.note_report(id, body),
+                    ptyra::OutEvent::Report(body) => {
+                        bus.note_front(id, panes.get(id).and_then(PtyPane::front));
+                        bus.note_report(id, body);
+                    }
                 }
             }
             bus.note_flags(id, pane_alt, pane_mouse);
@@ -1289,7 +1290,7 @@ fn start_shell(
 fn note_terminals(bus: &mut Bus, panes: &HashMap<String, PtyPane>) {
     for (id, pane) in panes {
         bus.note_secret(id, pane.secret_input());
-        bus.note_shell_front(id, pane.shell_in_front());
+        bus.note_front(id, pane.front());
     }
 }
 

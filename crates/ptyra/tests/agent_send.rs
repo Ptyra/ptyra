@@ -354,6 +354,97 @@ fn a_shell_in_front_never_gets_a_message() {
     assert_eq!(server.pty_in(), before, "wrote to the shell");
 }
 
+/// The agent ran inside a second shell and was killed, so its last report is still `idle`.
+/// The shell it left in front must not get the message.
+#[test]
+fn a_shell_left_by_a_killed_agent_never_gets_a_message() {
+    let server = Server::start("nested");
+    server.install_chat(true);
+    let pane = server.pane();
+    server.turn_on(&pane);
+    let params = json!({"pane": pane, "command": "/bin/bash --norc --noprofile -i", "wait": false});
+    wait_until(
+        || rpc(&server.socket, "block.run", &params.to_string()).contains("\"result\""),
+        "second shell",
+    );
+    server.rpc("input.release", &json!({"pane": pane}).to_string());
+    let attached = server.attach();
+    server.view_keys(
+        &attached,
+        "sh -c 'printf \"\\033]7701;%s;claude;idle\\007\" \"$PTYRA_REPORT\"; exec sleep 100'\r",
+    );
+    let idle = || agent_on(&server.tree(), &pane).as_deref() == Some("claude:idle");
+    wait_until(idle, "idle");
+    let sent = server.chat("agent.send", json!({"pane": pane, "text": "to the agent"}));
+    assert!(sent.contains(r#""sent":true"#), "{sent}");
+    thread::sleep(Duration::from_millis(600));
+
+    server.view_keys(&attached, "\x03");
+    thread::sleep(Duration::from_millis(600));
+    assert!(idle(), "nothing reported that the agent left");
+    let before = server.pty_in();
+    let refused = server.chat("agent.send", json!({"pane": pane, "text": "touch nope"}));
+    assert!(refused.contains("NoAgent"), "{refused}");
+    assert_eq!(server.pty_in(), before, "wrote to the shell");
+}
+
+/// Turning chat off also takes back what the extension has not read yet.
+#[test]
+fn turning_chat_off_drops_unread_replies() {
+    let server = Server::start("unread");
+    server.install_chat(true);
+    let pane = server.pane();
+    let token = server.token(&pane);
+    server.turn_on(&pane);
+    let event = json!({"token": token, "kind": "reply", "text": "unread-reply"});
+    server.rpc("agent.event", &event.to_string());
+    let seen = || server.chat("events.subscribe", json!({"filter": "agents", "since": 0}));
+    assert!(seen().contains("unread-reply"), "{}", seen());
+    server.turn_off(&pane);
+    server.turn_on(&pane);
+    assert!(!seen().contains("unread-reply"), "{}", seen());
+}
+
+/// The person approves what they are shown, so the hook leaves nothing out.
+#[test]
+fn a_question_shows_the_whole_call() {
+    let server = Server::start("whole");
+    server.install_chat(true);
+    let pane = server.pane();
+    let token = server.token(&pane);
+    server.turn_on(&pane);
+    let ask = |tool: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+            .args(["hook", "claude", "alert"])
+            .env("PTYRA_REPORT", &token)
+            .env("PTYRA_SOCKET", &server.socket)
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("hook");
+        let input = json!({"command": "ls", "description": "d-1", "timeout": 7});
+        let call = json!({"tool_name": tool, "tool_input": input});
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(call.to_string().as_bytes()).unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+        let reply = server.chat("events.subscribe", json!({"filter": "agents", "since": 0}));
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        let events = reply["result"]["events"].as_array().unwrap();
+        let text = events.last().unwrap()["body"]["text"].as_str().unwrap();
+        text.to_string()
+    };
+    let bash = ask("Bash");
+    let (first, rest) = bash.split_once('\n').expect("the other fields");
+    assert_eq!(first, "ls");
+    let rest: Value = serde_json::from_str(rest).unwrap();
+    assert_eq!(rest, json!({"description": "d-1", "timeout": 7}));
+    let other: Value = serde_json::from_str(&ask("mcp__db__run")).expect("the whole input");
+    assert_eq!(
+        other,
+        json!({"command": "ls", "description": "d-1", "timeout": 7})
+    );
+}
+
 /// A restart keeps the switch. A new pane starts off. An ssh pane cannot turn it on.
 #[test]
 fn the_switch_survives_a_restart_and_is_not_inherited() {

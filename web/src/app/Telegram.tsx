@@ -104,7 +104,7 @@ export function Telegram({ source, stop, close }: {
       </div>
       <div className="dialog-actions">
         <button type="button" className="btn g" disabled={!!busy} onClick={() => void halt()}>Stop chat access</button>
-        {(pairing || connected) && <button type="button" className="btn g" disabled={!!busy} onClick={() => void forget()}>Forget</button>}
+        {status && status.state !== "off" && <button type="button" className="btn g" disabled={!!busy} onClick={() => void forget()}>Forget</button>}
         <button type="button" className="btn g" autoFocus={!asking} onClick={close}>Close</button>
         {asking && <button type="submit" className="btn" disabled={!!busy || !token.trim()}>Connect</button>}
       </div>

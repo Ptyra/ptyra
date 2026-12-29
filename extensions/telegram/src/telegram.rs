@@ -58,12 +58,14 @@ pub fn save_token(token: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-pub fn delete_token() {
+pub fn delete_token() -> std::io::Result<()> {
     if let Some(path) = env::var_os("PTYRA_TELEGRAM_STORE") {
-        let _ = fs::remove_file(path);
-        return;
+        return match fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
     }
-    let _ = credential(Some(""));
+    credential(Some("")).map(|_| ())
 }
 
 pub fn load_state() -> Value {

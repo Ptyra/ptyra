@@ -259,7 +259,8 @@ impl Core {
         if kind == "reply" {
             self.watches.remove(pane);
         }
-        if self.paired.is_none() || self.mute {
+        let on = self.pane(pane).is_some_and(|pane| pane.remote);
+        if self.paired.is_none() || self.mute || !on {
             return step;
         }
         let name = self.label(pane);
@@ -979,6 +980,18 @@ mod tests {
             says(&heard).iter().any(|line| line.contains("all green")),
             "{heard:?}"
         );
+    }
+
+    #[test]
+    fn a_pane_that_is_off_or_gone_says_nothing() {
+        let mut core = ready();
+        core.set_panes(vec![pane_off("p1", "IBAI", "done")]);
+        for id in ["p1", "p9"] {
+            for kind in ["reply", "question", "alert"] {
+                let step = core.event(&json!({"kind":kind,"id":"e1","pane":id,"text":"x"}), NOW);
+                assert!(step.out.is_empty(), "{id} {kind} {step:?}");
+            }
+        }
     }
 
     #[test]

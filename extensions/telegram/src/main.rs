@@ -4,13 +4,13 @@ mod telegram;
 use crate::core::{Call, Core, In, Out, Pane, Step};
 use crate::telegram::{CallError, Incoming};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::io::{FromRawFd, RawFd};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 enum Wire {
@@ -47,7 +47,12 @@ struct Job {
     message_id: i64,
     callback: Option<String>,
     kind: SendKind,
+    /// The turn-on of `pane` that this agent text belongs to. It is not sent after a turn-off.
+    turn: Option<u64>,
 }
+
+/// Which panes have chat on, each with the number of the turn-on it is in.
+type Turns = Arc<Mutex<HashMap<String, u64>>>;
 
 struct Hub {
     writer: File,
@@ -119,7 +124,8 @@ fn main() {
     });
 
     let gen = Arc::new(AtomicU64::new(1));
-    let send_tx = start_sender(tx.clone(), gen.clone());
+    let turns = Turns::default();
+    let send_tx = start_sender(tx.clone(), gen.clone(), turns.clone());
     let mut hub = Hub {
         writer,
         inbox,
@@ -146,6 +152,8 @@ fn main() {
         poll_tx: tx,
         cursor: Value::Null,
         save_error: String::new(),
+        turns,
+        last_turn: 0,
     };
 
     let saved = telegram::load_state();
@@ -221,6 +229,8 @@ struct App {
     poll_tx: Sender<Wire>,
     cursor: Value,
     save_error: String,
+    turns: Turns,
+    last_turn: u64,
 }
 
 fn handle_wire(wire: Wire, hub: &mut Hub, state: &mut App) {
@@ -288,7 +298,11 @@ fn after_wake(hub: &mut Hub, state: &mut App) {
         }
         for event in events["result"]["events"].as_array().into_iter().flatten() {
             let step = state.core.event(&event["body"], now);
-            deliver(state, step);
+            let pane = event["body"]["pane"].as_str().unwrap_or("");
+            let turn = state.turns.lock().unwrap().get(pane).copied();
+            if turn.is_some() {
+                deliver_turn(state, step, turn);
+            }
         }
         let step = state.core.tick(now);
         run_calls(hub, state, &step, now);
@@ -316,16 +330,23 @@ fn answer_call(hub: &mut Hub, state: &mut App, value: Value) {
             Err(message) => json!({"extension_reply":{"id": id, "error": message}}),
         },
         "telegram.forget" => {
-            telegram::delete_token();
-            state.token = None;
             state.bot.clear();
             state.error.clear();
             state.code.clear();
             state.account.clear();
             state.core.forget();
             bump_gen(state);
-            let _ = persist(state);
-            json!({"extension_reply":{"id": id, "result": {"state": "off"}}})
+            let saved = persist(state).is_ok();
+            if telegram::delete_token().is_ok() && saved {
+                state.token = None;
+                state.save_error.clear();
+                json!({"extension_reply":{"id": id, "result": {"state": "off"}}})
+            } else {
+                // The token stays in memory so the setup screen still offers Forget.
+                state.save_error =
+                    "Could not remove the saved connection. Try Forget again.".into();
+                json!({"extension_reply":{"id": id, "error": state.save_error}})
+            }
         }
         _ => json!({"extension_reply":{"id": id, "error": "Rejected"}}),
     };
@@ -387,6 +408,10 @@ fn connect(state: &mut App, params: &Value) -> Result<Value, String> {
     let name = telegram::get_me(secret).map_err(refused)?;
     let newest = telegram::get_updates(secret, -1, 0).map_err(refused)?;
     let code = telegram::random_code()?;
+    // The old account goes first, so a crash or a failed save never pairs it with a new bot.
+    telegram::save_state(&json!({"offset": 0}))
+        .map_err(|_| "Could not save the connection.".to_string())?;
+    state.saved.clear();
     telegram::save_token(secret)?;
     let offset = newest
         .iter()
@@ -528,6 +553,7 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
                         message_id: 0,
                         callback: Some(callback_id),
                         kind: SendKind::Answer,
+                        turn: None,
                     },
                 );
                 let step = state.core.message(In::Tap { from, id, allow }, now);
@@ -550,6 +576,7 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
                             message_id,
                             callback: None,
                             kind: SendKind::Edit,
+                            turn: None,
                         },
                     );
                 } else {
@@ -566,6 +593,7 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
                             message_id,
                             callback: None,
                             kind: SendKind::Edit,
+                            turn: None,
                         },
                     );
                 }
@@ -588,10 +616,12 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
 fn refresh_panes(hub: &mut Hub, state: &mut App) {
     let listed = hub.rpc("pane.list", json!({}));
     hub.drain_calls(state);
-    let panes: Vec<Pane> = listed["result"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    // No answer is not an empty list.
+    let Some(rows) = listed["result"].as_array() else {
+        return;
+    };
+    let panes: Vec<Pane> = rows
+        .iter()
         .map(|row| Pane {
             id: row["id"].as_str().unwrap_or("").into(),
             title: row["title"].as_str().map(str::to_string),
@@ -601,6 +631,15 @@ fn refresh_panes(hub: &mut Hub, state: &mut App) {
             ssh: !row["ssh"].is_null(),
         })
         .collect();
+    let mut turns = state.turns.lock().unwrap();
+    turns.retain(|id, _| panes.iter().any(|pane| pane.remote && pane.id == *id));
+    for pane in panes.iter().filter(|pane| pane.remote) {
+        turns.entry(pane.id.clone()).or_insert_with(|| {
+            state.last_turn += 1;
+            state.last_turn
+        });
+    }
+    drop(turns);
     state.core.set_panes(panes);
 }
 
@@ -631,6 +670,10 @@ fn run_calls(hub: &mut Hub, state: &mut App, step: &Step, now: u64) -> bool {
 }
 
 fn deliver(state: &mut App, step: Step) {
+    deliver_turn(state, step, None);
+}
+
+fn deliver_turn(state: &mut App, step: Step, turn: Option<u64>) {
     let Some(chat) = state.core.paired() else {
         return;
     };
@@ -639,7 +682,13 @@ fn deliver(state: &mut App, step: Step) {
     }
     for out in step.out {
         match out {
-            Out::Say { text, pane } => enqueue_text(state, chat, &text, pane),
+            Out::Say { text, pane } => enqueue(
+                state,
+                Job {
+                    turn,
+                    ..text_job(state, chat, &text, pane)
+                },
+            ),
             Out::Ask { pane, id, text } => enqueue(
                 state,
                 Job {
@@ -652,6 +701,7 @@ fn deliver(state: &mut App, step: Step) {
                     message_id: 0,
                     callback: None,
                     kind: SendKind::Ask,
+                    turn,
                 },
             ),
             Out::Close { text, .. } => {
@@ -663,21 +713,24 @@ fn deliver(state: &mut App, step: Step) {
     }
 }
 
+fn text_job(state: &App, chat: i64, text: &str, pane: Option<String>) -> Job {
+    Job {
+        gen: state.gen.load(Ordering::SeqCst),
+        token: state.token.clone().unwrap_or_default(),
+        chat,
+        text: text.to_string(),
+        pane,
+        ask: None,
+        message_id: 0,
+        callback: None,
+        kind: SendKind::Text,
+        turn: None,
+    }
+}
+
 fn enqueue_text(state: &mut App, chat: i64, text: &str, pane: Option<String>) {
-    enqueue(
-        state,
-        Job {
-            gen: state.gen.load(Ordering::SeqCst),
-            token: state.token.clone().unwrap_or_default(),
-            chat,
-            text: text.to_string(),
-            pane,
-            ask: None,
-            message_id: 0,
-            callback: None,
-            kind: SendKind::Text,
-        },
-    );
+    let job = text_job(state, chat, text, pane);
+    enqueue(state, job);
 }
 
 fn enqueue(state: &mut App, job: Job) {
@@ -770,14 +823,21 @@ fn start_poll(state: &App) {
     });
 }
 
-fn start_sender(tx: Sender<Wire>, current: Arc<AtomicU64>) -> Sender<Job> {
+fn start_sender(tx: Sender<Wire>, current: Arc<AtomicU64>, turns: Turns) -> Sender<Job> {
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     std::thread::spawn(move || {
         let mut backoff = 1u64;
         while let Ok(job) = job_rx.recv() {
             loop {
-                // Forget and a new token drop what was waiting for the old chat.
-                if current.load(Ordering::SeqCst) != job.gen {
+                // Forget and a new token drop what was waiting for the old chat, and turning
+                // chat off drops what that pane's agent said.
+                let off = job.turn.is_some()
+                    && job.turn
+                        != job
+                            .pane
+                            .as_ref()
+                            .and_then(|pane| turns.lock().unwrap().get(pane).copied());
+                if off || current.load(Ordering::SeqCst) != job.gen {
                     let _ = tx.send(Wire::Sent {
                         gen: job.gen,
                         pane: None,

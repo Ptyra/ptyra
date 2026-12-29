@@ -140,7 +140,9 @@ pub struct Bus {
     /// Panes whose program has echo off for line input, read from the PTY each loop.
     secret: HashSet<String>,
     /// Panes whose shell, not a program it runs, reads the terminal (M65).
-    shell_front: HashSet<String>,
+    /// Who reads each pane's terminal, and who did when its agent last reported.
+    front: HashMap<String, i32>,
+    agent_front: HashMap<String, i32>,
     /// Each pane's (alternate screen, mouse tracking), read from its emulator each loop.
     flags: HashMap<String, (bool, bool)>,
     /// Each open pane's Kitty image side table, read from its emulator each loop.
@@ -257,7 +259,8 @@ impl Bus {
             restored: HashMap::new(),
             account: None,
             secret: HashSet::new(),
-            shell_front: HashSet::new(),
+            front: HashMap::new(),
+            agent_front: HashMap::new(),
             flags: HashMap::new(),
             images: HashMap::new(),
             vt: HashMap::new(),
@@ -408,6 +411,10 @@ impl Bus {
         if let Some(name) = live.apply_report(body) {
             self.layout.remember(pane, &name, now_seconds());
             let after = live.agent_pair();
+            match self.front.get(pane) {
+                Some(front) => self.agent_front.insert(pane.to_string(), *front),
+                None => self.agent_front.remove(pane),
+            };
             self.note_agent(pane, before, after);
             // The PermissionRequest report is `blocked` and may arrive after the question.
             if state.as_deref() != Some("blocked") {
@@ -650,12 +657,11 @@ impl Bus {
         }
     }
 
-    pub fn note_shell_front(&mut self, pane: &str, on: bool) {
-        if on {
-            self.shell_front.insert(pane.to_string());
-        } else {
-            self.shell_front.remove(pane);
-        }
+    pub fn note_front(&mut self, pane: &str, front: Option<i32>) {
+        match front {
+            Some(front) => self.front.insert(pane.to_string(), front),
+            None => self.front.remove(pane),
+        };
     }
 
     pub fn note_secret(&mut self, pane: &str, on: bool) {
@@ -1234,7 +1240,10 @@ impl Bus {
     /// Whether an idle agent reads this pane's terminal, or the refusal to give.
     fn chat_state(&self, pane: &str) -> Result<(), &'static str> {
         let live = self.lives.get(pane).ok_or("Rejected")?;
-        if !live.command_running() || self.shell_front.contains(pane) {
+        // An agent that was killed reports nothing, so its last report may outlive it. What
+        // reads the terminal must still be the process group that made that report.
+        let front = self.front.get(pane);
+        if !live.command_running() || front.is_none() || front != self.agent_front.get(pane) {
             return Err("NoAgent");
         }
         match live.agent_pair().as_ref().map(|(_, state)| state.as_str()) {
@@ -1265,6 +1274,8 @@ impl Bus {
         }
         if !on {
             self.close_questions(pane);
+            self.events
+                .retain(|e| e.kind != "agents" || e.body["pane"].as_str() != Some(pane));
         }
         let layout = self.broadcast_layout();
         rpc_ok(id, json!({"pane": pane, "on": on, "layout": layout}))
