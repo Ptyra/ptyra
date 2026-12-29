@@ -334,6 +334,14 @@ impl PtyPane {
         let _ = self.writer.flush();
     }
 
+    /// The process group that reads the terminal, or none while the pane's shell does.
+    pub fn front(&self) -> Option<i32> {
+        let fd = self._master.as_raw_fd()?;
+        // SAFETY: tcgetpgrp reads a valid fd and returns -1 on failure.
+        let front = unsafe { libc::tcgetpgrp(fd) };
+        (front > 0 && front as u32 != self.pid).then_some(front)
+    }
+
     /// True while the program has echo off for line input, as a password prompt does.
     /// This is a fact read from the PTY, not a guess from the screen. A raw-mode program
     /// (an editor, zle, a local ssh session) has canonical mode off and is not counted.

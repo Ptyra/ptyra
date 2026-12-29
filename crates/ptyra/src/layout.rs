@@ -27,6 +27,8 @@ pub struct PaneInfo {
     pub cwd: Option<String>,
     /// The destination of a pane the server started with ssh. Its `cwd` is not on this machine.
     pub ssh: Option<String>,
+    /// Chat switch (M65). Off until a person turns it on.
+    pub remote: bool,
     pub ended: bool,
     pub aborted: bool,
     pub tiles: Value,
@@ -109,6 +111,7 @@ pub struct Record {
     pub repo_root: Option<String>,
     /// ssh options and destination for a pane the server reaches over ssh (M29).
     pub ssh: Option<Vec<String>>,
+    pub remote: bool,
     pub tab: String,
     pub zoomed: bool,
     pub occupant: Option<String>,
@@ -180,6 +183,7 @@ struct Pane {
     host: Option<String>,
     repo_root: Option<String>,
     ssh: Option<Vec<String>>,
+    remote: bool,
     zoomed: bool,
     occupant: Option<String>,
     blocks: Vec<Mark>,
@@ -289,6 +293,7 @@ impl Layout {
                 "host": pane.host,
                 "branch": pane.branch, "worktree":pane.worktree,
                 "ssh": pane.ssh.as_ref().and_then(|args| args.last()),
+                "remote": pane.remote,
             })).collect::<Vec<_>>(),
         })
     }
@@ -319,6 +324,30 @@ impl Layout {
         if let Some(pane) = self.panes.iter_mut().find(|pane| pane.id == id) {
             pane.ssh = Some(args);
         }
+    }
+
+    pub fn remote(&self, id: &str) -> bool {
+        self.panes
+            .iter()
+            .find(|pane| pane.id == id)
+            .is_some_and(|pane| pane.remote)
+    }
+
+    /// Turns the chat switch. An ssh pane stays off. Returns false when the pane is missing or ssh.
+    pub fn set_remote(&mut self, id: &str, on: bool) -> bool {
+        let Some(pane) = self
+            .panes
+            .iter_mut()
+            .find(|pane| pane.id == id && !pane.ended)
+        else {
+            return false;
+        };
+        if pane.ssh.is_some() {
+            return false;
+        }
+        pane.remote = on;
+        self.push();
+        true
     }
 
     pub fn record(&self, id: &str) -> Option<Record> {
@@ -493,6 +522,7 @@ impl Layout {
                     .and_then(|tab| tab.title.clone()),
                 cwd: pane.cwd.clone(),
                 ssh: pane.ssh.as_ref().and_then(|args| args.last().cloned()),
+                remote: pane.remote,
                 ended: pane.ended,
                 aborted: pane.aborted,
                 tiles: self.tiles_value(&pane.tab),
@@ -750,6 +780,7 @@ impl Layout {
             host: None,
             repo_root,
             ssh: None,
+            remote: false,
             zoomed: false,
             occupant: None,
             blocks: Vec::new(),
@@ -818,7 +849,7 @@ impl Layout {
                 "integration": pane.integration,
                 "cwd": pane.cwd,
                 "branch": pane.branch, "worktree":pane.worktree,
-                "ssh": pane.ssh, "report":pane.report,
+                "ssh": pane.ssh, "report":pane.report, "remote": pane.remote,
             })).collect::<Vec<_>>(),
         })
         .to_string()
@@ -879,6 +910,7 @@ impl Layout {
                     .collect()
             });
             made.aborted = pane["aborted"].as_bool().unwrap_or(false);
+            made.remote = pane["remote"].as_bool().unwrap_or(false) && made.ssh.is_none();
             layout.panes.push(made);
         }
         if let Some(tabs) = value["tabs"].as_array() {
@@ -1063,6 +1095,7 @@ impl From<&Pane> for Record {
             host: pane.host.clone(),
             repo_root: pane.repo_root.clone(),
             ssh: pane.ssh.clone(),
+            remote: pane.remote,
             tab: pane.tab.clone(),
             zoomed: pane.zoomed,
             occupant: pane.occupant.clone(),

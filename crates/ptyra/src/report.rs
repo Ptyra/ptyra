@@ -197,11 +197,34 @@ pub fn valid_state(state: &str) -> bool {
     )
 }
 
+/// Chat text with control characters other than newline and tab removed, then trimmed.
+/// `None` when empty, over 8,000 characters, or starting with `!` or `/`.
+pub fn message_text(text: &str) -> Option<String> {
+    let cleaned: String = text
+        .chars()
+        .filter(|ch| *ch == '\n' || *ch == '\t' || !ch.is_control())
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 8000
+        || trimmed.starts_with('!')
+        || trimmed.starts_with('/')
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
 /// The hook command that reports `state` for `name`. Plain `printf`, so it needs no ptyra binary.
 pub fn hook_printf(name: &str, state: &str) -> String {
     format!(
         "printf '\\033]7701;%s;{name};{state}\\007' \"$PTYRA_REPORT\" > \"${{PTYRA_TTY:-/dev/tty}}\" 2>/dev/null || true"
     )
+}
+
+/// Hands a reply or question to the server. Skipped when `PTYRA_HOOK` is empty.
+pub fn hook_chat(agent: &str, kind: &str) -> String {
+    format!("[ -n \"$PTYRA_HOOK\" ] && \"$PTYRA_HOOK\" hook {agent} {kind} || true")
 }
 
 /// Claude Code settings that report its state (M44). Panes pass them with `--settings` (M57).
@@ -218,16 +241,23 @@ pub fn claude_settings() -> serde_json::Value {
         hook_printf("claude", "background"),
         hook_printf("claude", "done")
     );
+    let mut permission = on("blocked");
+    permission["hooks"].as_array_mut().expect("hooks").push(
+        json!({"type": "command", "command": hook_chat("claude", "question"), "timeout": 610}),
+    );
     json!({"hooks": {
         // Not on `compact`, which happens in the middle of a turn.
         "SessionStart": [when("startup|resume|clear", "idle")],
         "UserPromptSubmit": [on("working")],
         "PreToolUse": [on("working")],
         "PostToolUse": [on("working")],
-        "PermissionRequest": [on("blocked")],
+        "PermissionRequest": [permission],
         // Not idle_prompt or auth notices: those are not the agent waiting on the human.
         "Notification": [when("permission_prompt,elicitation_dialog,elicitation_url_dialog", "blocked")],
-        "Stop": [{"hooks": [{"type": "command", "command": stop}]}],
+        "Stop": [{"hooks": [
+            {"type": "command", "command": stop},
+            {"type": "command", "command": hook_chat("claude", "reply")},
+        ]}],
         "SessionEnd": [on("clear")],
     }})
 }
@@ -246,6 +276,17 @@ pub fn codex_hooks() -> serde_json::Value {
     let run = |script: String| {
         let command = format!("sh -c '{}'", script.replace('\'', "'\\''"));
         json!([{"hooks": [{"type": "command", "command": command}]}])
+    };
+    let with_chat = |mut groups: serde_json::Value, kind: &str| {
+        let command = format!(
+            "sh -c '{}'",
+            hook_chat("codex", kind).replace('\'', "'\\''")
+        );
+        groups[0]["hooks"]
+            .as_array_mut()
+            .expect("hooks")
+            .push(json!({"type": "command", "command": command}));
+        groups
     };
     let on = |state: &str| run(hook_printf("codex", state));
     // Codex asks no permission for a question, so the tool is the only sign of one. Quotes
@@ -270,8 +311,8 @@ pub fn codex_hooks() -> serde_json::Value {
         "UserPromptSubmit": on("working"),
         "PreToolUse": unless("request_user_input"),
         "PostToolUse": unless("request_user_input_async\""),
-        "PermissionRequest": on("blocked"),
-        "Stop": stop,
+        "PermissionRequest": with_chat(on("blocked"), "alert"),
+        "Stop": with_chat(stop, "reply"),
         "Interrupt": on("idle"),
         "SessionEnd": on("clear"),
     })
@@ -286,8 +327,22 @@ pub fn codex_config() -> String {
         .into_iter()
         .flatten()
         .map(|(event, groups)| {
-            let command = &groups[0]["hooks"][0]["command"];
-            format!(r#"{event}=[{{hooks=[{{type="command",command={command}}}]}}]"#)
+            let listed = groups[0]["hooks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|hook| {
+                    let command = &hook["command"];
+                    match hook.get("timeout") {
+                        Some(timeout) => {
+                            format!(r#"{{type="command",command={command},timeout={timeout}}}"#)
+                        }
+                        None => format!(r#"{{type="command",command={command}}}"#),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(r#"{event}=[{{hooks=[{listed}]}}]"#)
         })
         .collect();
     format!("hooks={{{}}}", events.join(","))
@@ -296,6 +351,13 @@ pub fn codex_config() -> String {
 /// Grok hooks that report its state, for `~/.grok/hooks/ptyra.json`. Grok takes none for one run.
 pub fn grok_hooks() -> serde_json::Value {
     let on = |state: &str| json!([{"hooks": [{"type": "command", "command": hook_printf("grok", state)}]}]);
+    let with_chat = |mut groups: serde_json::Value, kind: &str| {
+        groups[0]["hooks"]
+            .as_array_mut()
+            .expect("hooks")
+            .push(json!({"type": "command", "command": hook_chat("grok", kind)}));
+        groups
+    };
     json!({"hooks": {
         "SessionStart": on("idle"),
         "UserPromptSubmit": on("working"),
@@ -304,9 +366,9 @@ pub fn grok_hooks() -> serde_json::Value {
         "PostToolUseFailure": on("working"),
         "Notification": [{
             "matcher": "permission_prompt|elicitation_dialog",
-            "hooks": on("blocked")[0]["hooks"],
+            "hooks": with_chat(on("blocked"), "alert")[0]["hooks"],
         }],
-        "Stop": on("done"),
+        "Stop": with_chat(on("done"), "reply"),
         "StopFailure": on("done"),
         "StopCancelled": on("idle"),
         "SessionEnd": on("clear"),

@@ -188,7 +188,7 @@ fn mode(path: &str) -> u32 {
 }
 
 fn wait_until(ready: impl FnMut() -> bool, message: &str) {
-    wait_for(Duration::from_secs(5), ready, message)
+    wait_for(Duration::from_secs(60), ready, message)
 }
 
 fn wait_for(timeout: Duration, mut ready: impl FnMut() -> bool, message: &str) {

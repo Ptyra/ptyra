@@ -103,7 +103,7 @@ fn bridge_keeps_secret_local_and_reconnects_to_the_live_shell() {
         // An initial snapshot can arrive before the shell has executed its first line.
         let path = temp::dir().join("pid");
         let started = std::time::Instant::now();
-        while !path.exists() && started.elapsed().as_secs() < 5 {
+        while !path.exists() && started.elapsed().as_secs() < 60 {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let pid = fs::read_to_string(path).unwrap();

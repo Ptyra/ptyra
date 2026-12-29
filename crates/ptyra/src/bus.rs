@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -139,6 +139,11 @@ pub struct Bus {
     account: Option<String>,
     /// Panes whose program has echo off for line input, read from the PTY each loop.
     secret: HashSet<String>,
+    /// Panes whose shell, not a program it runs, reads the terminal (M65).
+    /// The program (pid, start time) that reads each pane's terminal, and the one that did
+    /// when its agent last reported.
+    front: HashMap<String, (i32, u64)>,
+    agent_front: HashMap<String, (i32, u64)>,
     /// Each pane's (alternate screen, mouse tracking), read from its emulator each loop.
     flags: HashMap<String, (bool, bool)>,
     /// Each open pane's Kitty image side table, read from its emulator each loop.
@@ -161,6 +166,19 @@ pub struct Bus {
     ext_jobs: Vec<ExtCmd>,
     look: crate::look::Look,
     repaint: bool,
+    /// The next write is a chat paste (M65).
+    chat_mark: bool,
+    /// Pasted panes and when each gets its Enter.
+    chat_enters: Vec<(String, Instant)>,
+    /// Open and recently decided chat questions. Text stays in memory (M65).
+    questions: Vec<ChatQuestion>,
+}
+
+struct ChatQuestion {
+    id: String,
+    pane: String,
+    decision: Option<String>,
+    opened: Instant,
 }
 
 #[derive(Clone, Debug)]
@@ -242,6 +260,8 @@ impl Bus {
             restored: HashMap::new(),
             account: None,
             secret: HashSet::new(),
+            front: HashMap::new(),
+            agent_front: HashMap::new(),
             flags: HashMap::new(),
             images: HashMap::new(),
             vt: HashMap::new(),
@@ -258,6 +278,9 @@ impl Bus {
             ext_jobs: Vec::new(),
             look: crate::look::Look::default(),
             repaint: false,
+            chat_mark: false,
+            chat_enters: Vec::new(),
+            questions: Vec::new(),
         }
     }
 
@@ -374,6 +397,7 @@ impl Bus {
         if had {
             self.push("occupants", json!({"pane": pane, "agent": Value::Null}));
         }
+        self.close_questions(pane);
         self.layout.close(pane);
         self.advance_primary(pane);
     }
@@ -384,10 +408,19 @@ impl Bus {
             return;
         };
         let before = live.agent_pair();
+        let state = crate::report::parse(body).map(|(_, _, state)| state.to_string());
         if let Some(name) = live.apply_report(body) {
             self.layout.remember(pane, &name, now_seconds());
             let after = live.agent_pair();
+            match self.front.get(pane) {
+                Some(front) => self.agent_front.insert(pane.to_string(), *front),
+                None => self.agent_front.remove(pane),
+            };
             self.note_agent(pane, before, after);
+            // The PermissionRequest report is `blocked` and may arrive after the question.
+            if state.as_deref() != Some("blocked") {
+                self.close_questions(pane);
+            }
         }
     }
 
@@ -625,6 +658,13 @@ impl Bus {
         }
     }
 
+    pub fn note_front(&mut self, pane: &str, front: Option<(i32, u64)>) {
+        match front {
+            Some(front) => self.front.insert(pane.to_string(), front),
+            None => self.front.remove(pane),
+        };
+    }
+
     pub fn note_secret(&mut self, pane: &str, on: bool) {
         if on {
             self.secret.insert(pane.to_string());
@@ -760,6 +800,15 @@ impl Bus {
                 env.insert(name.to_string(), value);
             }
         }
+        if self
+            .layout
+            .record(pane)
+            .is_some_and(|record| record.ssh.is_none())
+        {
+            if let Ok(exe) = std::env::current_exe() {
+                env.insert("PTYRA_HOOK".to_string(), exe.to_string_lossy().into_owned());
+            }
+        }
         env
     }
 
@@ -809,7 +858,11 @@ impl Bus {
         if moved {
             self.broadcast_layout();
         }
+        let cleared = before.is_some() && after.is_none();
         self.note_agent(pane, before, after);
+        if cleared {
+            self.close_questions(pane);
+        }
         for row in changed {
             let failed = row.get("state").and_then(|state| state.as_str()) == Some("finished")
                 && row
@@ -1155,6 +1208,258 @@ impl Bus {
         rpc_ok(id, json!({"client": client, "scroll": target}))
     }
 
+    /// True once after a chat paste, so the write is marked `chat` in the log.
+    pub fn take_chat_mark(&mut self) -> bool {
+        std::mem::take(&mut self.chat_mark)
+    }
+
+    pub fn chat_enter_at(&self) -> Option<Instant> {
+        self.chat_enters.iter().map(|(_, at)| *at).min()
+    }
+
+    /// Panes whose paste is due its Enter. A pane whose agent has since left gets none.
+    pub fn due_chat_enters(&mut self) -> Vec<String> {
+        let now = Instant::now();
+        let (due, later) = std::mem::take(&mut self.chat_enters)
+            .into_iter()
+            .partition(|(_, at)| *at <= now);
+        self.chat_enters = later;
+        let due: Vec<(String, Instant)> = due;
+        let ready: Vec<String> = due
+            .into_iter()
+            .map(|(pane, _)| pane)
+            .filter(|pane| self.chat_state(pane).is_ok())
+            .collect();
+        for pane in &ready {
+            if let Some(live) = self.lives.get_mut(pane) {
+                live.note_chat();
+            }
+        }
+        ready
+    }
+
+    /// Whether an idle agent reads this pane's terminal, or the refusal to give.
+    fn chat_state(&self, pane: &str) -> Result<(), &'static str> {
+        let live = self.lives.get(pane).ok_or("Rejected")?;
+        // An agent that was killed reports nothing, so its last report may outlive it. What
+        // reads the terminal must still be the very process that did at that report.
+        let front = self.front.get(pane);
+        if !live.command_running() || front.is_none() || front != self.agent_front.get(pane) {
+            return Err("NoAgent");
+        }
+        match live.agent_pair().as_ref().map(|(_, state)| state.as_str()) {
+            Some("idle") | Some("done") => Ok(()),
+            Some("working") | Some("background") => Err("Busy"),
+            Some("blocked") => Err("Asking"),
+            _ => Err("NoAgent"),
+        }
+    }
+
+    fn agent_send_ok(&self) -> bool {
+        let Some(name) = self.origin_fd3.as_deref() else {
+            return false;
+        };
+        if !self.extension_enabled(name) {
+            return false;
+        }
+        crate::extensions::read_manifest(&crate::extensions::installed_dir(&self.state_dir, name))
+            .is_ok_and(|manifest| manifest.agent_send)
+    }
+
+    /// `pane.remote { pane, on, client, token }`: a view turns chat on or off for one pane.
+    fn set_pane_remote(&mut self, id: &Value, params: &Value) -> String {
+        let pane = params.get("pane").and_then(Value::as_str).unwrap_or("");
+        let on = params.get("on").and_then(Value::as_bool).unwrap_or(false);
+        if !self.layout.set_remote(pane, on) {
+            return rpc_error(id, "Rejected");
+        }
+        if !on {
+            self.close_questions(pane);
+            self.events
+                .retain(|e| e.kind != "agents" || e.body["pane"].as_str() != Some(pane));
+        }
+        let layout = self.broadcast_layout();
+        rpc_ok(id, json!({"pane": pane, "on": on, "layout": layout}))
+    }
+
+    /// `agent.send { pane, text }`: type one message into an idle agent, or write nothing.
+    fn agent_send(&mut self, id: &Value, params: &Value) -> (String, Vec<u8>) {
+        if !self.agent_send_ok() {
+            return (rpc_error(id, "Rejected"), Vec::new());
+        }
+        let pane = params.get("pane").and_then(Value::as_str).unwrap_or("");
+        let text = params.get("text").and_then(Value::as_str).unwrap_or("");
+        let Some(cleaned) = crate::report::message_text(text) else {
+            return (rpc_error(id, "Text"), Vec::new());
+        };
+        if !self.lives.contains_key(pane) {
+            return (rpc_error(id, "Rejected"), Vec::new());
+        }
+        if !self.layout.remote(pane) {
+            return (rpc_error(id, "Off"), Vec::new());
+        }
+        let secret = self.secret.contains(pane);
+        if let Err(refusal) = self.chat_state(pane) {
+            return (rpc_error(id, refusal), Vec::new());
+        }
+        if self.chat_enters.iter().any(|(waiting, _)| waiting == pane) {
+            return (rpc_error(id, "Busy"), Vec::new());
+        }
+        let live = &self.lives[pane];
+        if live.lease_held() || live.asking() || secret {
+            return (rpc_error(id, "Held"), Vec::new());
+        }
+        if live.typed() {
+            return (rpc_error(id, "Typing"), Vec::new());
+        }
+        let mut bytes = b"\x1b[200~".to_vec();
+        bytes.extend(cleaned.as_bytes());
+        bytes.extend(b"\x1b[201~");
+        self.staged_pane = Some(pane.to_string());
+        self.chat_mark = true;
+        // Claude Code can drop an Enter that arrives in the same read as the paste.
+        let at = Instant::now() + Duration::from_millis(300);
+        self.chat_enters.push((pane.to_string(), at));
+        (rpc_ok(id, json!({"sent": true})), bytes)
+    }
+
+    fn pane_for_token(&self, token: &str) -> Option<String> {
+        if token.is_empty() {
+            return None;
+        }
+        self.lives
+            .iter()
+            .find_map(|(pane, live)| (live.report_token() == Some(token)).then(|| pane.clone()))
+    }
+
+    fn close_questions(&mut self, pane: &str) {
+        for question in &mut self.questions {
+            if question.pane == pane && question.decision.is_none() {
+                question.decision = Some("closed".into());
+            }
+        }
+    }
+
+    fn expire_questions(&mut self) {
+        for question in &mut self.questions {
+            if question.decision.is_none() && question.opened.elapsed() >= Duration::from_secs(600)
+            {
+                question.decision = Some("closed".into());
+            }
+        }
+    }
+
+    /// `agent.event { token, kind, tool?, text }`: a hook hands over a reply or question.
+    fn agent_event(&mut self, id: &Value, params: &Value) -> String {
+        let token = params.get("token").and_then(Value::as_str).unwrap_or("");
+        let Some(pane) = self.pane_for_token(token) else {
+            return rpc_error(id, "Rejected");
+        };
+        let kind = params.get("kind").and_then(Value::as_str).unwrap_or("");
+        if !matches!(kind, "reply" | "question" | "alert") {
+            return rpc_error(id, "Rejected");
+        }
+        if !self.layout.remote(&pane) {
+            return rpc_ok(id, json!({"id": Value::Null}));
+        }
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(12_000)
+            .collect::<String>();
+        if kind == "reply" && text.is_empty() {
+            return rpc_ok(id, json!({"id": Value::Null}));
+        }
+        let tool = params
+            .get("tool")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let Some(event_id) = crate::random_hex(8) else {
+            return rpc_error(id, "Rejected");
+        };
+        if kind == "question" {
+            self.close_questions(&pane);
+            // A hook gives up after 10 minutes, so an older question has no reader.
+            self.questions
+                .retain(|question| question.opened.elapsed() < Duration::from_secs(660));
+            self.questions.push(ChatQuestion {
+                id: event_id.clone(),
+                pane: pane.clone(),
+                decision: None,
+                opened: Instant::now(),
+            });
+        }
+        let name = self
+            .lives
+            .get(&pane)
+            .and_then(|live| live.agent_pair())
+            .map(|(name, _)| name)
+            .unwrap_or_default();
+        let mut body =
+            json!({"kind": kind, "id": event_id, "pane": pane, "name": name, "text": text});
+        if !tool.is_empty() {
+            body["tool"] = json!(tool);
+        }
+        self.push("agents", body);
+        // Replies can be long and private: keep only the latest in memory.
+        let kept = self.events.iter().filter(|e| e.kind == "agents").count();
+        if kept > 64 {
+            let oldest = self.events.iter().position(|e| e.kind == "agents");
+            self.events.remove(oldest.expect("an agents event"));
+        }
+        rpc_ok(id, json!({"id": event_id}))
+    }
+
+    /// `agent.decision { token, id }`: null, allow, deny, or closed.
+    fn agent_decision(&mut self, id: &Value, params: &Value) -> String {
+        self.expire_questions();
+        let token = params.get("token").and_then(Value::as_str).unwrap_or("");
+        let Some(pane) = self.pane_for_token(token) else {
+            return rpc_error(id, "Rejected");
+        };
+        let wanted = params.get("id").and_then(Value::as_str).unwrap_or("");
+        let Some(question) = self.questions.iter().find(|question| question.id == wanted) else {
+            return rpc_ok(id, json!({"decision": "closed"}));
+        };
+        if question.pane != pane {
+            return rpc_error(id, "Rejected");
+        }
+        match question.decision.as_deref() {
+            None => rpc_ok(id, json!({"decision": Value::Null})),
+            Some(decision) => rpc_ok(id, json!({"decision": decision})),
+        }
+    }
+
+    /// `agent.decide { id, allow }`: the first answer counts.
+    fn agent_decide(&mut self, id: &Value, params: &Value) -> String {
+        if !self.agent_send_ok() {
+            return rpc_error(id, "Rejected");
+        }
+        self.expire_questions();
+        let wanted = params.get("id").and_then(Value::as_str).unwrap_or("");
+        let allow = params
+            .get("allow")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let Some(question) = self
+            .questions
+            .iter_mut()
+            .find(|question| question.id == wanted)
+        else {
+            return rpc_error(id, "Rejected");
+        };
+        if question.decision.is_some() {
+            return rpc_error(id, "Rejected");
+        }
+        question.decision = Some(if allow { "allow" } else { "deny" }.into());
+        let pane = question.pane.clone();
+        self.note_answer(&pane, true);
+        rpc_ok(id, json!({"pane": pane}))
+    }
+
     /// `look.set { client, token, look }`: save the look and recolor every open pane.
     fn set_look(&mut self, id: &Value, params: &Value) -> String {
         let look: crate::look::Look =
@@ -1469,6 +1774,8 @@ impl Bus {
                 "occupants": occupants,
                 "progress": progress,
                 "agent": agent,
+                "remote": self.layout.remote(&info.id),
+                "from_chat": self.lives.get(&info.id).is_some_and(|live| live.last_from_chat()),
             }));
         }
         Value::Array(rows)
@@ -1588,6 +1895,7 @@ impl Bus {
                 | "view.answer"
                 | "view.appearance"
                 | "look.set"
+                | "pane.remote"
         ) {
             let Some(view) = self.view(&params) else {
                 return (rpc_error(&id, "Rejected"), Vec::new());
@@ -1639,11 +1947,32 @@ impl Bus {
                 self.handle_key_on(&pane, keys, alt, mouse)
             };
             if !bytes.is_empty() {
-                let answer = params["paste"].is_string() || crate::report::answers(keys);
-                self.note_answer(&pane, answer);
+                let paste = params["paste"].is_string();
+                if let Some(live) = self.lives.get_mut(&pane) {
+                    let blocked = live
+                        .agent_pair()
+                        .is_some_and(|(_, state)| state == "blocked");
+                    live.note_view_input(keys, paste, blocked);
+                }
+                self.note_answer(&pane, paste || crate::report::answers(keys));
             }
             self.staged_pane = Some(pane);
             return (rpc_ok(&id, json!({"wrote": bytes.len()})), bytes);
+        }
+        if method == "pane.remote" {
+            return (self.set_pane_remote(&id, &params), Vec::new());
+        }
+        if method == "agent.send" {
+            return self.agent_send(&id, &params);
+        }
+        if method == "agent.event" {
+            return (self.agent_event(&id, &params), Vec::new());
+        }
+        if method == "agent.decision" {
+            return (self.agent_decision(&id, &params), Vec::new());
+        }
+        if method == "agent.decide" {
+            return (self.agent_decide(&id, &params), Vec::new());
         }
         if method == "look.get" {
             return (rpc_ok(&id, json!(self.look)), Vec::new());
@@ -2077,7 +2406,7 @@ impl Bus {
                         .get(&pane.id)
                         .map(|live| live.agent_json())
                         .unwrap_or(Value::Null);
-                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "title": pane.title, "cwd": pane.cwd, "ssh": pane.ssh, "aborted": pane.aborted, "tiles": pane.tiles, "agent": agent})
+                    json!({"id": pane.id, "workspace": pane.workspace, "tab": pane.tab, "tab_title": pane.tab_title, "title": pane.title, "cwd": pane.cwd, "ssh": pane.ssh, "aborted": pane.aborted, "tiles": pane.tiles, "agent": agent, "remote": pane.remote})
                 })
                 .collect::<Vec<_>>())),
             "pane.create" => {
@@ -2327,8 +2656,11 @@ impl Bus {
             .unwrap_or("");
         if !matches!(
             filter,
-            "blocks" | "occupants" | "asks" | "notifications" | "layout" | "extensions"
+            "blocks" | "occupants" | "asks" | "notifications" | "layout" | "extensions" | "agents"
         ) {
+            return Err("Rejected");
+        }
+        if filter == "agents" && !self.agent_send_ok() {
             return Err("Rejected");
         }
         let cursor = self.events.last().map(|event| event.id).unwrap_or(0);

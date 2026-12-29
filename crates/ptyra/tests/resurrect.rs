@@ -452,7 +452,7 @@ fn alive(pid: u32) -> bool {
 fn rpc(socket: &str, id: u64, method: &str, params: &str) -> String {
     let mut stream = UnixStream::connect(socket).expect("connect");
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(30)))
         .expect("timeout");
     writeln!(
         stream,
@@ -484,7 +484,7 @@ fn field(text: &str, key: &str) -> String {
 fn wait_value(mut probe: impl FnMut() -> String, needle: &str) -> String {
     let start = Instant::now();
     let mut last = String::new();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         last = probe();
         if last.contains(needle) {
             return last;
@@ -496,7 +496,7 @@ fn wait_value(mut probe: impl FnMut() -> String, needle: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }

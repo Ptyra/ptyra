@@ -13,7 +13,7 @@ const repo = "https://github.com/Ptyra/ptyra";
 const today = new Date().toISOString().slice(0, 10);
 
 // Page order in the sidebar, llms.txt and llms-full.txt.
-const order = ["index", "desktop-app", "agents", "terminal", "api", "extensions", "faq"];
+const order = ["index", "desktop-app", "telegram", "agents", "terminal", "api", "extensions", "faq"];
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const slug = (s) => s.toLowerCase().replace(/<[^>]+>|&#39;/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

@@ -92,6 +92,12 @@ pub struct Live {
     report_token: Option<String>,
     agent: Option<(String, String)>,
     prompts: u64,
+    /// A view has typed since the last Enter (M65).
+    typed: bool,
+    /// The last message sent in this pane came from chat.
+    from_chat: bool,
+    /// The last key was a backslash, which turns Enter into a new line.
+    backslash: bool,
 }
 
 impl Default for Live {
@@ -126,6 +132,9 @@ impl Live {
             report_token: None,
             agent: None,
             prompts: 0,
+            typed: false,
+            from_chat: false,
+            backslash: false,
         }
     }
 
@@ -164,6 +173,10 @@ impl Live {
         self.agent = None;
     }
 
+    pub(crate) fn report_token(&self) -> Option<&str> {
+        self.report_token.as_deref()
+    }
+
     pub(crate) fn agent_json(&self) -> Value {
         match &self.agent {
             Some((name, state)) => json!({"name": name, "state": state}),
@@ -173,6 +186,47 @@ impl Live {
 
     pub(crate) fn agent_pair(&self) -> Option<(String, String)> {
         self.agent.clone()
+    }
+
+    pub(crate) fn command_running(&self) -> bool {
+        self.machine
+            .blocks()
+            .last()
+            .is_some_and(|block| block.state == "running")
+    }
+
+    pub(crate) fn lease_held(&self) -> bool {
+        self.gate.lease().is_some()
+    }
+
+    pub(crate) fn asking(&self) -> bool {
+        self.ask_is_open()
+    }
+
+    pub(crate) fn last_from_chat(&self) -> bool {
+        self.from_chat && self.agent.is_some()
+    }
+
+    pub(crate) fn note_chat(&mut self) {
+        self.from_chat = true;
+    }
+
+    pub(crate) fn typed(&self) -> bool {
+        self.typed
+    }
+
+    /// A view key or paste that wrote. Enter clears the hold. Answers to a blocked agent,
+    /// Escape, Tab, Shift+Tab, and paging do not set it. Up and Down do, and so do the keys
+    /// that only add a line: Option+Enter, Ctrl+J, and a backslash before Enter.
+    pub(crate) fn note_view_input(&mut self, keys: &str, paste: bool, blocked: bool) {
+        let enter = keys == "\x1b[13u" || (keys.ends_with('\r') && !keys.ends_with("\x1b\r"));
+        let line = std::mem::replace(&mut self.backslash, keys.ends_with('\\'));
+        if !paste && enter && !line && !keys.ends_with("\\\r") {
+            self.typed = false;
+            self.from_chat = false;
+        } else if !blocked && (paste || !ignores_typing(keys)) {
+            self.typed = true;
+        }
     }
 
     /// The agent's question was answered, so its state is unknown until it reports again.
@@ -208,6 +262,7 @@ impl Live {
     pub fn process_exited(&mut self) {
         self.machine.abort_live();
         self.agent = None;
+        self.typed = false;
     }
 
     /// The pane is gone. Live blocks abort, asks cancel, and the occupant is cleared.
@@ -226,6 +281,7 @@ impl Live {
         }
         self.pending.clear();
         self.agent = None;
+        self.typed = false;
     }
 
     pub fn drop_client(&mut self) {
@@ -1514,6 +1570,14 @@ impl Drop for Live {
             let _ = occupant.child.wait();
         }
     }
+}
+
+fn ignores_typing(keys: &str) -> bool {
+    keys == "\x1b"
+        || keys == "\t"
+        || keys == "\x1b[Z"
+        || keys.starts_with("\x1b[5~")
+        || keys.starts_with("\x1b[6~")
 }
 
 fn native_gate() -> Gate {

@@ -15,6 +15,7 @@ export function TileHeader({
   onClose,
   onTerminalKey,
   onGitHub,
+  onPhone,
   silentAgent,
 }: {
   onRename: (target: RenameTarget) => void;
@@ -28,6 +29,7 @@ export function TileHeader({
   onTerminalKey: (key: string) => void;
   onClose: () => void;
   onGitHub?: () => void;
+  onPhone?: () => void;
   /** An agent CLI is running here. Shown only while nothing has reported. */
   silentAgent?: string;
 }) {
@@ -58,6 +60,7 @@ export function TileHeader({
           {silentAgent}: no status
         </a>
       ) : null}
+      {pane?.from_chat && <small className="from-phone" title="The last message here came from your phone">from phone</small>}
       {pane?.labels?.map((label) =>
         label.url ? (
           <a key={label.extension} className="pane-ext-label" href={label.url} target="_blank" rel="noreferrer">
@@ -75,6 +78,17 @@ export function TileHeader({
       {onGitHub && (
         <button type="button" className="tile-btn github-open" title="Pull request, checks and issues"
           onMouseDown={event => event.preventDefault()} onClick={onGitHub}>GitHub</button>
+      )}
+      {onPhone && (
+        <button type="button" className={"tile-btn phone-open" + (pane?.remote ? " on" : "")}
+          aria-label="Chat from phone" aria-pressed={!!pane?.remote} disabled={!!pane?.ssh}
+          aria-description={pane?.ssh ? "Chat from your phone is not available for an ssh pane." : undefined}
+          title={pane?.ssh ? "Chat from your phone is not available for an ssh pane." : pane?.remote ? "Turn chat from your phone off" : "Turn chat from your phone on"}
+          onMouseDown={event => event.preventDefault()} onClick={onPhone}>
+          <svg aria-hidden="true" width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor">
+            <rect x="0.75" y="0.75" width="6.5" height="10.5" rx="1.5" /><path d="M3 9h2" />
+          </svg>{pane?.remote ? "On" : "Off"}
+        </button>
       )}
       <button
         type="button"

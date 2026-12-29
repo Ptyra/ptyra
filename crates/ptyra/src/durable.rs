@@ -75,6 +75,14 @@ impl Store {
         self.log.note_redacted(pane);
     }
 
+    /// Chat text typed into a pane. The bytes reach `pty_in`, marked `chat`.
+    pub fn chat_in(&mut self, pane: &str, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.log.note_chat(pane, self.log.in_len(), bytes.len());
+            self.log.append(Stream::In, bytes);
+        }
+    }
+
     /// A known idempotency key returns the stored block and writes nothing.
     pub fn replay(&self, line: &str) -> Option<String> {
         let value: Value = serde_json::from_str(line).ok()?;

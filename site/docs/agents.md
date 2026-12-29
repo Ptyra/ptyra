@@ -54,7 +54,9 @@ Claude Code reports `idle` when a session starts, `working` when you submit a pr
 
 When Claude replies, it reports `background` if it lists unfinished tasks and `done` otherwise. A dev server left running keeps the pane busy, but you still get a notification for the reply if you are looking elsewhere. When a task ends, Claude starts another turn on its own. Scheduled prompts do not count as running tasks.
 
-The hooks use shell commands and `cat`, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
+The hooks that report state use shell commands and `cat`, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
+
+Two more hooks hand Claude's reply and its permission questions to ptyra, for [chat from your phone](telegram.html). They do nothing unless you turned chat on for that pane.
 
 ## Codex
 

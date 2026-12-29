@@ -1338,6 +1338,27 @@ html.light :is(.github-issues button span, .dialog-back[data-testid="github"] h2
   .dialog-back[data-testid="github"] .dialog { min-width: 0; }
 }
 
+.dialog-back[data-testid="telegram"] .dialog,
+.dialog-back[data-testid="telegram-privacy"] .dialog { width: min(480px, calc(100vw - 24px)); box-sizing: border-box; }
+.dialog-back:is([data-testid="telegram"], [data-testid="telegram-privacy"]) h2 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 15px; }
+.dialog-back[data-testid="telegram"] h2 small { min-width: 0; overflow: hidden; color: #9ca9c2; font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.telegram-body { display: flex; flex-direction: column; gap: 9px; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+.dialog .telegram-body label { flex-direction: column; align-items: stretch; gap: 4px; }
+.telegram-body .search { width: 100%; min-width: 0; box-sizing: border-box; }
+.telegram-code { margin: 0; padding: 8px 10px; border-radius: 5px; background: #0d1323; color: #e8ecf4; font-size: 18px; letter-spacing: 0.12em; text-align: center; }
+.tile-btn.phone-open.on { background: #2f6fd1; color: #fff; }
+html.light .dialog-back[data-testid="telegram"] h2 small { color: #5b6475; }
+html.light .telegram-code { background: #f4f5f7; color: #1c1f26; }
+.tile-header .from-phone { flex: none; color: #9ca9c2; font-size: 11px; }
+html.light .tile-header .from-phone { color: #5b6475; }
+.tile-btn.phone-open svg { margin-right: 5px; vertical-align: -2px; }
+html.light .tile-btn.phone-open.on { background: #2f6fd1; color: #fff; }
+@media (width < 700px) {
+  .app .tile-btn.phone-open { display: block; flex: none; padding: 7px 10px; }
+  .dialog-back[data-testid="telegram"] .dialog,
+  .dialog-back[data-testid="telegram-privacy"] .dialog { min-width: 0; }
+}
+
 /* The names give way first, so every button stays on the header of a narrow tile. */
 .tile { container-type: inline-size; }
 .tile-header > :is(.tile-btn, .interrupt) { flex: none; }

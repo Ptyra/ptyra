@@ -119,6 +119,30 @@
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       }
+    },
+    {
+      "name": "telegram",
+      "version": "0.1.0",
+      "description": "Message the agents in your panes from one private Telegram chat.",
+      "kind": "service",
+      "platforms": {
+        "macos-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/telegram-macos-aarch64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/telegram-macos-x86_64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "linux-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/telegram-linux-aarch64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/telegram-linux-x86_64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      }
     }
   ]
 }

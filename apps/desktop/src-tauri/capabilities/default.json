@@ -35,6 +35,8 @@
     "allow-extension",
     "allow-extension-events",
     "allow-github",
+    "allow-telegram",
+    "allow-pane-remote",
     "allow-open-extension",
     "allow-rename",
     "allow-set-panels",

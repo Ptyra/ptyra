@@ -23,6 +23,8 @@ pub struct Manifest {
     pub methods: Vec<String>,
     /// The methods only a person's view may call (M56).
     pub view_methods: Vec<String>,
+    /// This extension may call `agent.send`, `agent.decide`, and the `agents` stream (M65).
+    pub agent_send: bool,
     pub platforms: Vec<String>,
     pub build: Vec<String>,
 }
@@ -142,6 +144,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         run,
         methods: string_list(value.get("methods")),
         view_methods: string_list(value.get("view_methods")),
+        agent_send: value.get("agent_send").and_then(Value::as_bool) == Some(true),
         platforms: string_list(value.get("platforms")),
         build: string_list(value.get("build")),
     })
@@ -501,6 +504,7 @@ pub fn core_method(method: &str) -> bool {
             | "model"
             | "view"
             | "extension"
+            | "agent"
     )
 }
 

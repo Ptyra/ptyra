@@ -62,9 +62,10 @@ fn main() -> ExitCode {
         Some("window") => extension_run("window", &args.collect::<Vec<_>>()),
         Some("report") => report_cli(args.collect()),
         Some("hooks") => hooks_cli(args.next().as_deref()),
+        Some("hook") => hook_cli(args.collect()),
         Some("extension") => extension_cli(args.collect()),
         Some(_) => {
-            eprintln!("usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|grok|opencode|extension ...]");
+            eprintln!("usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|grok|opencode|hook claude|codex|grok reply|question|alert|extension ...]");
             ExitCode::from(2)
         }
         None => {
@@ -101,6 +102,132 @@ fn report_cli(args: Vec<String>) -> ExitCode {
     let seq = format!("\x1b]7701;{};{};{}\x07", token, args[0], args[1]);
     let _ = tty.write_all(seq.as_bytes());
     ExitCode::SUCCESS
+}
+
+/// Reads one agent event and, for a Claude Code question, waits for a chat decision.
+/// Prints nothing unless there is a decision. Missing server or token: silent success.
+fn hook_cli(args: Vec<String>) -> ExitCode {
+    let agent = args.first().map(String::as_str).unwrap_or("");
+    let kind = args.get(1).map(String::as_str).unwrap_or("");
+    if !matches!(agent, "claude" | "codex" | "grok")
+        || !matches!(kind, "reply" | "question" | "alert")
+    {
+        return ExitCode::SUCCESS;
+    }
+    let token = env::var("PTYRA_REPORT").unwrap_or_default();
+    let socket = env::var("PTYRA_SOCKET").unwrap_or_default();
+    if token.is_empty() || socket.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    let mut stdin = String::new();
+    let _ = io::stdin().read_to_string(&mut stdin);
+    let event: serde_json::Value = serde_json::from_str(&stdin).unwrap_or(serde_json::json!({}));
+    let (tool, text) = if kind == "reply" {
+        let field = if agent == "grok" {
+            "lastAssistantMessage"
+        } else {
+            "last_assistant_message"
+        };
+        (
+            None,
+            event
+                .get(field)
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .chars()
+                .take(12_000)
+                .collect::<String>(),
+        )
+    } else {
+        let tool = event
+            .get("tool_name")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        let text = event
+            .get("tool_input")
+            .map(|input| match input["command"].as_str() {
+                // The person approves what they see, so the rest of the call is shown too.
+                Some(command) if tool == "Bash" => {
+                    let mut rest = input.clone();
+                    if let Some(rest) = rest.as_object_mut() {
+                        rest.remove("command");
+                    }
+                    match rest.as_object().is_some_and(|rest| !rest.is_empty()) {
+                        true => format!("{command}\n{rest}"),
+                        false => command.to_string(),
+                    }
+                }
+                _ => input.to_string(),
+            })
+            .unwrap_or_default();
+        (Some(tool), text)
+    };
+    if kind == "reply" && text.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    let mut params = serde_json::json!({"token": token, "kind": kind, "text": text});
+    if let Some(tool) = tool.filter(|tool| !tool.is_empty()) {
+        params["tool"] = serde_json::json!(tool);
+    }
+    let Some(reply) = hook_rpc(&socket, "agent.event", &params) else {
+        return ExitCode::SUCCESS;
+    };
+    if kind != "question" {
+        return ExitCode::SUCCESS;
+    }
+    let Some(id) = reply["result"]["id"].as_str().map(str::to_string) else {
+        return ExitCode::SUCCESS;
+    };
+    let deadline = Instant::now() + Duration::from_secs(600);
+    while Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(500));
+        let Some(decision) = hook_rpc(
+            &socket,
+            "agent.decision",
+            &serde_json::json!({"token": token, "id": id}),
+        ) else {
+            return ExitCode::SUCCESS;
+        };
+        match decision["result"]["decision"].as_str() {
+            Some("allow") => {
+                println!(
+                    "{}",
+                    serde_json::json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}})
+                );
+                return ExitCode::SUCCESS;
+            }
+            Some("deny") => {
+                println!(
+                    "{}",
+                    serde_json::json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from chat"}}})
+                );
+                return ExitCode::SUCCESS;
+            }
+            Some("closed") => return ExitCode::SUCCESS,
+            None if decision.get("error").is_some() => return ExitCode::SUCCESS,
+            _ => {}
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn hook_rpc(socket: &str, method: &str, params: &serde_json::Value) -> Option<serde_json::Value> {
+    let stream = UnixStream::connect(socket).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(1)))
+        .ok()?;
+    let mut writer = stream.try_clone().ok()?;
+    writeln!(
+        writer,
+        "{}",
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method": method, "params": params})
+    )
+    .ok()?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).ok()?;
+    serde_json::from_str(&line).ok()
 }
 
 /// Prints hook configuration the user pastes. Never writes agent settings.
@@ -460,7 +587,11 @@ fn serve() -> ExitCode {
                             pane.write_all(&typed);
                         }
                     }
-                    ptyra::OutEvent::Report(body) => bus.note_report(id, body),
+                    ptyra::OutEvent::Report(body) => {
+                        let front = panes.get(id).and_then(PtyPane::front);
+                        bus.note_front(id, front.and_then(peer::program_in));
+                        bus.note_report(id, body);
+                    }
                 }
             }
             bus.note_flags(id, pane_alt, pane_mouse);
@@ -602,12 +733,12 @@ fn serve() -> ExitCode {
                 Some(Ok(Wait::Ready(response))) => {
                     store.remember(&line, &response);
                     let write = bus.take_staged();
-                    send_input(&mut store, &mut panes, &bus, &write);
+                    send_input(&mut store, &mut panes, &mut bus, &write);
                     let _ = reply.send(response);
                 }
                 Some(Ok(Wait::Pending(wait))) => {
                     let write = bus.take_staged();
-                    send_input(&mut store, &mut panes, &bus, &write);
+                    send_input(&mut store, &mut panes, &mut bus, &write);
                     let deadline = Instant::now() + Duration::from_millis(wait.timeout_ms());
                     held.push(Held {
                         wait,
@@ -618,17 +749,21 @@ fn serve() -> ExitCode {
                 Some(Err(response)) => {
                     store.remember(&line, &response);
                     let write = bus.take_staged();
-                    send_input(&mut store, &mut panes, &bus, &write);
+                    send_input(&mut store, &mut panes, &mut bus, &write);
                     let _ = reply.send(response);
                 }
                 None => {
+                    // A chat message is checked against the terminal as it is now.
+                    if line.contains("agent.send") {
+                        note_terminals(&mut bus, &panes);
+                    }
                     let (response, write) = bus.call_from(&line, alt, mouse, || {
                         let live: Vec<i32> = panes.values().map(|p| p.pid() as i32).collect();
                         peer::outside(peer, &live, &inside, peer::info)
                     });
                     hub.follow_views(&bus, &mut seq);
                     store.remember(&line, &response);
-                    send_input(&mut store, &mut panes, &bus, &write);
+                    send_input(&mut store, &mut panes, &mut bus, &write);
                     let _ = reply.send(response);
                 }
             }
@@ -639,6 +774,16 @@ fn serve() -> ExitCode {
                 store.sync(id, &bus.take_dirty_blocks(id), at);
                 touched.insert(id.clone());
                 called = true;
+            }
+        }
+        // A chat paste gets its Enter once the agent has read it, if the agent is still there.
+        if bus.chat_enter_at().is_some_and(|at| at <= Instant::now()) {
+            note_terminals(&mut bus, &panes);
+            for id in bus.due_chat_enters() {
+                if let Some(pane) = panes.get_mut(&id) {
+                    store.chat_in(&id, b"\r");
+                    pane.write_all(b"\r");
+                }
             }
         }
         // Sleep until a wake, or the earliest thing that is due on a clock (M36).
@@ -660,7 +805,16 @@ fn serve() -> ExitCode {
                 .map(|held| held.deadline.saturating_duration_since(Instant::now()))
                 .min()
         };
-        wake.wait(timeout.into_iter().chain(restart_due).min());
+        let enter_due = bus
+            .chat_enter_at()
+            .map(|at| at.saturating_duration_since(Instant::now()));
+        wake.wait(
+            timeout
+                .into_iter()
+                .chain(restart_due)
+                .chain(enter_due)
+                .min(),
+        );
     }
     ExitCode::SUCCESS
 }
@@ -1133,14 +1287,23 @@ fn start_shell(
     PtyPane::start_woken(rows, cols.max(1), command, Some(Arc::clone(wake)))
 }
 
+/// Reads who holds each pane's terminal right now, for a chat message (M65).
+fn note_terminals(bus: &mut Bus, panes: &HashMap<String, PtyPane>) {
+    for (id, pane) in panes {
+        bus.note_secret(id, pane.secret_input());
+        bus.note_front(id, pane.front().and_then(peer::program_in));
+    }
+}
+
 /// Writes input to the target pane and logs it to `pty_in`, unless the pane has echo off.
 /// Then the bytes still reach the program, and the log gets only a redaction record.
 fn send_input(
     store: &mut durable::Store,
     panes: &mut HashMap<String, PtyPane>,
-    bus: &Bus,
+    bus: &mut Bus,
     bytes: &[u8],
 ) {
+    let chat = bus.take_chat_mark();
     if bytes.is_empty() {
         return;
     }
@@ -1151,6 +1314,8 @@ fn send_input(
     };
     if pane.secret_input() {
         store.redact_in(&target);
+    } else if chat {
+        store.chat_in(&target, bytes);
     } else {
         store.append_in(bytes);
     }
