@@ -430,7 +430,7 @@ fn spawn(home: &Path, state: &Path, socket: &str, bot: &Bot, store: &Path) -> Ch
             std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into()),
         )
         .env("HOME", home)
-        .env("SHELL", "/bin/zsh")
+        .env("SHELL", "/bin/bash")
         .env("PTYRA_SKIP_USER_RC", "1")
         .env("PTYRA_GRID_DIR", home)
         .env("PTYRA_SOCKET", socket)

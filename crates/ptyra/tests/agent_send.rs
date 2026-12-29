@@ -1323,7 +1323,7 @@ fn spawn_serve(
             std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into()),
         )
         .env("HOME", home)
-        .env("SHELL", "/bin/zsh")
+        .env("SHELL", "/bin/bash")
         .env("PTYRA_SKIP_USER_RC", "1")
         .env("PTYRA_GRID_DIR", temp::dir())
         .env("PTYRA_SOCKET", socket)
