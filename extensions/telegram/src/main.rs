@@ -1,21 +1,15 @@
-mod core;
 mod telegram;
 
-use crate::core::{Call, Core, In, Out, Pane, Step};
 use crate::telegram::{CallError, Incoming};
+use chat_core::{Call, Core, Hub, HubMsg, In, Out, Pane, Step, Style};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
-use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::io::{FromRawFd, RawFd};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-enum Wire {
-    Line(Value),
-    Gone,
+enum Extra {
     Poll {
         gen: u64,
         result: Result<Vec<Value>, CallError>,
@@ -27,6 +21,8 @@ enum Wire {
         kind: SendKind,
     },
 }
+
+type Wire = HubMsg<Extra>;
 
 #[derive(Clone)]
 enum SendKind {
@@ -54,88 +50,26 @@ struct Job {
 /// Which panes have chat on, each with the number of the turn-on it is in.
 type Turns = Arc<Mutex<HashMap<String, u64>>>;
 
-struct Hub {
-    writer: File,
-    inbox: Receiver<Wire>,
-    pending: VecDeque<Wire>,
-    calls: VecDeque<Value>,
-    next: u64,
-}
-
-impl Hub {
-    fn rpc(&mut self, method: &str, params: Value) -> Value {
-        self.next += 1;
-        let id = self.next;
-        let request = json!({"jsonrpc":"2.0","id": id, "method": method, "params": params});
-        let _ = writeln!(self.writer, "{request}");
-        let _ = self.writer.flush();
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(8) {
-            match self.inbox.recv_timeout(Duration::from_millis(50)) {
-                Ok(Wire::Gone) => std::process::exit(0),
-                Ok(Wire::Line(value)) if value.get("extension_call").is_some() => {
-                    self.calls.push_back(value);
-                }
-                Ok(Wire::Line(value)) => {
-                    if value.get("id") == Some(&json!(id)) {
-                        return value;
-                    }
-                }
-                Ok(other) => self.pending.push_back(other),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(_) => return Value::Null,
-            }
-        }
-        Value::Null
-    }
-
-    fn drain_calls(&mut self, state: &mut App) {
-        while let Some(call) = self.calls.pop_front() {
-            answer_call(self, state, call);
-        }
+fn drain_calls(hub: &mut Hub<Extra>, state: &mut App) {
+    for call in hub.take_calls() {
+        answer_call(hub, state, call);
     }
 }
 
 fn main() {
-    let fd: RawFd = std::env::var("PTYRA_EXTENSION_FD")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(3);
-    let file = unsafe { File::from_raw_fd(fd) };
-    let writer = file.try_clone().expect("fd 3");
-    let (tx, inbox) = mpsc::channel();
-    let reader_tx = tx.clone();
-    std::thread::spawn(move || {
-        let mut reader = BufReader::new(file);
-        let mut line = String::new();
-        loop {
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) | Err(_) => {
-                    let _ = reader_tx.send(Wire::Gone);
-                    break;
-                }
-                Ok(_) => {
-                    let value: Value = serde_json::from_str(line.trim()).unwrap_or(Value::Null);
-                    let _ = reader_tx.send(Wire::Line(value));
-                }
-            }
-        }
-    });
+    let (mut hub, tx) = Hub::<Extra>::open();
 
     let gen = Arc::new(AtomicU64::new(1));
     let turns = Turns::default();
     let send_tx = start_sender(tx.clone(), gen.clone(), turns.clone());
-    let mut hub = Hub {
-        writer,
-        inbox,
-        pending: VecDeque::new(),
-        calls: VecDeque::new(),
-        next: 1,
-    };
 
     let mut state = App {
-        core: Core::new(),
+        core: Core::new(Style {
+            chat: "telegram".into(),
+            prefix: "/",
+            say_cap: 4_096,
+            ask_cap: 4_096,
+        }),
         token: telegram::load_token(),
         bot: String::new(),
         error: String::new(),
@@ -160,7 +94,9 @@ fn main() {
     state.offset = saved["offset"].as_i64().unwrap_or(0);
     state.poll_offset.store(state.offset, Ordering::SeqCst);
     if let Some(id) = saved["paired"].as_i64() {
-        state.core.restore_paired(id);
+        state.core.restore_paired(id.to_string());
+    } else if let Some(id) = saved["paired"].as_str() {
+        state.core.restore_paired(id.to_string());
     }
     for (kept, field) in [("account", &mut state.account), ("bot", &mut state.bot)] {
         *field = saved[kept].as_str().unwrap_or("").to_string();
@@ -182,10 +118,10 @@ fn main() {
         "extension.register",
         json!({"name":"telegram","methods":["telegram.status","telegram.connect","telegram.forget"]}),
     );
-    hub.drain_calls(&mut state);
+    drain_calls(&mut hub, &mut state);
 
     loop {
-        while let Some(wire) = hub.pending.pop_front() {
+        while let Some(wire) = hub.pop_pending() {
             handle_wire(wire, &mut hub, &mut state);
         }
         let wait = if state.core.paired().is_some() || state.core.pairing() {
@@ -194,20 +130,20 @@ fn main() {
             None
         };
         let got = match wait {
-            Some(limit) => hub.inbox.recv_timeout(limit),
-            None => hub.inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(limit) => hub.recv_timeout(limit),
+            None => hub.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match got {
             Ok(wire) => handle_wire(wire, &mut hub, &mut state),
             Err(RecvTimeoutError::Timeout) => {}
             Err(_) => std::process::exit(0),
         }
-        while let Ok(wire) = hub.inbox.try_recv() {
+        while let Ok(wire) = hub.try_recv() {
             handle_wire(wire, &mut hub, &mut state);
         }
-        hub.drain_calls(&mut state);
+        drain_calls(&mut hub, &mut state);
         after_wake(&mut hub, &mut state);
-        hub.drain_calls(&mut state);
+        drain_calls(&mut hub, &mut state);
     }
 }
 
@@ -233,25 +169,25 @@ struct App {
     last_turn: u64,
 }
 
-fn handle_wire(wire: Wire, hub: &mut Hub, state: &mut App) {
+fn handle_wire(wire: Wire, hub: &mut Hub<Extra>, state: &mut App) {
     match wire {
-        Wire::Gone => std::process::exit(0),
-        Wire::Line(value) if value.get("extension_call").is_some() => {
+        HubMsg::Gone => std::process::exit(0),
+        HubMsg::Line(value) if value.get("extension_call").is_some() => {
             answer_call(hub, state, value);
         }
-        Wire::Line(_) => {}
-        Wire::Poll { gen, result } => {
+        HubMsg::Line(_) => {}
+        HubMsg::Extra(Extra::Poll { gen, result }) => {
             if gen != state.gen.load(Ordering::SeqCst) {
                 return;
             }
             on_poll(hub, state, result);
         }
-        Wire::Sent {
+        HubMsg::Extra(Extra::Sent {
             gen,
             pane,
             result,
             kind,
-        } => {
+        }) => {
             state.queued = state.queued.saturating_sub(1);
             if gen != state.gen.load(Ordering::SeqCst) {
                 return;
@@ -261,7 +197,7 @@ fn handle_wire(wire: Wire, hub: &mut Hub, state: &mut App) {
                     state.error.clear();
                     if matches!(kind, SendKind::Text | SendKind::Ask) {
                         if let Some(pane) = pane {
-                            state.core.remember(id, pane);
+                            state.core.remember(id.to_string(), pane);
                         }
                     }
                 }
@@ -272,7 +208,7 @@ fn handle_wire(wire: Wire, hub: &mut Hub, state: &mut App) {
     }
 }
 
-fn after_wake(hub: &mut Hub, state: &mut App) {
+fn after_wake(hub: &mut Hub<Extra>, state: &mut App) {
     let now = telegram::now_secs();
     if state.core.pairing() {
         let _ = state.core.tick(now);
@@ -316,7 +252,7 @@ fn after_wake(hub: &mut Hub, state: &mut App) {
     }
 }
 
-fn answer_call(hub: &mut Hub, state: &mut App, value: Value) {
+fn answer_call(hub: &mut Hub<Extra>, state: &mut App, value: Value) {
     let call = &value["extension_call"];
     let id = call.get("id").cloned().unwrap_or(Value::Null);
     let method = call["method"].as_str().unwrap_or("");
@@ -350,8 +286,7 @@ fn answer_call(hub: &mut Hub, state: &mut App, value: Value) {
         }
         _ => json!({"extension_reply":{"id": id, "error": "Rejected"}}),
     };
-    let _ = writeln!(hub.writer, "{reply}");
-    let _ = hub.writer.flush();
+    hub.reply(&reply);
 }
 
 fn shown_error(state: &App) -> Option<&str> {
@@ -442,7 +377,7 @@ fn persist_ok(state: &mut App) {
     }
 }
 
-fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>) {
+fn on_poll(hub: &mut Hub<Extra>, state: &mut App, result: Result<Vec<Value>, CallError>) {
     let updates = match result {
         Ok(updates) => {
             state.error.clear();
@@ -505,16 +440,17 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
                 name,
                 ..
             } => {
-                let before = state.core.paired();
+                let before = state.core.paired().map(str::to_string);
+                let from_id = from.to_string();
                 let step = state.core.message(
                     In::Text {
-                        from,
+                        from: from_id.clone(),
                         text,
-                        reply_to,
+                        reply_to: reply_to.map(|id| id.to_string()),
                     },
                     now,
                 );
-                if before.is_none() && state.core.paired() == Some(from) {
+                if before.is_none() && state.core.paired() == Some(from_id.as_str()) {
                     state.account = name;
                     state.code.clear();
                     let _ = persist(state);
@@ -538,7 +474,8 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
                 message_id,
                 ..
             } => {
-                if state.core.paired() != Some(from) {
+                let from_id = from.to_string();
+                if state.core.paired() != Some(from_id.as_str()) {
                     continue;
                 }
                 enqueue(
@@ -556,7 +493,14 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
                         turn: None,
                     },
                 );
-                let step = state.core.message(In::Tap { from, id, allow }, now);
+                let step = state.core.message(
+                    In::Tap {
+                        from: from.to_string(),
+                        id,
+                        allow,
+                    },
+                    now,
+                );
                 let decided = run_calls(hub, state, &step, now);
                 deliver(state, step);
                 if decided {
@@ -601,7 +545,7 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
         }
     }
     if state.first_poll && skipped > 0 {
-        if let Some(chat) = state.core.paired() {
+        if let Some(chat) = paired_chat(state) {
             enqueue_text(
                 state,
                 chat,
@@ -613,9 +557,17 @@ fn on_poll(hub: &mut Hub, state: &mut App, result: Result<Vec<Value>, CallError>
     state.first_poll = false;
 }
 
-fn refresh_panes(hub: &mut Hub, state: &mut App) {
+fn on_this_chat(pane: &Pane) -> bool {
+    pane.chat.as_deref() == Some("telegram")
+}
+
+fn paired_chat(state: &App) -> Option<i64> {
+    state.core.paired()?.parse().ok()
+}
+
+fn refresh_panes(hub: &mut Hub<Extra>, state: &mut App) {
     let listed = hub.rpc("pane.list", json!({}));
-    hub.drain_calls(state);
+    drain_calls(hub, state);
     // No answer is not an empty list.
     let Some(rows) = listed["result"].as_array() else {
         return;
@@ -627,13 +579,17 @@ fn refresh_panes(hub: &mut Hub, state: &mut App) {
             title: row["title"].as_str().map(str::to_string),
             agent: row["agent"]["name"].as_str().map(str::to_string),
             state: row["agent"]["state"].as_str().map(str::to_string),
-            remote: row["remote"].as_bool().unwrap_or(false),
+            chat: row["remote"].as_str().map(str::to_string),
             ssh: !row["ssh"].is_null(),
         })
         .collect();
     let mut turns = state.turns.lock().unwrap();
-    turns.retain(|id, _| panes.iter().any(|pane| pane.remote && pane.id == *id));
-    for pane in panes.iter().filter(|pane| pane.remote) {
+    turns.retain(|id, _| {
+        panes
+            .iter()
+            .any(|pane| on_this_chat(pane) && pane.id == *id)
+    });
+    for pane in panes.iter().filter(|pane| on_this_chat(pane)) {
         turns.entry(pane.id.clone()).or_insert_with(|| {
             state.last_turn += 1;
             state.last_turn
@@ -643,13 +599,16 @@ fn refresh_panes(hub: &mut Hub, state: &mut App) {
     state.core.set_panes(panes);
 }
 
-fn run_calls(hub: &mut Hub, state: &mut App, step: &Step, now: u64) -> bool {
+fn run_calls(hub: &mut Hub<Extra>, state: &mut App, step: &Step, now: u64) -> bool {
     let mut decided = false;
     for call in &step.calls {
         match call {
             Call::Send { pane, text } => {
-                let reply = hub.rpc("agent.send", json!({"pane": pane, "text": text}));
-                hub.drain_calls(state);
+                let reply = hub.rpc(
+                    "agent.send",
+                    json!({"pane": pane, "text": text, "to": "telegram"}),
+                );
+                drain_calls(hub, state);
                 if reply.get("error").is_some() {
                     let reason = reply["error"]["message"].as_str().unwrap_or("Rejected");
                     let held = state.core.send_result(pane, false, reason, now);
@@ -660,8 +619,11 @@ fn run_calls(hub: &mut Hub, state: &mut App, step: &Step, now: u64) -> bool {
                 }
             }
             Call::Decide { id, allow } => {
-                let reply = hub.rpc("agent.decide", json!({"id": id, "allow": allow}));
-                hub.drain_calls(state);
+                let reply = hub.rpc(
+                    "agent.decide",
+                    json!({"id": id, "allow": allow, "to": "telegram"}),
+                );
+                drain_calls(hub, state);
                 decided = reply.get("error").is_none();
             }
         }
@@ -674,7 +636,7 @@ fn deliver(state: &mut App, step: Step) {
 }
 
 fn deliver_turn(state: &mut App, step: Step, turn: Option<u64>) {
-    let Some(chat) = state.core.paired() else {
+    let Some(chat) = paired_chat(state) else {
         return;
     };
     if state.token.is_none() {
@@ -750,7 +712,11 @@ fn persist(state: &mut App) -> Result<(), String> {
         body["bot"] = json!(state.bot);
     }
     if let Some(id) = state.core.paired() {
-        body["paired"] = json!(id);
+        if let Ok(n) = id.parse::<i64>() {
+            body["paired"] = json!(n);
+        } else {
+            body["paired"] = json!(id);
+        }
         if !state.account.is_empty() {
             body["account"] = json!(state.account);
         }
@@ -789,10 +755,10 @@ fn start_poll(state: &App) {
                     backoff = 1;
                     let any = !updates.is_empty();
                     if tx
-                        .send(Wire::Poll {
+                        .send(HubMsg::Extra(Extra::Poll {
                             gen,
                             result: Ok(updates),
-                        })
+                        }))
                         .is_err()
                     {
                         break;
@@ -811,10 +777,10 @@ fn start_poll(state: &App) {
                         CallError::Retry(secs) => (*secs).min(60),
                         _ => backoff,
                     };
-                    let _ = tx.send(Wire::Poll {
+                    let _ = tx.send(HubMsg::Extra(Extra::Poll {
                         gen,
                         result: Err(err),
-                    });
+                    }));
                     std::thread::sleep(Duration::from_secs(wait.max(1)));
                     backoff = (backoff * 2).min(60);
                 }
@@ -838,12 +804,12 @@ fn start_sender(tx: Sender<Wire>, current: Arc<AtomicU64>, turns: Turns) -> Send
                             .as_ref()
                             .and_then(|pane| turns.lock().unwrap().get(pane).copied());
                 if off || current.load(Ordering::SeqCst) != job.gen {
-                    let _ = tx.send(Wire::Sent {
+                    let _ = tx.send(HubMsg::Extra(Extra::Sent {
                         gen: job.gen,
                         pane: None,
                         result: Ok(0),
                         kind: SendKind::Edit,
-                    });
+                    }));
                     break;
                 }
                 let result = match job.kind {
@@ -869,21 +835,21 @@ fn start_sender(tx: Sender<Wire>, current: Arc<AtomicU64>, turns: Turns) -> Send
                 match result {
                     Ok(id) => {
                         backoff = 1;
-                        let _ = tx.send(Wire::Sent {
+                        let _ = tx.send(HubMsg::Extra(Extra::Sent {
                             gen: job.gen,
                             pane: job.pane.clone(),
                             result: Ok(id),
                             kind: job.kind.clone(),
-                        });
+                        }));
                         break;
                     }
                     Err(CallError::Api(message)) => {
-                        let _ = tx.send(Wire::Sent {
+                        let _ = tx.send(HubMsg::Extra(Extra::Sent {
                             gen: job.gen,
                             pane: job.pane.clone(),
                             result: Err(CallError::Api(message)),
                             kind: job.kind.clone(),
-                        });
+                        }));
                         break;
                     }
                     Err(CallError::Retry(wait)) => {
