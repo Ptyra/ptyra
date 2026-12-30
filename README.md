@@ -8,11 +8,12 @@
 
 - **Agents report their own state.** ptyra never guesses it from the screen.
 - **Only a person can answer an agent's question.** A stray key or another script cannot.
-- **Shells outlive the window.** A background server owns them, so closing the app stops nothing.
+- **Shells outlive the window.** A background server owns them. If something is running when you quit, ptyra asks whether to keep it going.
+- **Your phone can reach a waiting agent** through a private Telegram or Slack chat.
 - **Each agent can have its own Git worktree**, so two can work on one repository.
 - **Scripts can drive everything** through a [local JSON-RPC socket](site/docs/api.md).
 
-The user docs are in [site/docs](site/docs/index.md): [desktop app](site/docs/desktop-app.md), [agent setup](site/docs/agents.md), [terminal and CLI](site/docs/terminal.md), [scripting API](site/docs/api.md), [extensions](site/docs/extensions.md) and the [FAQ](site/docs/faq.md).
+The user docs are in [site/docs](site/docs/index.md): [desktop app](site/docs/desktop-app.md), [agent setup](site/docs/agents.md), [terminal and CLI](site/docs/terminal.md), [scripting API](site/docs/api.md), [extensions](site/docs/extensions.md), [chat from Telegram](site/docs/telegram.md) and [Slack](site/docs/slack.md), and the [FAQ](site/docs/faq.md).
 
 ## Install
 
@@ -63,7 +64,11 @@ Click the workspace name in the navigator to rename it. Double-click a tab or cl
 
 ## Border colors
 
-Open Settings with the sliders button at the top right and choose Border colors. A profile sets one color for the navigator, one for history, and four for each pane position: free, busy, done, and needs attention. The Default profile uses a blue navigator, orange history, and green, yellow, purple, and red pane states. A pane turns yellow while a command or agent runs, purple for four seconds after a command succeeds (or until a `done` agent reports again), and red when it has an open question, an unseen failure, or a blocked agent. The pane border, the active pane's header line, its navigator dot, and Chat's accent follow that color. Create, rename, and switch profiles in Settings, then Save.
+Open Settings with the sliders button at the top right and choose Border colors. A profile sets one color for the navigator, one for history, and four for each pane position: free, busy, done, and needs attention. The Default profile uses a blue navigator, orange history, and green, yellow, purple, and red pane states. A pane turns yellow while a command or agent runs, purple for four seconds after a command succeeds (or until a `done` agent reports again), and red when it has an open question, an unseen failure, or a blocked agent. A pane whose agent has not reported yet stays green. The pane border, the active pane's header line, its navigator dot, and Chat's accent follow that color. Create, rename, and switch profiles in Settings, then Save.
+
+## Look
+
+Open Settings and choose Look to change the terminal colors, the font and the zsh prompt inside ptyra only. On a Mac you can import your iTerm colors. iTerm and your shell's own files stay as they are. See [Look](site/docs/desktop-app.md#look).
 
 ## Chat and panels
 
@@ -74,6 +79,8 @@ Chat follows the active pane. Terminal sends the text and Enter to that pane. Sh
 For a subscription, choose **Providers** at the top of Chat, select Claude Code, Codex or Grok, and choose **Sign in and open**. Complete the provider's verification in the new tab or its browser window. **Verify and open** checks an existing login before launching the CLI. The corresponding official CLI must be installed on your shell PATH. After signing in, choose Claude Code, ChatGPT · Codex or Grok under Subscriptions in Chat for a direct reply with the CLI’s default model. Each request waits up to about a minute. You can close the login tab. To use an interactive CLI, choose Terminal in its tab. Interactive sessions end when the server restarts.
 
 In Settings, choose AI providers and add a name, base URL and comma-separated model IDs. ptyra appends `/chat/completions` to the base URL. Use HTTPS or a loopback HTTP endpoint. ptyra stores keys in the macOS Keychain, Secret Service on Linux, or Windows Credential Manager. Use Forget key and Save to delete one. Changing a provider name or base URL requires reentering its key. Selecting a model sends the message to that provider. The reply stays in Chat. Shell output is included only when you add it yourself.
+
+The copy icon under a model's reply copies that reply. The one in a pane's header copies the latest finished reply from the agent in that pane.
 
 Drag over text in a pane to open a popup with Copy, Add to Chat, and Add to each agent on screen. Add to Chat puts the text in that pane's message box, and adding to an agent pastes it at the agent's prompt. Neither one presses Enter.
 
@@ -94,6 +101,12 @@ Inside a Git repository, choose **Pane > Split right in worktree** or **Split do
 A pane that received an authenticated agent report in the week before shutdown offers **Resume** or **Skip** at its first restored prompt. Typing dismisses the offer. Resume asks Claude Code, Codex, Grok or OpenCode for its latest session in that directory. The CLI chooses the session, so two panes in one directory can resume the same conversation.
 
 Claude Code and Codex report their state with no setup when you type `claude` or `codex` in a pane. Codex asks you to trust ptyra's hooks the first time. For OpenCode, save the output of `ptyra hooks opencode` as `.opencode/plugins/ptyra.js` with ptyra on PATH. For Grok, save the output of `ptyra hooks grok` as `~/.grok/hooks/ptyra.json`. Starting a CLI alone does not register a report.
+
+## Extensions
+
+The puzzle-piece button beside Settings installs optional features: the browser terminal, GitHub pull requests on your panes, [Telegram](site/docs/telegram.md), [Slack](site/docs/slack.md), the task board and more. See [Extensions](site/docs/extensions.md) for the list and for writing your own.
+
+With Telegram or Slack you can message the agent in a pane, read its reply, and answer Claude Code's permission questions from your phone. Every pane starts off. Only your own paired account is answered, and a message never reaches a shell.
 
 ## Browser terminal
 

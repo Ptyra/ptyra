@@ -1,10 +1,12 @@
-# Chat from your phone
+# Chat from Telegram
 
 > Message the agents in your open panes from one private Telegram chat, get their replies, and answer Claude Code's permission questions.
 
 You leave the computer and an agent finishes. From your phone you can give it the next task, read its reply, and allow or refuse a command. The message goes to the agent already running in the pane, so everything is there when you are back.
 
 Your computer must be on, awake and online, with ptyra's server running.
+
+This is not in the 0.1.6 download. It comes with the next release, or you can [build from source](./#build-from-source) now.
 
 ## Set it up
 
