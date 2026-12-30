@@ -719,7 +719,7 @@ impl Core {
         self.panes.iter().find(|pane| pane.id == id)
     }
 
-    fn label(&self, id: &str) -> String {
+    pub fn label(&self, id: &str) -> String {
         // A pane in another chat may have a new name, which belongs to that chat.
         if self
             .pane(id)

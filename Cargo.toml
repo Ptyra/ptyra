@@ -1,4 +1,4 @@
 [workspace]
 resolver = "2"
 members = ["crates/ptyra", "crates/desk-core", "crates/chat-core", "apps/desktop/src-tauri"]
-exclude = ["extensions/hello", "extensions/github", "extensions/browser", "extensions/tasks", "extensions/subagents", "extensions/telemetry", "extensions/window", "extensions/telegram"]
+exclude = ["extensions/hello", "extensions/github", "extensions/browser", "extensions/tasks", "extensions/subagents", "extensions/telemetry", "extensions/window", "extensions/telegram", "extensions/slack"]

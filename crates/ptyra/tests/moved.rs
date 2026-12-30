@@ -46,6 +46,7 @@ fn workspace_runs_every_extension_test() {
         "hello",
         "github",
         "telegram",
+        "slack",
         "browser",
         "tasks",
         "subagents",
