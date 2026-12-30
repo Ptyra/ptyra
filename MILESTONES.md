@@ -72,6 +72,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M63 Look | done | Settings changes terminal colors, font, and the zsh prompt inside ptyra only. |
 | M64 Quitting | done | Quitting the desktop app while something runs asks whether to keep the server running or stop it. |
 | M65 Telegram | done | The user messages the agents in their panes from a private Telegram chat and answers Claude Code's permission questions. |
+| M66 Slack | in progress | The same private chat in Slack, in several workspaces, with one chat chosen for each pane. |
 
 ## How to read this
 
