@@ -795,9 +795,9 @@ extension.enable      { client, token, name }
 extension.disable     { client, token, name }
 extension.reload      { client, token, name }
 extension.label       { pane, text, url? }                  # from an extension connection only
-pane.remote           { pane, on, client, token }           # a view's token (M65)
-agent.send            { pane, text }                        # extension with agent_send only (M65)
-agent.decide          { id, allow }                         # extension with agent_send only
+pane.remote           { pane, to, client, token }           # a view's token (M65)
+agent.send            { pane, text, to }                    # extension with agent_send only (M65)
+agent.decide          { id, allow, to }                     # extension with agent_send only
 agent.event           { token, kind, tool?, text }          # an agent's hook; kind reply, question or alert
 agent.decision        { token, id }                         # null, allow, deny or closed
 extension.ask         { pane, prompt, choices: [string] }    # registered extension, labels only
