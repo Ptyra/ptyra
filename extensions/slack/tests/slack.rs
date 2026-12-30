@@ -1962,6 +1962,37 @@ fn a_held_message_is_answered_in_its_thread() {
 }
 
 #[test]
+fn what_waits_is_not_sent_after_the_pane_changes_chat() {
+    let (slack, _store, server, pane, _capture) = ready();
+    // Slack asks for a pause, so what the agent says next waits.
+    let tries = || {
+        let calls = slack.calls();
+        calls.iter().filter(|c| *c == "chat.postMessage").count()
+    };
+    let before = tries();
+    slack.fail_posts(1, 3);
+    agent_event(&server, &pane, "reply", "waiting reply");
+    agent_event(&server, &pane, "question", "waiting question");
+    wait_until(|| tries() > before, "first try");
+    thread::sleep(Duration::from_millis(800));
+    server.turn_on(&pane, "slack/T222");
+    thread::sleep(Duration::from_millis(4500));
+    let texts = slack.texts().join("\n");
+    assert!(!texts.contains("waiting"), "{texts}");
+    // The queue is still alive.
+    slack.deliver(TEAM, im(USER, CHAN, "panes", &slack.next_ts(), None));
+    wait_until(
+        || {
+            slack
+                .texts()
+                .iter()
+                .any(|text| text.contains("Chat is off"))
+        },
+        "still answering",
+    );
+}
+
+#[test]
 fn an_idle_connection_writes_nothing() {
     let (_slack, _store, server, _pane, _capture) = ready();
     thread::sleep(Duration::from_millis(1500));
