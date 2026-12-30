@@ -1,6 +1,6 @@
 # Talk to your agents from Slack, with a chat for each pane
 
-Date: 2026-12-30. Status: waiting for the user's approval. M66. Builds on [the chat design](2026-12-28-chat-remote-design.md) (M65), whose rules for when a message is typed, replies, questions and safety all stay.
+Date: 2026-12-30. Status: approved by the user on 2026-12-30. M66. Builds on [the chat design](2026-12-28-chat-remote-design.md) (M65), whose rules for when a message is typed, replies, questions and safety all stay.
 
 ## Why
 
