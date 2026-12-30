@@ -720,6 +720,13 @@ impl Core {
     }
 
     fn label(&self, id: &str) -> String {
+        // A pane in another chat may have a new name, which belongs to that chat.
+        if self
+            .pane(id)
+            .is_some_and(|row| row.chat.is_some() && !self.here(row))
+        {
+            return "that pane".into();
+        }
         let Some(pane) = self.pane(id) else {
             return id.to_string();
         };
@@ -1864,6 +1871,29 @@ mod tests {
             "No pane called nosuch here.",
             "{missing:?}"
         );
+    }
+
+    #[test]
+    fn a_dropped_message_does_not_name_a_pane_that_left() {
+        for restarted in [false, true] {
+            let mut core = ready();
+            if restarted {
+                core.restore_held_ids(vec!["p1".into()]);
+            } else {
+                core.set_panes(vec![pane("p1", "IBAI", "working")]);
+                core.message(text("IBAI: wait"), NOW);
+            }
+            core.set_panes(vec![pane_in("p1", "secret-plan", "idle", "slack/T1")]);
+            let said = says_join(&core.tick(NOW + 1));
+            assert!(!said.is_empty(), "restarted {restarted}");
+            assert!(!said.contains("secret-plan"), "{said}");
+        }
+        let mut core = ready();
+        core.set_panes(vec![pane_in("p1", "secret-plan", "idle", "slack/T1")]);
+        for reason in ["Off", "NoAgent", "Busy", "Rejected"] {
+            let said = says_join(&core.send_result("p1", false, reason, NOW));
+            assert!(!said.contains("secret-plan"), "{reason} {said}");
+        }
     }
 
     /// The pane may have a new name by now, which belongs to its new chat.
