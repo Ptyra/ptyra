@@ -1366,7 +1366,9 @@ Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and pla
 
 ## M67 Copy an agent's reply
 
-Status: in progress. Asked for by the user on 2026-12-30 while M61 and M66 remain open. PRD section 7, "Copy an agent's reply (M67)". Tests are in `tests/agent_send.rs` and `web/src/app/CopyReply.test.tsx`.
+Status: done 2026-12-30. Asked for by the user on 2026-12-30 while M61 and M66 remain open. PRD section 7, "Copy an agent's reply (M67)". Tests are in `tests/agent_send.rs` and `web/src/app/CopyReply.test.tsx`.
+
+Proof (2026-12-30). The user's first try in the Mac app said Copy failed, because its WebKit refuses the clipboard API from a click. After the fix the user confirmed that both buttons work in the app. In the browser terminal, Chrome on a throwaway server clicked both: a 436-character pane reply with wrapped lines and non-ASCII text and a saved Chat reply each reached the clipboard exactly, and both buttons said Copied.
 
 - [x] Chat copies the exact model reply, never offers copy under the person's messages, and shows success and failure feedback.
 - [x] The pane header copies the whole latest reply with chat off, and hides the button when none is held.
@@ -1375,7 +1377,7 @@ Status: in progress. Asked for by the user on 2026-12-30 while M61 and M66 remai
 - [x] Only a view's token can read a reply. Its text is in no state file or copying event.
 - [x] In WebKit, both themes and a narrow header look right, and a click copies the exact text, also after a server fetch.
 - [x] With real Claude Code and Codex, the button appears after a reply, a new reply replaces it, and it goes when the agent exits.
-- [ ] Both buttons work in the installed desktop app and in the browser terminal.
+- [x] Both buttons work in the installed desktop app and in the browser terminal.
 - [x] Formatting, clippy, web tests and TypeScript pass.
 
 ## Complaint record
