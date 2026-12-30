@@ -50,6 +50,40 @@ describe("Extensions page", () => {
     expect(await screen.findByTestId("extension-detail")).toHaveTextContent("started");
   });
 
+  it("keeps saying why an install failed while the list refreshes", async () => {
+    let fail = (_: unknown) => {};
+    const row = {
+      name: "slack", version: "0.1.0", description: "Chat", kind: "service" as const, state: "not installed",
+      enabled: false, installed: false, methods: [], claimed: [], log: "",
+    };
+    const source = stubSource({
+      subscribe(listener) {
+        listener({
+          tree: [{ workspace: "local", tabs: [{ id: "t1", title: "1", panes: [{ id: "p1" }] }] }],
+          asks: [],
+          status: { lease: null, server: "running" },
+          shown: "p1",
+        });
+        return () => {};
+      },
+      async extensions() {
+        return { extensions: [row] };
+      },
+      extension: () => new Promise<void>((_, reject) => { fail = reject; }),
+    });
+    render(<App source={source} />);
+    await userEvent.click(screen.getByLabelText("Extensions"));
+    await userEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText("Working…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install" })).toBeDisabled();
+    // The desktop app rejects with a string.
+    fail("download failed");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not install slack: download failed");
+    await new Promise((done) => setTimeout(done, 700));
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not install slack: download failed");
+    expect(screen.getByRole("button", { name: "Install" })).toBeEnabled();
+  });
+
   it("updates from the extensions stream and warns before disabling the browser page", async () => {
     let state = "running";
     const source = stubSource({

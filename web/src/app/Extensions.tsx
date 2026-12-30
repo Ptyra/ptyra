@@ -4,6 +4,9 @@ import { Dialog } from "./Dialog.tsx";
 
 const serving = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
+// The desktop app rejects with a string.
+const said = (caught: unknown) => (caught instanceof Error ? caught.message : String(caught));
+
 export function Extensions({
   source,
   colors,
@@ -23,6 +26,9 @@ export function Extensions({
   const [open, setOpen] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kept apart from `error`, which the next listing clears.
+  const [failed, setFailed] = useState<{ name: string; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -75,22 +81,25 @@ export function Extensions({
         return;
       }
     }
+    setFailed(null);
+    setBusy(row.name);
     try {
-      setError(null);
       await source.extension?.(action, row.name);
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The extension change failed");
+      setFailed({ name: row.name, text: `Could not ${action} ${row.name}: ${said(caught)}` });
+    } finally {
+      setBusy(null);
     }
   }
 
   async function openView(row: ExtensionRow) {
+    setFailed(null);
     try {
-      setError(null);
       const started = await source.openExtension?.(row.name);
       setLink(started ?? null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not open the extension");
+      setFailed({ name: row.name, text: `Could not open ${row.name}: ${said(caught)}` });
     }
   }
 
@@ -127,27 +136,29 @@ export function Extensions({
               <span className="extension-state">{row.state}</span>
             </button>
             <p>{row.description}</p>
+            {busy === row.name && <p role="status">Working…</p>}
+            {failed?.name === row.name && <p role="alert" className="dialog-error">{failed.text}</p>}
             <div className="dialog-actions">
               {!row.installed && (
-                <button type="button" className="btn" onClick={() => void act("install", row)}>Install</button>
+                <button type="button" className="btn" disabled={!!busy} onClick={() => void act("install", row)}>Install</button>
               )}
               {row.installed && row.state === "update available" && (
-                <button type="button" className="btn" onClick={() => void act("install", row)}>Update</button>
+                <button type="button" className="btn" disabled={!!busy} onClick={() => void act("install", row)}>Update</button>
               )}
               {row.installed && !row.enabled && (
-                <button type="button" className="btn" onClick={() => void act("enable", row)}>Enable</button>
+                <button type="button" className="btn" disabled={!!busy} onClick={() => void act("enable", row)}>Enable</button>
               )}
               {row.installed && row.enabled && (
-                <button type="button" className="btn g" onClick={() => void act("disable", row)}>Disable</button>
+                <button type="button" className="btn g" disabled={!!busy} onClick={() => void act("disable", row)}>Disable</button>
               )}
               {row.installed && row.enabled && (
-                <button type="button" className="btn g" onClick={() => void act("reload", row)}>Reload</button>
+                <button type="button" className="btn g" disabled={!!busy} onClick={() => void act("reload", row)}>Reload</button>
               )}
               {row.installed && (
-                <button type="button" className="btn g" onClick={() => void act("uninstall", row)}>Uninstall</button>
+                <button type="button" className="btn g" disabled={!!busy} onClick={() => void act("uninstall", row)}>Uninstall</button>
               )}
               {row.installed && row.enabled && row.kind === "view" && !serving && (
-                <button type="button" className="btn" onClick={() => void openView(row)}>Open</button>
+                <button type="button" className="btn" disabled={!!busy} onClick={() => void openView(row)}>Open</button>
               )}
               {row.name === "telegram" && row.installed && row.enabled && onTelegram && (
                 <button type="button" className="btn" onClick={onTelegram}>Set up</button>
