@@ -122,7 +122,9 @@ fn merge_update(dst: &mut Update, src: Update) {
     if src.status.is_some() {
         dst.status = src.status;
         dst.editor = src.editor;
-    } else if src.editor.is_some() {
+    } else if src.editor.is_some() || src.shown.is_some() {
+        // Only the first pane's updates keep their status. `shown` marks a whole frame,
+        // so no text there means the prompt is gone.
         dst.editor = src.editor;
     }
     if src.scrollback_rows.is_some() {
@@ -1339,6 +1341,27 @@ mod tests {
         let mut panes: Vec<_> = got[1..].iter().map(|u| u.pane.as_deref()).collect();
         panes.sort();
         assert_eq!(panes, [Some("p1"), Some("p2")]);
+    }
+
+    /// Typed text belongs to the prompt. The saved copy drops it once the command runs,
+    /// also for a pane whose updates carry no status.
+    #[test]
+    fn a_saved_pane_forgets_the_typed_line_once_it_runs() {
+        let mut saved = Update::default();
+        for editor in [Some("claude"), None] {
+            let update = Update {
+                shown: Some("p2".into()),
+                editor: editor.map(Into::into),
+                status: Some(Status {
+                    lease: None,
+                    server: "running".into(),
+                    message: None,
+                }),
+                ..Update::default()
+            };
+            merge_update(&mut saved, tag_update(false, update));
+            assert_eq!(saved.editor.as_deref(), editor);
+        }
     }
 
     struct FakeTile {
