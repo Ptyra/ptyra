@@ -1,3 +1,4 @@
+import { copyText } from "./CopyReply.tsx";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { Borders, ExtensionRow, PtyraSource } from "../source.ts";
 import { Dialog } from "./Dialog.tsx";
@@ -179,7 +180,7 @@ export function Extensions({
       {link && (
         <p className="extension-link">
           <a href={link.trim().split(" ").at(-1)}>{link.trim()}</a>
-          <button type="button" className="btn" onClick={() => void navigator.clipboard.writeText(link.trim().split(" ").at(-1) ?? "")}>
+          <button type="button" className="btn" onClick={() => copyText(link.trim().split(" ").at(-1) ?? "")}>
             Copy
           </button>
         </p>

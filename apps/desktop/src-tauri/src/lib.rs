@@ -952,6 +952,11 @@ fn slack(
 }
 
 #[tauri::command]
+fn pane_reply(pane: String, state: State<AppState>) -> Result<String, String> {
+    state.with_any(|session| session.pane_reply(&pane).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
 fn pane_remote(pane: String, to: Option<String>, state: State<AppState>) -> Result<(), String> {
     state.with_any(|session| {
         session
@@ -1239,6 +1244,7 @@ pub fn run() {
             telegram,
             slack,
             pane_remote,
+            pane_reply,
             open_extension,
             get_panels,
             set_panels,

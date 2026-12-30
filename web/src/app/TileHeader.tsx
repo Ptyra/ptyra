@@ -3,6 +3,7 @@ import type { RenameTarget } from "./RenameDialog.tsx";
 import type { TreePane } from "../source.ts";
 import { displayAgent, paneWhere, SPLIT_FULL } from "./tiles.ts";
 import { stateClass, visibleState } from "./state.ts";
+import { CopyReply } from "./CopyReply.tsx";
 import { ChatMenu, type ChatChoice } from "./ChatMenu.tsx";
 
 export function TileHeader({
@@ -17,6 +18,7 @@ export function TileHeader({
   onClose,
   onTerminalKey,
   onGitHub,
+  getReply,
   onPhone,
   chats,
   silentAgent,
@@ -32,6 +34,7 @@ export function TileHeader({
   onTerminalKey: (key: string) => void;
   onClose: () => void;
   onGitHub?: () => void;
+  getReply?: () => Promise<string>;
   onPhone?: (to: string | null) => void;
   chats?: ChatChoice[];
   /** An agent CLI is running here. Shown only while nothing has reported. */
@@ -103,6 +106,7 @@ export function TileHeader({
         onMouseDown={event => event.preventDefault()} onClick={() => onTerminalKey("\x03")}>Ctrl+C</button>
       <button type="button" className="interrupt" aria-label="Return"
         onMouseDown={event => event.preventDefault()} onClick={() => onTerminalKey("\r")}>Return</button>
+      {pane?.reply && getReply && <CopyReply key={shown} text={getReply} />}
       {onGitHub && (
         <button type="button" className="tile-btn github-open" title="Pull request, checks and issues"
           onMouseDown={event => event.preventDefault()} onClick={onGitHub}>GitHub</button>

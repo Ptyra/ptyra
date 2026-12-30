@@ -288,6 +288,15 @@ impl Session {
             Ok(())
         })
     }
+    /// The latest complete reply, available only to a view (M67).
+    pub fn pane_reply(&self, pane: &str) -> Result<String> {
+        let reply = self.view("pane.reply", json!({"pane": pane}))?;
+        Ok(reply["text"]
+            .as_str()
+            .ok_or_else(|| Error::other("Missing reply text"))?
+            .to_string())
+    }
+
     /// A view sets the one chat a pane talks to, or none (M65, M66).
     pub fn pane_remote(&self, pane: &str, to: Option<&str>) -> Result<()> {
         self.view("pane.remote", json!({"pane": pane, "to": to}))?;
@@ -599,6 +608,8 @@ fn read_frames(
                             state: agent["state"].as_str().unwrap_or("unknown").into(),
                         })
                     });
+                let reply =
+                    items(&frame["tree"]).any(|row| row["id"] == id && row["reply"] == true);
                 panes.push(Pane {
                     title: p["title"].as_str().map(str::to_owned),
                     id,
@@ -613,6 +624,7 @@ fn read_frames(
                     ssh: p["ssh"].as_str().map(str::to_owned),
                     remote: chat_name(&p["remote"]),
                     from_chat: p["from_chat"].as_bool().unwrap_or(false),
+                    reply,
                     labels: serde_json::from_value(p["labels"].clone()).unwrap_or_default(),
                 });
             }

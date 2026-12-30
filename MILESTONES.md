@@ -73,6 +73,7 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M64 Quitting | done | Quitting the desktop app while something runs asks whether to keep the server running or stop it. |
 | M65 Telegram | done | The user messages the agents in their panes from a private Telegram chat and answers Claude Code's permission questions. |
 | M66 Slack | in progress | The same private chat in Slack, in several workspaces, with one chat chosen for each pane. |
+| M67 Copy an agent's reply | in progress | Copy a model reply from Chat or the latest complete agent reply from its pane header. |
 
 ## How to read this
 
@@ -1362,6 +1363,20 @@ Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and pla
 - [ ] A dropped connection and a sleep of under 5 minutes lose nothing and type nothing twice.
 - [x] A saved M65 switch comes back as Telegram. M65's checks still pass.
 - [x] No token, reply or question text is in a log or state file.
+
+## M67 Copy an agent's reply
+
+Status: in progress. Asked for by the user on 2026-12-30 while M61 and M66 remain open. PRD section 7, "Copy an agent's reply (M67)". Tests are in `tests/agent_send.rs` and `web/src/app/CopyReply.test.tsx`.
+
+- [x] Chat copies the exact model reply, never offers copy under the person's messages, and shows success and failure feedback.
+- [x] The pane header copies the whole latest reply with chat off, and hides the button when none is held.
+- [x] Replies replace earlier replies, empty replies change nothing, and agent exit, process exit and pane close drop them.
+- [x] The hook and server preserve replies through 200,000 characters; longer replies keep nothing. Chat events still stop at 12,000.
+- [x] Only a view's token can read a reply. Its text is in no state file or copying event.
+- [x] In WebKit, both themes and a narrow header look right, and a click copies the exact text, also after a server fetch.
+- [x] With real Claude Code and Codex, the button appears after a reply, a new reply replaces it, and it goes when the agent exits.
+- [ ] Both buttons work in the installed desktop app and in the browser terminal.
+- [x] Formatting, clippy, web tests and TypeScript pass.
 
 ## Complaint record
 

@@ -115,6 +115,7 @@ export function Tiles({
             onMouseDown={() => onFocus(slot, shown)}
           >
             <TileHeader
+              getReply={source.paneReply ? () => source.paneReply!(shown) : undefined}
               silentAgent={agentIn?.(shown)}
               onTerminalKey={key => { if (!blocked) void source.sendKeys(shown, key); }}
               onRename={onRename}

@@ -240,7 +240,14 @@ A refused request never writes anything to the pane.
 | `look.get` | | The saved terminal colors and prompt style |
 | `look.set` | `client`, `token`, `look` | Save the look. Needs a view's token. A bad look is `Invalid look` and changes nothing |
 | `pane.remote` | `pane`, `to`, `client`, `token` | Pick the [chat](telegram.html) a pane talks to: `telegram`, `slack/<team id>`, or `null` for off. Needs a view's token |
+| `pane.reply` | `pane`, `client`, `token` | Return `{ text }` for the latest complete agent reply, or `NoReply`. Needs a view's token; other callers get `Rejected` |
 | `agent.send` | `pane`, `text`, `to` | Give a pane's idle agent a message from the chat `to`, which must be the pane's chat. Only for an enabled extension with `"agent_send": true` in its manifest, on its own connection |
 | `agent.decide` | `id`, `allow`, `to` | Answer Claude Code's permission question. Same rule as `agent.send` |
 
 An `idempotency_key` makes a retried `block.run` safe: the same key returns the first run's block and types nothing again.
+
+## Copy an agent's reply
+
+The `view.frame` tree carries `reply: true` only while the pane holds a reply. It omits the field otherwise. A change wakes the frame and changes its version. Neither the tree nor `pane.list` carries the text. Call `pane.reply` with an attached view's client id and token to read it.
+
+The hook's `agent.event` reply proves its pane with `PTYRA_REPORT`. The server keeps up to 200,000 characters whole in memory, including when chat is off. A longer reply drops the previous one and keeps nothing. Empty replies change nothing. Agent exit, process exit and pane close drop the reply. Copying adds no event and saves no text. Chat events still take at most 12,000 characters, and a pane with chat off emits none and returns a null id.

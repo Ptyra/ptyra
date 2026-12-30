@@ -1386,3 +1386,10 @@ html.light .tile-btn.phone-open.on { background: #2f6fd1; color: #fff; }
   .tile-btn.phone-open { text-transform: none; }
   .tile-header .wide, .tile-header > .tile-host { display: none; }
 }
+
+.copy-reply { display: inline-flex; align-items: center; flex: none; position: relative; text-transform: none; }
+.copy-reply svg { flex: none; }
+.chat-log .copy-reply { margin-top: 5px; }
+.chat-log .copy-reply > span:not(:empty) { margin-left: 4px; }
+.tile-header .copy-reply > span:not(:empty) { position: absolute; top: 100%; right: 0; z-index: 2; padding: 3px 6px; background: inherit; color: inherit; border-radius: 4px; }
+.app .tile-btn.copy-reply { display: inline-flex; }

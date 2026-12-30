@@ -681,6 +681,9 @@ export function App({
   const failures = unseen
     .filter(n => n.kind === "failed" && paneOf(tree, n.pane))
     .map(n => n.pane);
+  // The program reading this pane's keys. An occupant is a separate process: its pane may be at a shell prompt.
+  const agentIn = (id: string) => paneOf(tree, id)?.agent?.name
+    ?? agentCli(blocks.find(b => b.pane === id && b.state === "running")?.command);
   const paneColors = new Map<string, string>();
   const running = new Set(blocks.filter(b => b.state === "running").map(b => b.pane));
   const attention = new Set([...failures, ...asks.map(ask => ask.pane)]);
@@ -689,7 +692,8 @@ export function App({
     for (const pane of tab.panes) {
       const report = pane.occupant ? pane.state : pane.agent?.state;
       const needs = attention.has(pane.id) || report === "blocked" || report === "waiting";
-      const busy = report === "working" || report === "background" || (report !== "idle" && running.has(pane.id));
+      const unreportedAgent = !pane.agent && !pane.occupant && agentIn(pane.id);
+      const busy = report === "working" || report === "background" || (report !== "idle" && !unreportedAgent && running.has(pane.id));
       const state = needs ? 3 : report === "done" ? 2 : busy ? 1 : done[pane.id] ? 2 : 0;
       const shownIndex = slots.findIndex(slot => shownBySlot[slot] === pane.id);
       const index = shownIndex >= 0 ? shownIndex : Math.max(0, slots.indexOf(pane.id));
@@ -718,9 +722,6 @@ export function App({
     localStorage.setItem("ptyra.chat.hidden", chat ? "yes" : "no");
     setChat(!chat);
   };
-  // The program reading this pane's keys. An occupant is a separate process: its pane may be at a shell prompt.
-  const agentIn = (id: string) => paneOf(tree, id)?.agent?.name
-    ?? agentCli(blocks.find(b => b.pane === id && b.state === "running")?.command);
   const runningIn = ({ id }: { id: string }) => {
     const name = agentIn(id) ?? blocks.find(b => b.pane === id && b.state === "running")?.command;
     return name && <p key={id}>{name} is running in {paneOf(tree, id)?.title ?? id}.</p>;

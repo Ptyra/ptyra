@@ -756,3 +756,27 @@ fn stop_uses_the_listening_peer() {
     assert!(UnixStream::connect(&server.0.control).is_err());
     assert!(stop_server(&server.0).is_err());
 }
+
+#[test]
+fn a_view_reads_the_whole_reply() {
+    let s = Server::new();
+    let session = s.session();
+    let pane = first_pane(&s);
+    wait_prompt(&s, &pane);
+    let file = s.0.state.join("token");
+    s.call(
+        "block.run",
+        json!({"pane":pane, "command":format!("printf %s \"$PTYRA_REPORT\" > {}", file.display()), "wait":false}),
+    );
+    wait_until(10, || {
+        fs::read_to_string(&file).is_ok_and(|t| !t.is_empty())
+    });
+    let token = fs::read_to_string(&file).unwrap();
+    assert!(session.pane_reply(&pane).is_err());
+    let text = format!("  **raw**\n{}\n", "\u{754c}".repeat(150_000));
+    s.call(
+        "agent.event",
+        json!({"token":token, "kind":"reply", "text":text}),
+    );
+    assert_eq!(session.pane_reply(&pane).unwrap(), text);
+}

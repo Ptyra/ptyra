@@ -63,7 +63,7 @@ function makeScreen(pane: string, lines: string[], seq: number): Screen {
 
 type Listener = Parameters<PtyraSource["subscribe"]>[0];
 
-export type MockPane = TreePane & { lines?: string[] };
+export type MockPane = TreePane & { lines?: string[]; replyText?: string };
 
 export type MockTab = {
   id: string;
@@ -182,6 +182,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       host: pane.host,
       ssh: pane.ssh,
       remote: pane.remote,
+      reply: pane.reply,
       from_chat: pane.from_chat,
       labels: pane.labels,
     };
@@ -408,6 +409,11 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
         item.host = host;
         emitAll();
       }
+    },
+    async paneReply(pane) {
+      const item = paneList.find(entry => entry.id === pane);
+      if (!item?.reply || item.replyText === undefined) throw new Error("NoReply");
+      return item.replyText;
     },
     async paneRemote(pane, to) {
       const item = paneList.find((entry) => entry.id === pane);

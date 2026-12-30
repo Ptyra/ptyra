@@ -4,7 +4,7 @@
 
 ptyra does not read an agent's screen to guess what it is doing. Instead, the agent's own hooks report its state to the pane it runs in. ptyra connects Claude Code and Codex for you. The others are a one-time paste: ptyra prints the configuration, and never writes into an agent's settings.
 
-If a pane's header says "no status" next to an agent's name, that agent has not reported anything yet. Until it does, the pane shows only that a command is running, even when the agent is waiting for you.
+If a pane's header says "no status" next to an agent's name, that agent has not reported anything yet. Until it does, ptyra cannot tell whether it is working or waiting for you, so the pane is drawn as Free. Codex reports for the first time when you send it a message.
 
 ## How reports work
 

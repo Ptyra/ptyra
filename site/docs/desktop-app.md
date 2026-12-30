@@ -47,8 +47,8 @@ Press <kbd>Cmd</kbd>+<kbd>P</kbd> on a Mac, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+
 
 Each pane's border, its header line, its navigator dot and Chat's accent show the pane's state:
 
-- **Free** (green): at a prompt.
-- **Busy** (yellow): a command or an agent is running. The pane stays busy when Claude replies with work still running in the background.
+- **Free** (green): at a prompt, or running an agent that has not reported yet. Its header says "no status".
+- **Busy** (yellow): a command is running, or an agent is working. The pane stays busy when Claude replies with work still running in the background.
 - **Done** (purple): for four seconds after a command succeeds, or until an agent that reported `done` reports again.
 - **Needs you** (red): an open question, a failed command you have not looked at, or an agent that reported `blocked`.
 
@@ -90,6 +90,12 @@ Install the `github` extension from the Extensions page and sign in with `gh aut
 - **Start from an issue.** Under **Issues**, choose one to open a new worktree pane on its own branch, started from the latest default branch. The issue's text waits in that pane's Chat box, unsent. This one needs room for another pane in the tab.
 
 Only you can press these. An agent in a pane cannot use them through ptyra, though it can still run `gh` itself. Pull requests from a fork are not supported yet: open those on github.com.
+
+## Copy an agent's reply
+
+The copy icon under each model reply in Chat copies its exact text. Your own messages have no copy button. A pane header shows Copy reply before GitHub while the server holds that agent's latest finished reply. It copies raw markdown without terminal wrapping, even with phone chat off. Both buttons show Copied with a check mark for about 1.5 seconds, or Copy failed.
+
+Pane replies stay only in memory. A new reply replaces the old one. Agent exit, process exit, pane close and restart drop it. Replies through 200,000 characters are whole. A longer reply removes the button instead of copying partial or old text.
 
 ## Chat
 

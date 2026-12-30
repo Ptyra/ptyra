@@ -37,6 +37,7 @@ fn main() {
             "telegram",
             "slack",
             "pane_remote",
+            "pane_reply",
             "open_extension",
             "rename",
             "get_panels",
