@@ -530,6 +530,30 @@ describe("tiled desktop UI", () => {
     expect(screen.getByTestId("tile-agent-p1").textContent).toBe("claude");
   });
 
+  it("a_running_agent_without_a_report_has_the_free_color", async () => {
+    const [free, busy, done, attention] = ["#00aa01", "#00aa02", "#00aa03", "#00aa04"];
+    const source = tiled({
+      panes: [{ id: "p1" }, { id: "p2" }, { id: "p3" }],
+      blocks: [
+        { id: "b1", pane: "p1", command: "codex", exit: null, durationMs: null, via: "human", principal: "", state: "running" },
+        { id: "b2", pane: "p2", command: "sleep 9", exit: null, durationMs: null, via: "human", principal: "", state: "running" },
+      ],
+    });
+    source.borders = async (colors) => colors ?? {
+      active: 0,
+      profiles: [{ name: "Test", colors: [...Array(4).fill([free, busy, done, attention]).flat(), "#0000ff", "#ff8800"] }],
+    };
+    render(<App source={source} panels={{ navigator: false, history: false }} />);
+    const accent = (pane: string) => screen.getByTestId(`tile-${pane}`).style.getPropertyValue("--accent");
+    await waitFor(() => expect(accent("p2")).toBe(busy));
+    expect(screen.getByText("codex: no status")).toBeVisible();
+    expect(accent("p1")).toBe(free);
+    act(() => source.setAgent("p1", { name: "codex", state: "working" }));
+    expect(accent("p1")).toBe(busy);
+    act(() => source.setAgent("p1", { name: "codex", state: "unknown" }));
+    expect(accent("p1")).toBe(busy);
+  });
+
   it("offers_commands_from_every_pane", async () => {
     const source = tiled({ panes: [{ id: "p1" }, { id: "p2" }, { id: "p3" }], blocks: [] });
     const read = vi.fn(async (pane: string) => [

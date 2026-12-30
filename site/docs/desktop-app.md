@@ -47,8 +47,8 @@ Press <kbd>Cmd</kbd>+<kbd>P</kbd> on a Mac, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+
 
 Each pane's border, its header line, its navigator dot and Chat's accent show the pane's state:
 
-- **Free** (green): at a prompt.
-- **Busy** (yellow): a command or an agent is running. The pane stays busy when Claude replies with work still running in the background.
+- **Free** (green): at a prompt, or running an agent that has not reported yet. Its header says "no status".
+- **Busy** (yellow): a command is running, or an agent is working. The pane stays busy when Claude replies with work still running in the background.
 - **Done** (purple): for four seconds after a command succeeds, or until an agent that reported `done` reports again.
 - **Needs you** (red): an open question, a failed command you have not looked at, or an agent that reported `blocked`.
 
