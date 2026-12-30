@@ -1352,7 +1352,7 @@ Status: done. The user confirmed it on macOS on 2026-12-28 with a real Telegram 
 
 ## M66 Slack
 
-Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and plan under docs/superpowers, dated 2026-12-30. Asked for by the user on 2026-12-28, who chose a chat for each pane and approved the design and plan on 2026-12-30, while M61 waits for the first signed release. The ticked checks are held by `tests/agent_send.rs`, the extension's own tests, and a run with real Claude Code and Codex on a stand-in Slack beside a stand-in Telegram. The rest wait for real workspaces.
+Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and plan under docs/superpowers, dated 2026-12-30. Asked for by the user on 2026-12-28, who chose a chat for each pane and approved the design and plan on 2026-12-30, while M61 waits for the first signed release. The ticked checks are held by `tests/agent_send.rs`, the extension's own tests, and a run with real Claude Code and Codex on a stand-in Slack beside a stand-in Telegram. On 2026-12-30 the user paired one real workspace beside Telegram on macOS and messaged an agent from it. Still open there: a second workspace, the buttons, and a sleep.
 
 - [ ] In two real workspaces and Telegram at once, each with its own pane, an agent is messaged and replies in the right chat only.
 - [ ] Yes and No from Slack answer a real Claude Code question, and the pane agrees.
