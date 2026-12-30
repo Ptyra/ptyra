@@ -4,7 +4,7 @@
 
 ptyra is a terminal for working with coding agents. You run Claude Code, Codex, Grok, OpenCode or a plain shell in panes side by side, and each pane's border tells you whether it is free, busy, done, or needs you. The shells live in a background server, so closing the window does not stop them.
 
-![Four ptyra panes: an agent working with a yellow border, one done in purple, a shell at a green prompt, and an agent in red asking whether to apply a migration](../img/panes.png "Two agents working, one done, a shell, and an agent waiting on your answer.")
+![Four ptyra panes: an agent working with a yellow border, one done in purple, a shell at a green prompt, and an agent in red asking whether to apply a migration](../img/panes.png "One agent working, one done, a shell, and an agent waiting on your answer.")
 
 ## Install
 
@@ -22,7 +22,7 @@ ptyra --help
 ```
 
 ```text
-usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|grok|opencode|extension ...]
+usage: ptyra [serve|bridge|attach|window|dump <command>|report <name> <state>|hooks claude|codex|grok|opencode|hook claude|codex|grok reply|question|alert|extension ...]
 ```
 
 ### Windows 11 with WSL2
@@ -86,13 +86,26 @@ open target/release/bundle/macos/ptyra.app
 
 Linux packages are written under `target/release/bundle/deb` and `target/release/bundle/appimage`.
 
+## New since 0.1.6
+
+These docs describe the current source. The latest download, 0.1.6, does not have these yet. They come with the next release, or you can [build from source](#build-from-source) now.
+
+- Chat with your agents [from Telegram](telegram.html) or [Slack](slack.html).
+- [Look](desktop-app.html#look): terminal colors, font and zsh prompt, inside ptyra only.
+- [Copy an agent's whole reply](desktop-app.html#copy-an-agents-reply) with one click.
+- [Mouse clicks, pasted images and more editing keys](desktop-app.html#type-click-and-paste) in terminal programs.
+- Codex connects by itself, and Codex and Grok panes turn red when they [wait on you](agents.html#codex).
+- A pane stays busy while Claude Code's background work runs.
+- [Speak](desktop-app.html#chat) to write a Chat message on a Mac.
+- A question when you [quit with work running](desktop-app.html#restarts-and-resuming-agents), and [updates](desktop-app.html#updates) from inside the app.
+
 ## Your first five minutes
 
 1. **Open the app.** You get one pane running your login shell, in your home directory.
 2. **Split it.** Press <kbd>Cmd</kbd>+<kbd>D</kbd> to split right and <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to split down. On Linux and Windows, use <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>. A tab holds up to four panes.
 3. **Start an agent.** Type `claude` (or `codex`, `grok`, `opencode`) in one pane. It runs exactly as it would in any terminal.
 4. **Run something slow in another.** Try `sleep 5; echo finished`. The border turns yellow while it runs, then purple for a few seconds when it succeeds. A command that fails turns the border red until you look at it.
-5. **Run your agent.** Claude Code's pane shows when it is working, done, or waiting on you, with no setup. Codex, OpenCode and Grok need a one-time setup first. See [Agent setup](agents.html).
+5. **Run your agent.** Its pane shows when it is working, done, or waiting on you. Claude Code needs no setup, Codex asks you once to trust ptyra's hooks, and OpenCode and Grok need a one-time setup. See [Agent setup](agents.html).
 6. **Close the window.** Open the app again. Your panes, their shells and their scrollback are still there.
 
 ## How ptyra works
@@ -109,7 +122,7 @@ A few ideas explain everything else in these docs.
 
 | State | Default color | Means |
 |---|---|---|
-| Free | Green | At a prompt, nothing running |
+| Free | Green | At a prompt, or running an agent that has not reported yet |
 | Busy | Yellow | A command or an agent is working |
 | Done | Purple | A command just succeeded, or an agent reported it finished |
 | Needs you | Red | An open question, a failed command you have not looked at, or an agent waiting for permission |
@@ -120,8 +133,10 @@ A few ideas explain everything else in these docs.
 
 ## Where to go next
 
-- [Desktop app](desktop-app.html): splits, tabs, worktrees, Chat, notifications, and using ptyra from your phone.
+- [Desktop app](desktop-app.html): splits, tabs, worktrees, Chat, notifications, Look, and using ptyra from your phone.
+- [Chat from Telegram](telegram.html) and [Chat from Slack](slack.html): message a waiting agent, read its reply, and answer Claude Code's permission questions.
 - [Agent setup](agents.html): hooks for Claude Code, Codex, OpenCode and Grok, and resuming agents after a restart.
 - [Terminal and CLI](terminal.html): every `ptyra` command, the terminal view's keys, and environment variables.
 - [Scripting API](api.html): drive panes from scripts and agents over the control socket, with examples.
+- [Extensions](extensions.html): GitHub, phone access, Telegram, Slack and more, and how to write your own.
 - [FAQ](faq.html): privacy, platforms, and fixes for common problems.

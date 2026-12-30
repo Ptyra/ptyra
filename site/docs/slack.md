@@ -6,6 +6,8 @@ This does in Slack what [chat from your phone](telegram.html) does in Telegram: 
 
 Your computer must be on, awake and online, with ptyra's server running.
 
+This is not in the 0.1.6 download. It comes with the next release, or you can [build from source](./#build-from-source) now.
+
 ## Set it up
 
 Do this once for each workspace.

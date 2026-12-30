@@ -14,9 +14,19 @@ macOS on Apple silicon and Intel. Linux builds for x86_64 and ARM64 are in testi
 
 Not unless you choose to. Shell output is never sent to a model on its own. You can select text in a pane and press **Add to Chat**, which puts it in your message for you to send. Chat sends only the messages in Chat, and, when you switch models, the pane's earlier Chat messages. Text you sent to the terminal from Chat stays out of that context too. A model's reply is shown in Chat and never typed into a pane.
 
+The agents you run in panes talk to their own providers, as they do in any terminal.
+
+## Can I message my agents from my phone?
+
+Yes, from a private [Telegram](telegram.html) or [Slack](slack.html) chat. You can give a waiting agent its next task, read its reply, and answer Claude Code's permission questions. Every pane starts off, only your own account is answered, and a message can never reach a shell prompt. Replies from the panes you turn on pass through Telegram or Slack. To see the panes themselves, use the [browser terminal](desktop-app.html#use-ptyra-from-your-phone).
+
+## How do I change the colors, font or prompt?
+
+Open **Settings**, then [**Look**](desktop-app.html#look). It changes panes inside ptyra only, and can import your iTerm colors on a Mac.
+
 ## Does ptyra have telemetry?
 
-No, nothing is sent anywhere by default. If you install the telemetry extension and set an account label, you can opt in with `telemetry.opt`. Even then, ptyra only appends `submit` and `ask` lines, with no command text or output, to a `telemetry.jsonl` file in your state directory. Nothing is uploaded.
+No usage data is sent anywhere. The app checks GitHub for a newer release when it opens, which you can [turn off](desktop-app.html#updates). If you install the telemetry extension and set an account label, you can opt in with `telemetry.opt`. Even then, ptyra only appends `submit` and `ask` lines, with no command text or output, to a `telemetry.jsonl` file in your state directory. Nothing is uploaded.
 
 ## Where are my API keys stored?
 

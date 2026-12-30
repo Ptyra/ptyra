@@ -183,7 +183,7 @@ rpc events.subscribe '{"filter":"blocks","since":12}'
 {"id":1,"jsonrpc":"2.0","result":{"cursor":15,"events":[{"id":14,"kind":"blocks","body":{"id":"8","command_typed":"ls /nope","exit_code":1,"state":"finished"}}],"filter":"blocks"}}
 ```
 
-Filters are `blocks`, `occupants` (agent states), `asks`, `notifications` and `layout`. A small watcher in Python:
+Filters are `blocks`, `occupants` (agent states), `asks`, `notifications`, `layout` and `extensions`. An extension with `agent_send` can also use `agents`. A small watcher in Python:
 
 ```python
 import time

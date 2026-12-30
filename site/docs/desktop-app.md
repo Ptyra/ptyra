@@ -1,6 +1,6 @@
 # Desktop app
 
-> Panes, tabs, splits, worktrees, Chat, notifications and phone access in the ptyra desktop app.
+> Panes, tabs, splits, worktrees, Chat, Look, notifications and phone access in the ptyra desktop app.
 
 The desktop app shows every pane of your ptyra server. It starts the server the first time you open it, and finds the running one after that. Quitting the app can leave the server and every shell running.
 
@@ -10,7 +10,7 @@ The desktop app shows every pane of your ptyra server. It starts the server the 
 - The **tab bar** at the top switches tabs. The **+** button opens a new tab.
 - The **tiles** in the middle show up to four panes of the current tab, each with a header that names it.
 - **Chat** and **History** are side panels. History lists recent commands with their directory, exit code and duration.
-- The sliders button at the top right opens **Settings**.
+- The sliders button at the top right opens **Settings**. The puzzle-piece button beside it opens [Extensions](extensions.html).
 
 ![The ptyra desktop app with the navigator on the left, four tiled panes, and History below](../img/panes.png "The navigator, four tiles, and History. Each border shows its pane's state.")
 
@@ -28,6 +28,13 @@ The desktop app shows every pane of your ptyra server. It starts the server the 
 | <kbd>Esc</kbd> | Same | Return from scrollback to live output |
 
 The same actions are in the **Pane** menu. Every other key goes to the shell, so <kbd>Ctrl</kbd>+<kbd>C</kbd> interrupts the running program as usual.
+
+## Type, click and paste
+
+- **Editing keys.** <kbd>Option</kbd>+<kbd>Delete</kbd> on a Mac, or <kbd>Alt</kbd>+<kbd>Backspace</kbd> elsewhere, deletes a word. <kbd>Cmd</kbd>+<kbd>Delete</kbd> on a Mac sends <kbd>Ctrl</kbd>+<kbd>U</kbd>, which deletes the line in most prompts. Function keys, <kbd>Shift</kbd>+<kbd>Tab</kbd> and modified arrow keys reach the program too.
+- **Images.** Paste an image or a file into a pane, and ptyra saves a copy and types its path at the cursor. Claude Code and other agents can open it from there. You press Enter.
+- **Mouse.** When a program such as Neovim takes the mouse, your clicks, drags and wheel go to it. Hold <kbd>Shift</kbd> and drag to select text instead.
+- **Cursor.** The cursor takes the shape the program chooses, such as a bar in Neovim's insert mode.
 
 ## Panes, tabs and splits
 
@@ -93,9 +100,16 @@ Only you can press these. An agent in a pane cannot use them through ptyra, thou
 
 ## Copy an agent's reply
 
-The copy icon under each model reply in Chat copies its exact text. Your own messages have no copy button. A pane header shows Copy reply before GitHub while the server holds that agent's latest finished reply. It copies raw markdown without terminal wrapping, even with phone chat off. Both buttons show Copied with a check mark for about 1.5 seconds, or Copy failed.
+You do not have to select a long answer by hand. There are two copy buttons:
 
-Pane replies stay only in memory. A new reply replaces the old one. Agent exit, process exit, pane close and restart drop it. Replies through 200,000 characters are whole. A longer reply removes the button instead of copying partial or old text.
+- **In a pane's header**, the copy icon copies the agent's latest finished reply. It appears once the agent has replied.
+- **In Chat**, the copy icon under each model reply copies that reply.
+
+You get the reply as the agent wrote it, in Markdown, without the terminal's line breaks. The button shows **Copied**, or **Copy failed** if it could not.
+
+The header button works with Claude Code, Codex, and Grok with [its hooks installed](agents.html#grok). If you saved Grok's hooks from an earlier build, save them again.
+
+ptyra keeps only the latest reply of each pane, in memory and never in a file. A newer reply replaces it, and it is gone when the agent exits or the pane or server closes. A reply over 200,000 characters is not kept, so the button does not appear.
 
 ## Chat
 
@@ -162,6 +176,8 @@ When the server itself stops cleanly, for example when you restart your Mac, it 
 If an agent reported its state in a pane during the week before shutdown, that pane offers **Resume** or **Skip** at its first prompt. Resume asks Claude Code, Codex, Grok or OpenCode to continue its latest session in that directory. Typing anything dismisses the offer.
 
 ## Use ptyra from your phone
+
+There are two ways. To message your agents from a chat app, set up [Telegram](telegram.html) or [Slack](slack.html). To see and type in the panes themselves, use the browser terminal described here.
 
 You can open the same panes in a browser on another device on your [Tailscale](https://tailscale.com) network. Install the **browser** extension from the [Extensions page](extensions.html), then run this in a terminal outside ptyra:
 

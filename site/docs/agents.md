@@ -56,7 +56,7 @@ When Claude replies, it reports `background` if it lists unfinished tasks and `d
 
 The hooks that report state use shell commands and `cat`, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
 
-Two more hooks hand Claude's reply and its permission questions to ptyra, for [chat from your phone](telegram.html). They do nothing unless you turned chat on for that pane.
+Two more hooks hand Claude's reply and its permission questions to ptyra. The reply is what the [copy button](desktop-app.html#copy-an-agents-reply) in the pane's header copies. ptyra keeps it in memory only. Replies and questions go to [Telegram](telegram.html) or [Slack](slack.html) only from a pane where you turned chat on.
 
 ## Codex
 
