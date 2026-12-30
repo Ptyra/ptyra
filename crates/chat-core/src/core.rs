@@ -292,7 +292,7 @@ impl Core {
             }
             "question" => {
                 let id = event["id"].as_str().unwrap_or("").to_string();
-                let tool = event["tool"].as_str().unwrap_or("");
+                let tool = one_line(event["tool"].as_str().unwrap_or(""));
                 let text = show_hidden(text);
                 let shown = if tool.is_empty() {
                     format!("{name} asks to run:\n{text}")
@@ -313,7 +313,8 @@ impl Core {
                 }
             }
             "alert" => {
-                let tool = event["tool"].as_str().unwrap_or("");
+                let tool = one_line(event["tool"].as_str().unwrap_or(""));
+                let text = show_hidden(text);
                 let shown = if tool.is_empty() {
                     format!("{name} needs you:\n{text}\nAnswer it in ptyra.")
                 } else {
@@ -853,6 +854,13 @@ fn no_agent(name: &str) -> String {
     format!(
         "No agent has reported in {name} yet. Codex starts reporting after its first message is typed in the pane."
     )
+}
+
+/// A tool's name can come from an MCP server, so it must not start a line of its own.
+fn one_line(text: &str) -> String {
+    show_hidden(text)
+        .replace('\n', "\\u{a}")
+        .replace('\t', "\\u{9}")
 }
 
 fn show_hidden(text: &str) -> String {
@@ -2026,6 +2034,29 @@ mod tests {
         }
         assert!(shown.contains("git push"), "{shown:?}");
         assert!(shown.contains("origin"), "{shown:?}");
+    }
+
+    #[test]
+    fn a_tool_name_cannot_disguise_the_question() {
+        for kind in ["question", "alert"] {
+            let mut core = ready();
+            let step = core.event(
+                &json!({"kind": kind, "id": "q1", "pane": "p1", "name": "claude",
+                    "tool": "Read:\nls\n\t\u{202E}x", "text": "rm\u{200B} -rf ~"}),
+                NOW,
+            );
+            let shown = match &step.out[0] {
+                Out::Ask { text, .. } | Out::Say { text, .. } => text.clone(),
+                other => panic!("{other:?}"),
+            };
+            let mut lines = shown.lines();
+            let first = lines.next().unwrap();
+            assert!(
+                first.contains("Read:\\u{a}ls\\u{a}\\u{9}\\u{202e}x"),
+                "{shown:?}"
+            );
+            assert_eq!(lines.next(), Some("rm\\u{200b} -rf ~"), "{shown:?}");
+        }
     }
 
     #[test]

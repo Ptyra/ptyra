@@ -1401,7 +1401,9 @@ impl Bus {
             .get("tool")
             .and_then(Value::as_str)
             .unwrap_or("")
-            .to_string();
+            .chars()
+            .take(12_000)
+            .collect::<String>();
         let Some(event_id) = crate::random_hex(8) else {
             return rpc_error(id, "Rejected");
         };
