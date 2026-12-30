@@ -768,7 +768,9 @@ fn a_view_reads_the_whole_reply() {
         "block.run",
         json!({"pane":pane, "command":format!("printf %s \"$PTYRA_REPORT\" > {}", file.display()), "wait":false}),
     );
-    wait_until(10, || fs::read_to_string(&file).is_ok_and(|t| !t.is_empty()));
+    wait_until(10, || {
+        fs::read_to_string(&file).is_ok_and(|t| !t.is_empty())
+    });
     let token = fs::read_to_string(&file).unwrap();
     assert!(session.pane_reply(&pane).is_err());
     let text = format!("  **raw**\n{}\n", "\u{754c}".repeat(150_000));
