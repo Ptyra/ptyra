@@ -9,11 +9,13 @@ export function Extensions({
   colors,
   close,
   onTelegram,
+  onSlack,
 }: {
   source: PtyraSource;
   colors: Borders;
   close: () => void;
   onTelegram?: () => void;
+  onSlack?: () => void;
 }) {
   const profile = colors.profiles[colors.active];
   const [rows, setRows] = useState<ExtensionRow[]>([]);
@@ -149,6 +151,9 @@ export function Extensions({
               )}
               {row.name === "telegram" && row.installed && row.enabled && onTelegram && (
                 <button type="button" className="btn" onClick={onTelegram}>Set up</button>
+              )}
+              {row.name === "slack" && row.installed && row.enabled && onSlack && (
+                <button type="button" className="btn" onClick={onSlack}>Set up</button>
               )}
             </div>
           </div>

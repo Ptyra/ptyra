@@ -409,10 +409,10 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
         emitAll();
       }
     },
-    async paneRemote(pane, on) {
+    async paneRemote(pane, to) {
       const item = paneList.find((entry) => entry.id === pane);
       if (!item || item.ssh) throw new Error("Rejected");
-      item.remote = on;
+      item.remote = to ?? undefined;
       emitAll();
     },
     async recentDestinations() {

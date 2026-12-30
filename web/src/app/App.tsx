@@ -17,7 +17,9 @@ import { badgeCount, message, Reactions } from "./notify.ts";
 import { DEFAULT_PANELS, type Panels } from "./state.ts";
 import { agentCli, canSplit, neighbor, paneOf, tabOf, tiledIds, zoomedPane } from "./tiles.ts";
 import { GitHub } from "./GitHub.tsx";
-import { PrivacyNote, Telegram } from "./Telegram.tsx";
+import { PrivacyNote, PRIVACY, Telegram, type TelegramStatus } from "./Telegram.tsx";
+import { Slack, SLACK_PRIVACY, type SlackStatus } from "./Slack.tsx";
+import type { ChatChoice } from "./ChatMenu.tsx";
 import { slotsFor, Tiles } from "./Tiles.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { Extensions } from "./Extensions.tsx";
@@ -57,7 +59,11 @@ export function App({
   const [githubPane, setGithubPane] = useState<string | null>(null);
   const [telegram, setTelegram] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
-  const [privacyPane, setPrivacyPane] = useState<string | null>(null);
+  const [slack, setSlack] = useState(false);
+  const [slackOpen, setSlackOpen] = useState(false);
+  const [extensionsRead, setExtensionsRead] = useState(false);
+  const [chats, setChats] = useState<ChatChoice[]>();
+  const [privacy, setPrivacy] = useState<{ pane: string; to: string } | null>(null);
   const [sizes, setSizes] = useState(() => [216, 288, 156].map((fallback,i) =>
     Number(localStorage.getItem("ptyra.size." + i)) || fallback));
   const [settings, setSettings] = useState(false);
@@ -140,7 +146,7 @@ export function App({
 
   // The header's GitHub and phone buttons come and go with the extension that serves them.
   useEffect(() => {
-    if (status.server !== "running" || !source.extensionEvents || !(source.github || source.telegram)) return;
+    if (status.server !== "running" || !source.extensionEvents || !(source.github || source.telegram || source.slack)) return;
     let cursor: number | undefined;
     let live = true;
     const tick = async () => {
@@ -152,6 +158,8 @@ export function App({
         if (live && rows) {
           setGithub(!!source.github && rows.some(row => row.claimed.includes("github.status")));
           setTelegram(!!source.telegram && rows.some(row => row.claimed.includes("telegram.status")));
+          setSlack(!!source.slack && rows.some(row => row.claimed.includes("slack.status")));
+          setExtensionsRead(true);
         }
       } catch { /* The status line already says when the server is gone. */ }
     };
@@ -162,8 +170,32 @@ export function App({
       window.clearInterval(timer);
       setGithub(false);
       setTelegram(false);
+      setSlack(false);
+      setExtensionsRead(false);
     };
   }, [source, status.server]);
+
+  // Pairing, Forget and a lost connection send no extension event, so the chats are read again.
+  useEffect(() => {
+    if (!extensionsRead) {
+      setChats(undefined);
+      return;
+    }
+    let live = true;
+    const load = async () => {
+      const [workspaces, bot] = await Promise.all([
+        slack ? source.slack!<SlackStatus>("status").then(reply => reply.workspaces, () => []) : [],
+        telegram && slack ? source.telegram!<TelegramStatus>("status").catch(() => undefined) : undefined,
+      ]);
+      const next: ChatChoice[] = workspaces.filter(row => row.state === "connected")
+        .map(row => ({ to: "slack/" + row.id, name: row.name, menu: row.name + " (Slack)" }));
+      if (telegram && (!next.length || bot?.state === "connected")) next.unshift({ to: "telegram", name: "Telegram", menu: "Telegram" });
+      if (live) setChats(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+    };
+    void load();
+    const timer = slack ? window.setInterval(() => void load(), 5000) : undefined;
+    return () => { live = false; window.clearInterval(timer); };
+  }, [source, extensionsRead, telegram, slack, telegramOpen, slackOpen]);
 
   useEffect(() => {
     setPanels(initial);
@@ -300,7 +332,7 @@ export function App({
   const tabs = tree.flatMap(node => node.tabs).filter(tab => tab.panes.length > 0);
   const closingTab = tabs.find(tab => tab.id === closeTabId);
   const updates = useUpdates(source.updates, status.server === "running" ? tabs.length > 0 : status.server !== "starting",
-    !!(asks.length || split || switcherOpen || confirmClose || closingTab || rename || settings || githubPane || telegramOpen || privacyPane || extensions || quitting));
+    !!(asks.length || split || switcherOpen || confirmClose || closingTab || rename || settings || githubPane || telegramOpen || slackOpen || privacy || extensions || quitting));
   useEffect(() => {
     if (!closingTab) setCloseTabId(null);
   }, [closingTab]);
@@ -429,42 +461,45 @@ export function App({
     void source.zoom(pane);
   };
 
-  const turnRemote = async (pane: string, on: boolean) => {
+  const turnRemote = async (pane: string, to: string | null) => {
     try {
-      await source.paneRemote?.(pane, on);
+      await source.paneRemote?.(pane, to);
     } catch {
-      setNotice(on ? "Could not turn chat on for this pane." : "Could not turn chat off for this pane.");
+      setNotice(to ? "Could not turn chat on for this pane." : "Could not turn chat off for this pane.");
     }
   };
-  const togglePhone = (pane: string) => {
+  const privacyKey = (to: string) => `ptyra.${to}.privacy`;
+  const pickChat = (pane: string, to: string | null) => {
     const current = paneOf(treeRef.current, pane);
     if (!current || current.ssh) return;
-    if (current.remote) {
-      void turnRemote(pane, false);
+    if (!to) {
+      void turnRemote(pane, null);
       return;
     }
-    if (localStorage.getItem("ptyra.telegram.privacy") !== "yes") {
-      setPrivacyPane(pane);
+    if (localStorage.getItem(privacyKey(to)) !== "yes") {
+      setPrivacy({ pane, to });
       return;
     }
-    void turnRemote(pane, true);
+    void turnRemote(pane, to);
   };
-  const stopChat = async () => {
+  const stopWhere = async (match: (remote: string) => boolean) => {
     const failed: string[] = [];
     for (const pane of treeRef.current.flatMap(node => node.tabs.flatMap(tab => tab.panes))) {
-      if (!pane.remote) continue;
+      if (!pane.remote || !match(pane.remote)) continue;
       try {
-        await source.paneRemote?.(pane.id, false);
+        await source.paneRemote?.(pane.id, null);
       } catch {
         failed.push(pane.title || pane.id);
       }
     }
-    if (failed.length) throw new Error(`Chat is still on for ${failed.join(", ")}. Try again, or turn off the Telegram extension.`);
+    if (failed.length) throw new Error(`Chat is still on for ${failed.join(", ")}. Try again, or turn off the chat extension.`);
   };
+  const stopChat = () => stopWhere(() => true);
+  const forgetChat = (chat: string) => stopWhere(remote => remote === chat);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (quitting || updates.question || settings || extensions || rename || githubPane || telegramOpen || privacyPane || !event.metaKey) {
+      if (quitting || updates.question || settings || extensions || rename || githubPane || telegramOpen || slackOpen || privacy || !event.metaKey) {
         return;
       }
       if ((event.key === "p" || event.key === "P") && !event.shiftKey && !event.altKey) {
@@ -527,7 +562,7 @@ export function App({
 
   useEffect(() => {
     return source.onMenu?.((payload) => {
-      if (quitting || updates.question || settings || extensions || rename || githubPane || telegramOpen || privacyPane) return;
+      if (quitting || updates.question || settings || extensions || rename || githubPane || telegramOpen || slackOpen || privacy) return;
       const slot = slotOf(focusedRef.current);
       if ((payload === "work-right" || payload === "work-down") && slot) {
         openSplit(slot, payload === "work-right" ? "right" : "below", true);
@@ -549,7 +584,7 @@ export function App({
         setSwitcherOpen((open) => !open);
       }
     });
-  }, [source, tiles, shownBySlot, blocks, settings, extensions, rename, githubPane, telegramOpen, privacyPane, updates.question, quitting]);
+  }, [source, tiles, shownBySlot, blocks, settings, extensions, rename, githubPane, telegramOpen, slackOpen, privacy, updates.question, quitting]);
 
   // A destination is remembered once a shell there reports its host (OSC 7), so a typo or
   // an offline machine is not kept. A pane that ends first gets a notice: its tile closes
@@ -743,7 +778,7 @@ export function App({
 
   return (
     <>
-    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={!!closingTab || settings || extensions || !!rename || !!githubPane || telegramOpen || !!privacyPane}>
+    <div className="app" style={{ "--border-4": palette[16], "--border-5": palette[17] } as React.CSSProperties} inert={!!closingTab || settings || extensions || !!rename || !!githubPane || telegramOpen || slackOpen || !!privacy}>
       <TopBar
         onRename={setRename}
         onSettings={() => { setSection(0); setSettings(true); }}
@@ -811,7 +846,8 @@ export function App({
               }}
               onSplit={openSplit}
               onGitHub={github ? setGithubPane : undefined}
-              onPhone={telegram ? togglePhone : undefined}
+              onPhone={source.paneRemote ? pickChat : undefined}
+              chats={chats}
               onZoom={zoomPane}
               onClose={requestClose}
               onAnswer={(pane, id, choice) => void source.answer(pane, id, choice)}
@@ -914,15 +950,17 @@ export function App({
     )}
     {githubPane && <GitHub key={githubPane} source={source} pane={githubPane} actions={selectionActions(githubPane)}
       onIssue={number => startIssue(githubPane, number)} close={() => setGithubPane(null)} />}
-    {telegramOpen && source.telegram && <Telegram source={source} stop={stopChat} close={() => setTelegramOpen(false)} />}
-    {privacyPane && <PrivacyNote close={() => setPrivacyPane(null)} accept={() => {
-      const pane = privacyPane;
-      setPrivacyPane(null);
-      localStorage.setItem("ptyra.telegram.privacy", "yes");
-      void turnRemote(pane, true);
+    {telegramOpen && source.telegram && <Telegram source={source} stop={stopChat} forget={() => forgetChat("telegram")} close={() => setTelegramOpen(false)} />}
+    {slackOpen && source.slack && <Slack source={source} stop={stopChat} forget={forgetChat} close={() => setSlackOpen(false)} />}
+    {privacy && <PrivacyNote note={privacy.to === "telegram" ? PRIVACY : SLACK_PRIVACY} close={() => setPrivacy(null)} accept={() => {
+      const next = privacy;
+      setPrivacy(null);
+      localStorage.setItem(privacyKey(next.to), "yes");
+      void turnRemote(next.pane, next.to);
     }} />}
     {extensions && <Extensions source={source} colors={colors} close={() => setExtensions(false)}
-      onTelegram={source.telegram ? () => { setExtensions(false); setTelegramOpen(true); } : undefined} />}
+      onTelegram={source.telegram ? () => { setExtensions(false); setTelegramOpen(true); } : undefined}
+      onSlack={source.slack ? () => { setExtensions(false); setSlackOpen(true); } : undefined} />}
     </>
   );
 }

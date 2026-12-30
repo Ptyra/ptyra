@@ -1,7 +1,9 @@
+import { useRef, useState } from "react";
 import type { RenameTarget } from "./RenameDialog.tsx";
 import type { TreePane } from "../source.ts";
 import { displayAgent, paneWhere, SPLIT_FULL } from "./tiles.ts";
 import { stateClass, visibleState } from "./state.ts";
+import { ChatMenu, type ChatChoice } from "./ChatMenu.tsx";
 
 export function TileHeader({
   onRename,
@@ -16,6 +18,7 @@ export function TileHeader({
   onTerminalKey,
   onGitHub,
   onPhone,
+  chats,
   silentAgent,
 }: {
   onRename: (target: RenameTarget) => void;
@@ -29,13 +32,38 @@ export function TileHeader({
   onTerminalKey: (key: string) => void;
   onClose: () => void;
   onGitHub?: () => void;
-  onPhone?: () => void;
+  onPhone?: (to: string | null) => void;
+  chats?: ChatChoice[];
   /** An agent CLI is running here. Shown only while nothing has reported. */
   silentAgent?: string;
 }) {
   const agent = displayAgent(pane);
   const host = paneWhere(pane);
   const state = visibleState(agent?.state);
+  const [menu, setMenu] = useState(false);
+  const phone = useRef<HTMLButtonElement>(null);
+  const chosen = pane?.remote ? chats?.find(chat => chat.to === pane.remote) : undefined;
+  const gone = !!pane?.remote && !chosen;
+  const many = (chats?.length ?? 0) > 1;
+  const does = pane?.ssh ? "Chat from your phone is not available for an ssh pane."
+    : (gone ? "This pane's chat is not connected. " : chosen ? `On in ${chosen.name}. ` : "")
+      + (many ? "Choose a chat for this pane" : pane?.remote ? "Turn chat from your phone off" : "Turn chat from your phone on");
+  const label = gone ? "not connected" : chosen?.name ?? "Off";
+  const pick = (to: string | null) => {
+    setMenu(false);
+    onPhone?.(to);
+  };
+  const press = () => {
+    if (!many && pane?.remote) {
+      onPhone?.(null);
+      return;
+    }
+    if (!many) {
+      onPhone?.(chats?.[0]?.to ?? null);
+      return;
+    }
+    setMenu(open => !open);
+  };
   return (
     <div className="tile-header" data-testid={`tile-header-${shown}`}>
       <button type="button" className="tile-id" title={"Rename pane " + shown}
@@ -79,16 +107,29 @@ export function TileHeader({
         <button type="button" className="tile-btn github-open" title="Pull request, checks and issues"
           onMouseDown={event => event.preventDefault()} onClick={onGitHub}>GitHub</button>
       )}
-      {onPhone && (
-        <button type="button" className={"tile-btn phone-open" + (pane?.remote ? " on" : "")}
-          aria-label="Chat from phone" aria-pressed={!!pane?.remote} disabled={!!pane?.ssh}
-          aria-description={pane?.ssh ? "Chat from your phone is not available for an ssh pane." : undefined}
-          title={pane?.ssh ? "Chat from your phone is not available for an ssh pane." : pane?.remote ? "Turn chat from your phone off" : "Turn chat from your phone on"}
-          onMouseDown={event => event.preventDefault()} onClick={onPhone}>
-          <svg aria-hidden="true" width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor">
-            <rect x="0.75" y="0.75" width="6.5" height="10.5" rx="1.5" /><path d="M3 9h2" />
-          </svg>{pane?.remote ? "On" : "Off"}
-        </button>
+      {onPhone && chats && (chats.length > 0 || pane?.remote) && (
+        <span className="phone-wrap">
+          <button ref={phone} type="button" className={"tile-btn phone-open" + (pane?.remote ? " on" : "")}
+            aria-label="Chat from phone" aria-pressed={!!pane?.remote} disabled={!!pane?.ssh}
+            aria-haspopup={many ? "menu" : undefined} aria-expanded={many ? menu : undefined}
+            aria-description={does} title={does}
+            onMouseDown={event => event.preventDefault()} onClick={press}
+            onKeyDown={event => {
+              if (many && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                setMenu(true);
+              }
+              if (event.key === "Escape" && menu) {
+                event.preventDefault();
+                setMenu(false);
+              }
+            }}>
+            <svg aria-hidden="true" width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor">
+              <rect x="0.75" y="0.75" width="6.5" height="10.5" rx="1.5" /><path d="M3 9h2" />
+            </svg><span className="phone-chat">{label}</span>{many ? " ▾" : ""}
+          </button>
+          {menu && many && <ChatMenu chats={chats} current={pane?.remote} anchor={phone.current} onPick={pick} onClose={() => setMenu(false)} />}
+        </span>
       )}
       <button
         type="button"

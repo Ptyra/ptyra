@@ -939,9 +939,23 @@ fn telegram(
     call().map_err(|e| e.to_string())
 }
 
+#[tauri::command(async)]
+fn slack(
+    action: String,
+    params: serde_json::Value,
+    state: State<AppState>,
+) -> Result<serde_json::Value, String> {
+    let call = state.with_any(|s| s.slack(&action, params).map_err(|e| e.to_string()))?;
+    call().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-fn pane_remote(pane: String, on: bool, state: State<AppState>) -> Result<(), String> {
-    state.with_any(|session| session.pane_remote(&pane, on).map_err(|e| e.to_string()))
+fn pane_remote(pane: String, to: Option<String>, state: State<AppState>) -> Result<(), String> {
+    state.with_any(|session| {
+        session
+            .pane_remote(&pane, to.as_deref())
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command(async)]
@@ -1221,6 +1235,7 @@ pub fn run() {
             extension_events,
             github,
             telegram,
+            slack,
             pane_remote,
             open_extension,
             get_panels,
