@@ -1,0 +1,12 @@
+{
+  "name": "slack",
+  "version": "0.1.0",
+  "description": "Message the agents in your panes from a private Slack chat.",
+  "kind": "service",
+  "run": ["./slack"],
+  "methods": ["slack.status", "slack.connect", "slack.forget"],
+  "view_methods": ["slack.status", "slack.connect", "slack.forget"],
+  "agent_send": true,
+  "platforms": ["macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64"],
+  "build": ["cargo", "build", "--release"]
+}

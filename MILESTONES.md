@@ -69,9 +69,10 @@ A milestone is `done` only when every check under it passes. Partial checks stay
 | M60 Background work after a reply | done | A pane whose agent replied but still has work running stays busy and says "background". |
 | M61 Updates | in progress | The desktop app checks for a newer release when it opens and asks before installing it. |
 | M62 Speaking to Chat | done | A microphone button in Chat starts macOS dictation in the message box. |
-| M63 Look | in progress | Settings changes terminal colors, font, and the zsh prompt inside ptyra only. |
+| M63 Look | done | Settings changes terminal colors, font, and the zsh prompt inside ptyra only. |
 | M64 Quitting | done | Quitting the desktop app while something runs asks whether to keep the server running or stop it. |
 | M65 Telegram | done | The user messages the agents in their panes from a private Telegram chat and answers Claude Code's permission questions. |
+| M66 Slack | in progress | The same private chat in Slack, in several workspaces, with one chat chosen for each pane. |
 
 ## How to read this
 
@@ -1312,12 +1313,12 @@ Proof (2026-12-25). `offers Speak only with dictation support and keeps the draf
 
 ## M63 Look
 
-Status: in progress. PRD section 7, "Look (M63)". Asked for by the user on 2026-12-28, while M61 waits only for the first signed release.
+Status: done 2026-12-30. PRD section 7, "Look (M63)". Asked for by the user on 2026-12-28, while M61 waits only for the first signed release.
 
-Proof so far (2026-12-28). `a_saved_theme_recolors_text_already_on_screen`, `osc_queries_answer_with_the_theme`, `a_programs_own_color_wins`, `look_set_needs_a_view_token`, `a_bad_look_changes_nothing`, `the_look_survives_a_restart`, `an_idle_pane_is_recolored_at_once`, `a_damaged_look_file_is_the_default`, and `no_look_sends_no_palette` in `crates/ptyra/tests/look.rs`. `a_prompt_style_draws_and_keeps_blocks`, `a_prompt_style_replaces_a_theme`, `a_prompt_style_keeps_click_to_move`, `names_in_the_prompt_never_run`, `no_repository_is_quiet`, `the_old_bar_never_flashes`, and `other_shells_keep_their_prompt` in `crates/ptyra/tests/shells.rs`. `web/src/app/LookSettings.test.tsx` covers the Settings page and font, and `apps/desktop/src-tauri/src/iterm.rs` the iTerm file. Seen in the browser terminal on an isolated server with the user's real zsh and Powerlevel10k setup: Tokyo Night and Dracula recolored text already on screen, JetBrains Mono at 17 rewrapped the panes, both stayed after a server restart, and the two-line prompt drew the path, branch, `3s`, and a red arrow after a failure, with past commands offered. Powerlevel10k's real cache file was unchanged and its bar was never drawn, in both styles. The parser read the user's real iTerm profile. The user ran the rebuilt Mac app on 2026-12-28 and its screenshot shows a dark theme and the two-line prompt. The user's Dracula theme stayed after a server restart that day. Open: Import from iTerm clicked in the Mac app.
+Proof so far (2026-12-28). `a_saved_theme_recolors_text_already_on_screen`, `osc_queries_answer_with_the_theme`, `a_programs_own_color_wins`, `look_set_needs_a_view_token`, `a_bad_look_changes_nothing`, `the_look_survives_a_restart`, `an_idle_pane_is_recolored_at_once`, `a_damaged_look_file_is_the_default`, and `no_look_sends_no_palette` in `crates/ptyra/tests/look.rs`. `a_prompt_style_draws_and_keeps_blocks`, `a_prompt_style_replaces_a_theme`, `a_prompt_style_keeps_click_to_move`, `names_in_the_prompt_never_run`, `no_repository_is_quiet`, `the_old_bar_never_flashes`, and `other_shells_keep_their_prompt` in `crates/ptyra/tests/shells.rs`. `web/src/app/LookSettings.test.tsx` covers the Settings page and font, and `apps/desktop/src-tauri/src/iterm.rs` the iTerm file. Seen in the browser terminal on an isolated server with the user's real zsh and Powerlevel10k setup: Tokyo Night and Dracula recolored text already on screen, JetBrains Mono at 17 rewrapped the panes, both stayed after a server restart, and the two-line prompt drew the path, branch, `3s`, and a red arrow after a failure, with past commands offered. Powerlevel10k's real cache file was unchanged and its bar was never drawn, in both styles. The parser read the user's real iTerm profile. The user ran the rebuilt Mac app on 2026-12-28 and its screenshot shows a dark theme and the two-line prompt. The user's Dracula theme stayed after a server restart that day. The user clicked Import from iTerm in the Mac app and confirmed it works on 2026-12-30.
 
 - [x] E2E in the app: pick a theme, and a pane's existing text and background change. Restart the server, and they stay.
-- [ ] A person clicks Import from iTerm in the Mac app and gets their iTerm colors.
+- [x] A person clicks Import from iTerm in the Mac app and gets their iTerm colors.
 - [x] E2E with a real zsh and Powerlevel10k: each style draws, blocks, click-to-move, and past commands still work, and no old bar flashes.
 - [x] A branch and a folder named with `$(...)`, `%`, and backquotes run nothing. Proof: `names_in_the_prompt_never_run`.
 - [x] `look.set` without a valid token is rejected and writes nothing. Proof: `look_set_needs_a_view_token`.
@@ -1351,7 +1352,16 @@ Status: done. The user confirmed it on macOS on 2026-12-28 with a real Telegram 
 
 ## M66 Slack
 
-Status: planned. Asked for by the user on 2026-12-28, after M65. The same private chat through Slack's Socket Mode, for the user only, on the core that M65's extension keeps free of Telegram names. Needs its PRD amendment before its first check.
+Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and plan under docs/superpowers, dated 2026-12-30. Asked for by the user on 2026-12-28, who chose a chat for each pane and approved the design and plan on 2026-12-30, while M61 waits for the first signed release. The ticked checks are held by `tests/agent_send.rs`, the extension's own tests, and a run with real Claude Code and Codex on a stand-in Slack beside a stand-in Telegram. On 2026-12-30 the user paired one real workspace beside Telegram on macOS messaged an agent from it, and answered Claude Code with both buttons. Still open there: a second workspace and a sleep.
+
+- [ ] In two real workspaces and Telegram at once, each with its own pane, an agent is messaged and replies in the right chat only.
+- [x] Yes and No from Slack answer a real Claude Code question, and the pane agrees.
+- [x] A message from one workspace to another's pane, or from Slack to a Telegram pane, writes nothing and does not name the pane.
+- [x] Changing a pane's chat while a reply, a question and a held message wait sends none of them to either chat.
+- [x] A person who is not paired, a bot, a channel message, an edit and a repeated delivery write nothing.
+- [ ] A dropped connection and a sleep of under 5 minutes lose nothing and type nothing twice.
+- [x] A saved M65 switch comes back as Telegram. M65's checks still pass.
+- [x] No token, reply or question text is in a log or state file.
 
 ## Complaint record
 

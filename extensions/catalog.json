@@ -122,7 +122,7 @@
     },
     {
       "name": "telegram",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "Message the agents in your panes from one private Telegram chat.",
       "kind": "service",
       "platforms": {
@@ -140,6 +140,30 @@
         },
         "linux-x86_64": {
           "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/telegram-linux-x86_64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      }
+    },
+    {
+      "name": "slack",
+      "version": "0.1.0",
+      "description": "Message the agents in your panes from a private Slack chat.",
+      "kind": "service",
+      "platforms": {
+        "macos-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/slack-macos-aarch64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/slack-macos-x86_64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "linux-aarch64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/slack-linux-aarch64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/Ptyra/ptyra/releases/download/v0.1.6/slack-linux-x86_64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
         }
       }

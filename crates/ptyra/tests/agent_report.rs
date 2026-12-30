@@ -896,6 +896,8 @@ impl Server {
             .env("PTYRA_GRID_DIR", temp::dir())
             .env("PTYRA_SOCKET", &socket)
             .env("PTYRA_STATE", &state)
+            // Set when the tests run inside a ptyra pane.
+            .env_remove("PTYRA_HOOK")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());

@@ -17,8 +17,8 @@ const said = (error: unknown) => {
   return text === "Unavailable" ? "The Telegram extension did not answer. Check that it is running, then try again." : text;
 };
 
-export function Telegram({ source, stop, close }: {
-  source: PtyraSource; stop: () => Promise<void>; close: () => void;
+export function Telegram({ source, stop, forget: turnOff, close }: {
+  source: PtyraSource; stop: () => Promise<void>; forget: () => Promise<void>; close: () => void;
 }) {
   const [status, setStatus] = useState<TelegramStatus>();
   const [token, setToken] = useState("");
@@ -67,6 +67,7 @@ export function Telegram({ source, stop, close }: {
     await load();
   });
   const forget = () => work("Disconnecting…", async () => {
+    await turnOff();
     await ask("forget");
     await load();
   });
@@ -112,11 +113,11 @@ export function Telegram({ source, stop, close }: {
   );
 }
 
-export function PrivacyNote({ accept, close }: { accept: () => void; close: () => void }) {
+export function PrivacyNote({ note = PRIVACY, accept, close }: { note?: string; accept: () => void; close: () => void }) {
   return (
     <Dialog label="Chat from your phone" testId="telegram-privacy" onCancel={close} onSubmit={accept}>
       <h2>Chat from your phone</h2>
-      <p>{PRIVACY}</p>
+      <p>{note}</p>
       <div className="dialog-actions">
         <button type="button" className="btn g" autoFocus onClick={close}>Cancel</button>
         <button type="submit" className="btn">Turn on</button>

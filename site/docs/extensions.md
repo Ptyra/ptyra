@@ -17,6 +17,7 @@ Install the extension that provides what you use from the Extensions page. From 
 | `window` | The native macOS view opened with `ptyra window` |
 | `github` | Pull request labels and alerts on panes, and a dialog to [create, merge, fix and start work](desktop-app.html#github-from-a-pane). Needs the signed-in GitHub CLI. |
 | `telegram` | [Message your agents from your phone](telegram.html), get their replies, and answer Claude Code's permission questions |
+| `slack` | [The same from a private Slack chat](slack.html), in one or more workspaces |
 
 Existing boards, telemetry consent and telemetry logs stay in the server state directory. Installing the corresponding extension reuses them. While a service is unavailable its methods return `Unavailable`.
 
@@ -85,7 +86,7 @@ The hello extension also sets a pane label. The tile header and the navigator sh
 
 To keep a method for people only, list it under `view_methods` in the manifest as well as under `methods`. ptyra then forwards a call only when it carries a view's `client` and `token`, removes both first, and waits up to 60 seconds for the reply instead of 5. An agent in a pane gets `Rejected`.
 
-With `"agent_send": true` in its manifest, an extension may message the agents in panes where a person turned chat on. It subscribes to the `agents` events for replies, questions and alerts, sends with `agent.send`, and answers a question with `agent.decide`. A refused `agent.send` types nothing and names the reason: `Off`, `NoAgent`, `Busy`, `Asking`, `Typing`, `Held` or `Text`.
+With `"agent_send": true` in its manifest, an extension may message the agents in panes where a person picked one of its chats. A chat is the extension's name, or that name with a part of its own after a slash, such as `slack/T0123`. It subscribes to the `agents` events for replies, questions and alerts, whose `to` is the chat each one is for, sends with `agent.send`, and answers a question with `agent.decide`. A refused `agent.send` types nothing and names the reason: `Off`, `NoAgent`, `Busy`, `Asking`, `Typing`, `Held` or `Text`.
 
 A view extension, such as `extensions/browser`, is never started by the server. The desktop app or `ptyra extension run browser` starts it. It registers with the attach secret.
 

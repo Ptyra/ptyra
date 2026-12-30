@@ -27,8 +27,8 @@ pub struct PaneInfo {
     pub cwd: Option<String>,
     /// The destination of a pane the server started with ssh. Its `cwd` is not on this machine.
     pub ssh: Option<String>,
-    /// Chat switch (M65). Off until a person turns it on.
-    pub remote: bool,
+    /// Chat switch (M65, M66). The pane's chat, or none until a person picks one.
+    pub remote: Option<String>,
     pub ended: bool,
     pub aborted: bool,
     pub tiles: Value,
@@ -111,7 +111,7 @@ pub struct Record {
     pub repo_root: Option<String>,
     /// ssh options and destination for a pane the server reaches over ssh (M29).
     pub ssh: Option<Vec<String>>,
-    pub remote: bool,
+    pub remote: Option<String>,
     pub tab: String,
     pub zoomed: bool,
     pub occupant: Option<String>,
@@ -183,7 +183,7 @@ struct Pane {
     host: Option<String>,
     repo_root: Option<String>,
     ssh: Option<Vec<String>>,
-    remote: bool,
+    remote: Option<String>,
     zoomed: bool,
     occupant: Option<String>,
     blocks: Vec<Mark>,
@@ -326,15 +326,18 @@ impl Layout {
         }
     }
 
-    pub fn remote(&self, id: &str) -> bool {
+    pub fn remote(&self, id: &str) -> Option<&str> {
         self.panes
             .iter()
             .find(|pane| pane.id == id)
-            .is_some_and(|pane| pane.remote)
+            .and_then(|pane| pane.remote.as_deref())
     }
 
-    /// Turns the chat switch. An ssh pane stays off. Returns false when the pane is missing or ssh.
-    pub fn set_remote(&mut self, id: &str, on: bool) -> bool {
+    /// Sets the pane's chat. An ssh pane stays off. Returns false when the pane is missing, ssh, or the name is bad.
+    pub fn set_remote(&mut self, id: &str, to: Option<&str>) -> bool {
+        if to.is_some_and(|name| !chat_name_ok(name)) {
+            return false;
+        }
         let Some(pane) = self
             .panes
             .iter_mut()
@@ -345,7 +348,7 @@ impl Layout {
         if pane.ssh.is_some() {
             return false;
         }
-        pane.remote = on;
+        pane.remote = to.map(str::to_string);
         self.push();
         true
     }
@@ -522,7 +525,7 @@ impl Layout {
                     .and_then(|tab| tab.title.clone()),
                 cwd: pane.cwd.clone(),
                 ssh: pane.ssh.as_ref().and_then(|args| args.last().cloned()),
-                remote: pane.remote,
+                remote: pane.remote.clone(),
                 ended: pane.ended,
                 aborted: pane.aborted,
                 tiles: self.tiles_value(&pane.tab),
@@ -780,7 +783,7 @@ impl Layout {
             host: None,
             repo_root,
             ssh: None,
-            remote: false,
+            remote: None,
             zoomed: false,
             occupant: None,
             blocks: Vec::new(),
@@ -910,7 +913,7 @@ impl Layout {
                     .collect()
             });
             made.aborted = pane["aborted"].as_bool().unwrap_or(false);
-            made.remote = pane["remote"].as_bool().unwrap_or(false) && made.ssh.is_none();
+            made.remote = saved_remote(&pane["remote"], made.ssh.is_none());
             layout.panes.push(made);
         }
         if let Some(tabs) = value["tabs"].as_array() {
@@ -1095,7 +1098,7 @@ impl From<&Pane> for Record {
             host: pane.host.clone(),
             repo_root: pane.repo_root.clone(),
             ssh: pane.ssh.clone(),
-            remote: pane.remote,
+            remote: pane.remote.clone(),
             tab: pane.tab.clone(),
             zoomed: pane.zoomed,
             occupant: pane.occupant.clone(),
@@ -1168,4 +1171,55 @@ fn discover_repo(start: &Path) -> Option<PathBuf> {
             return None;
         }
     }
+}
+
+/// A chat name is `telegram` or `slack/<team id>` (M66).
+pub(crate) fn chat_name_ok(name: &str) -> bool {
+    let mut parts = name.split('/');
+    let Some(ext) = parts.next() else {
+        return false;
+    };
+    if !chat_part(ext, false) {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(team) => parts.next().is_none() && chat_part(team, true),
+    }
+}
+
+/// True when `to` is a chat of the extension named `ext`.
+pub(crate) fn chat_belongs(to: &str, ext: &str) -> bool {
+    chat_name_ok(to)
+        && (to == ext
+            || to
+                .strip_prefix(ext)
+                .is_some_and(|rest| rest.starts_with('/')))
+}
+
+fn chat_part(part: &str, team: bool) -> bool {
+    let n = part.len();
+    if n == 0 || n > 32 {
+        return false;
+    }
+    part.bytes().all(|b| {
+        if team {
+            b.is_ascii_alphanumeric()
+        } else {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
+        }
+    })
+}
+
+fn saved_remote(value: &Value, local: bool) -> Option<String> {
+    if !local {
+        return None;
+    }
+    if value.as_bool() == Some(true) {
+        return Some("telegram".into());
+    }
+    value
+        .as_str()
+        .filter(|name| chat_name_ok(name))
+        .map(str::to_string)
 }

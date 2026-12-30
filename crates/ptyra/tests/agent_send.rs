@@ -22,7 +22,7 @@ fn a_message_reaches_an_idle_agent_and_submits_once() {
     server.start_agent(&pane, "idle", false);
     let sent = server.chat(
         "agent.send",
-        json!({"pane": pane, "text": "hello from chat"}),
+        json!({"pane": pane, "text": "hello from chat", "to": "chat"}),
     );
     assert!(sent.contains(r#""sent":true"#), "{sent}");
     wait_until(
@@ -53,29 +53,44 @@ fn a_refused_message_writes_nothing() {
     wait_pane_prompt(&server, &pane);
     let before = server.pty_in();
 
-    let off = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let off = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(off.contains("Off"), "{off}");
     assert_eq!(server.pty_in(), before, "Off wrote");
 
     server.turn_on(&pane);
-    let none = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let none = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(none.contains("NoAgent"), "{none}");
     assert_eq!(server.pty_in(), before, "NoAgent wrote");
 
     server.start_agent(&pane, "working", false);
-    let busy = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let busy = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(busy.contains("Busy"), "{busy}");
     server.stop_agent(&pane);
 
     server.start_agent(&pane, "blocked", false);
-    let asking = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let asking = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(asking.contains("Asking"), "{asking}");
     server.stop_agent(&pane);
 
     server.start_agent(&pane, "idle", false);
     let attached = server.attach();
     server.view_keys(&attached, "x");
-    let typing = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let typing = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(typing.contains("Typing"), "{typing}");
     server.view_keys(&attached, "\r");
     wait_until(
@@ -84,7 +99,10 @@ fn a_refused_message_writes_nothing() {
     );
 
     server.rpc("input.acquire", "{}");
-    let held_lease = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let held_lease = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(held_lease.contains("Held"), "{held_lease}");
     server.rpc("input.release", "{}");
 
@@ -94,7 +112,10 @@ fn a_refused_message_writes_nothing() {
             r#"{{"pane":"{pane}","prompt":"keep-open","choices":[{{"label":"yes","keys":"y"}}]}}"#
         ),
     );
-    let held_ask = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let held_ask = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(held_ask.contains("Held"), "{held_ask}");
     let asks: Value = serde_json::from_str(&server.rpc("ask.list", "{}")).unwrap();
     if let Some(id) = asks["result"][0]["id"].as_str() {
@@ -103,13 +124,19 @@ fn a_refused_message_writes_nothing() {
     server.stop_agent(&pane);
 
     server.start_hidden(&pane);
-    let held_secret = server.chat("agent.send", json!({"pane": pane, "text": "nope"}));
+    let held_secret = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "nope", "to": "chat"}),
+    );
     assert!(held_secret.contains("Held"), "{held_secret}");
     server.stop_agent(&pane);
 
     server.start_agent(&pane, "idle", false);
     for text in ["", "   ", "!ls", "/quit", &"a".repeat(8001)] {
-        let bad = server.chat("agent.send", json!({"pane": pane, "text": text}));
+        let bad = server.chat(
+            "agent.send",
+            json!({"pane": pane, "text": text, "to": "chat"}),
+        );
         assert!(bad.contains("Text"), "{text:?} {bad}");
     }
     let live = server.read(&pane);
@@ -138,7 +165,7 @@ fn a_shell_prompt_never_gets_a_message() {
     );
     let sent = server.chat(
         "agent.send",
-        json!({"pane": pane, "text": "echo SHOULD-NOT-RUN"}),
+        json!({"pane": pane, "text": "echo SHOULD-NOT-RUN", "to": "chat"}),
     );
     assert!(sent.contains("NoAgent"), "{sent}");
     thread::sleep(Duration::from_millis(300));
@@ -192,9 +219,11 @@ fn a_pane_program_cannot_send() {
     let server = Server::start("noflag");
     server.install_chat(false);
     let pane = server.pane();
-    server.turn_on(&pane);
     server.start_agent(&pane, "idle", false);
-    let denied = server.chat("agent.send", json!({"pane": pane, "text": "no-flag"}));
+    let denied = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "no-flag", "to": "chat"}),
+    );
     assert!(denied.contains("Rejected"), "{denied}");
 }
 
@@ -208,7 +237,10 @@ fn a_message_is_one_plain_paste() {
     let capture = server.dir.join("capture.bin");
     server.start_agent_capture(&pane, &capture);
     let raw = "hi\u{1b}[201~\nthere\tand\rmore\u{1b}[A";
-    let sent = server.chat("agent.send", json!({"pane": pane, "text": raw}));
+    let sent = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": raw, "to": "chat"}),
+    );
     assert!(sent.contains(r#""sent":true"#), "{sent}");
     wait_until(
         || capture.exists() && fs::metadata(&capture).unwrap().len() > 0,
@@ -261,7 +293,10 @@ fn a_half_typed_prompt_holds_the_message() {
     server.view_keys(&attached, "\x1b");
     server.view_keys(&attached, "\t");
     server.view_keys(&attached, "\x1b[Z");
-    let after_nav = server.chat("agent.send", json!({"pane": pane, "text": "after-nav"}));
+    let after_nav = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "after-nav", "to": "chat"}),
+    );
     assert!(after_nav.contains(r#""sent":true"#), "{after_nav}");
     wait_until(
         || server.read(&pane).contains("GOT:after-nav"),
@@ -269,19 +304,28 @@ fn a_half_typed_prompt_holds_the_message() {
     );
 
     server.view_keys(&attached, "\x1b[A");
-    let up = server.chat("agent.send", json!({"pane": pane, "text": "after-up"}));
+    let up = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "after-up", "to": "chat"}),
+    );
     assert!(up.contains("Typing"), "{up}");
     // These add a line in an agent's prompt. They do not send it.
     for keys in ["\x1b\r", "\n", "\x1b[13;2u", "\\", "\r"] {
         server.view_keys(&attached, keys);
-        let line = server.chat("agent.send", json!({"pane": pane, "text": "after-line"}));
+        let line = server.chat(
+            "agent.send",
+            json!({"pane": pane, "text": "after-line", "to": "chat"}),
+        );
         assert!(line.contains("Typing"), "{keys:?}: {line}");
     }
     server.view_keys(&attached, "\r");
     wait_until(
         || {
             server
-                .chat("agent.send", json!({"pane": pane, "text": "after-enter"}))
+                .chat(
+                    "agent.send",
+                    json!({"pane": pane, "text": "after-enter", "to": "chat"}),
+                )
                 .contains(r#""sent":true"#)
         },
         "Enter released the hold",
@@ -303,7 +347,10 @@ fn an_answer_in_the_pane_is_not_typing() {
     let attached = server.attach();
     server.view_keys(&attached, "1");
     server.report(&pane, "done");
-    let sent = server.chat("agent.send", json!({"pane": pane, "text": "next"}));
+    let sent = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "next", "to": "chat"}),
+    );
     assert!(sent.contains(r#""sent":true"#), "{sent}");
 }
 
@@ -316,9 +363,15 @@ fn an_agent_that_leaves_after_the_paste_gets_no_enter() {
     server.turn_on(&pane);
     server.start_agent(&pane, "idle", false);
     let attached = server.attach();
-    let sent = server.chat("agent.send", json!({"pane": pane, "text": "bye"}));
+    let sent = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "bye", "to": "chat"}),
+    );
     assert!(sent.contains(r#""sent":true"#), "{sent}");
-    let twice = server.chat("agent.send", json!({"pane": pane, "text": "again"}));
+    let twice = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "again", "to": "chat"}),
+    );
     assert!(twice.contains("Busy"), "{twice}");
     server.view_keys(&attached, "\x03");
     thread::sleep(Duration::from_millis(600));
@@ -349,7 +402,10 @@ fn a_shell_in_front_never_gets_a_message() {
     );
     server.rpc("input.release", &json!({"pane": pane}).to_string());
     let before = server.pty_in();
-    let sent = server.chat("agent.send", json!({"pane": pane, "text": "touch nope"}));
+    let sent = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "touch nope", "to": "chat"}),
+    );
     assert!(sent.contains("NoAgent"), "{sent}");
     assert_eq!(server.pty_in(), before, "wrote to the shell");
 }
@@ -375,7 +431,10 @@ fn a_shell_left_by_a_killed_agent_never_gets_a_message() {
     );
     let idle = || agent_on(&server.tree(), &pane).as_deref() == Some("claude:idle");
     wait_until(idle, "idle");
-    let sent = server.chat("agent.send", json!({"pane": pane, "text": "to the agent"}));
+    let sent = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "to the agent", "to": "chat"}),
+    );
     assert!(sent.contains(r#""sent":true"#), "{sent}");
     thread::sleep(Duration::from_millis(600));
 
@@ -383,7 +442,10 @@ fn a_shell_left_by_a_killed_agent_never_gets_a_message() {
     thread::sleep(Duration::from_millis(600));
     assert!(idle(), "nothing reported that the agent left");
     let before = server.pty_in();
-    let refused = server.chat("agent.send", json!({"pane": pane, "text": "touch nope"}));
+    let refused = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "touch nope", "to": "chat"}),
+    );
     assert!(refused.contains("NoAgent"), "{refused}");
     assert_eq!(server.pty_in(), before, "wrote to the shell");
 }
@@ -422,7 +484,10 @@ fn a_script_that_becomes_a_shell_never_gets_a_message() {
     server.rpc("input.release", &json!({"pane": pane}).to_string());
     let idle = || agent_on(&server.tree(), &pane).as_deref() == Some("claude:idle");
     wait_until(idle, "idle");
-    let sent = server.chat("agent.send", json!({"pane": pane, "text": "to the agent"}));
+    let sent = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "to the agent", "to": "chat"}),
+    );
     assert!(sent.contains(r#""sent":true"#), "{sent}");
     thread::sleep(Duration::from_millis(600));
 
@@ -431,7 +496,10 @@ fn a_script_that_becomes_a_shell_never_gets_a_message() {
     thread::sleep(Duration::from_millis(600));
     assert!(idle(), "nothing reported that the agent left");
     let before = server.pty_in();
-    let refused = server.chat("agent.send", json!({"pane": pane, "text": "touch nope"}));
+    let refused = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "touch nope", "to": "chat"}),
+    );
     assert!(refused.contains("NoAgent"), "{refused}");
     assert_eq!(server.pty_in(), before, "wrote to the shell");
 }
@@ -497,6 +565,7 @@ fn a_question_shows_the_whole_call() {
 #[test]
 fn the_switch_survives_a_restart_and_is_not_inherited() {
     let mut server = Server::start("restart");
+    server.install_chat(true);
     let pane = server.pane();
     assert!(!server.remote_of(&pane), "starts off");
     server.turn_on(&pane);
@@ -529,8 +598,12 @@ fn the_switch_survives_a_restart_and_is_not_inherited() {
 #[test]
 fn the_switch_needs_a_view_token() {
     let server = Server::start("token");
+    server.install_chat(true);
     let pane = server.pane();
-    let bare = server.rpc("pane.remote", &format!(r#"{{"pane":"{pane}","on":true}}"#));
+    let bare = server.rpc(
+        "pane.remote",
+        &format!(r#"{{"pane":"{pane}","to":"chat"}}"#),
+    );
     assert!(bare.contains("Rejected"), "{bare}");
     assert!(!server.remote_of(&pane), "bare call turned it on");
 
@@ -538,7 +611,7 @@ fn the_switch_needs_a_view_token() {
     let bad = server.rpc(
         "pane.remote",
         &format!(
-            r#"{{"pane":"{pane}","on":true,"client":"{}","token":"nope"}}"#,
+            r#"{{"pane":"{pane}","to":"chat","client":"{}","token":"nope"}}"#,
             attached.0
         ),
     );
@@ -547,7 +620,7 @@ fn the_switch_needs_a_view_token() {
     let ok = server.rpc(
         "pane.remote",
         &format!(
-            r#"{{"pane":"{pane}","on":true,"client":"{}","token":"{}"}}"#,
+            r#"{{"pane":"{pane}","to":"chat","client":"{}","token":"{}"}}"#,
             attached.0, attached.1
         ),
     );
@@ -570,6 +643,7 @@ fn the_switch_needs_a_view_token() {
         std::env::var("PATH").unwrap_or_default()
     );
     let ssh_server = Server::start_with("ssh", &[("PATH", path.as_str())]);
+    ssh_server.install_chat(true);
     let created = ssh_server.rpc("pane.create", r#"{"ssh":["fake-host"]}"#);
     let ssh_pane = id_of(&created);
     wait_pane_prompt(&ssh_server, &ssh_pane);
@@ -577,7 +651,7 @@ fn the_switch_needs_a_view_token() {
     let refused = ssh_server.rpc(
         "pane.remote",
         &format!(
-            r#"{{"pane":"{ssh_pane}","on":true,"client":"{}","token":"{}"}}"#,
+            r#"{{"pane":"{ssh_pane}","to":"chat","client":"{}","token":"{}"}}"#,
             ssh_view.0, ssh_view.1
         ),
     );
@@ -661,7 +735,10 @@ fn an_answer_decides_once() {
     );
     assert!(pending.contains(r#""decision":null"#), "{pending}");
 
-    let first = server.chat("agent.decide", json!({"id": id, "allow": true}));
+    let first = server.chat(
+        "agent.decide",
+        json!({"id": id, "allow": true, "to": "chat"}),
+    );
     assert!(first.contains(&pane), "{first}");
     let allowed = server.rpc(
         "agent.decision",
@@ -672,7 +749,10 @@ fn an_answer_decides_once() {
     let agent = agent_on(&server.tree(), &pane);
     assert_eq!(agent.as_deref(), Some("claude:unknown"), "still needs you");
 
-    let second = server.chat("agent.decide", json!({"id": id, "allow": false}));
+    let second = server.chat(
+        "agent.decide",
+        json!({"id": id, "allow": false, "to": "chat"}),
+    );
     assert!(second.contains("Rejected"), "{second}");
     // A report before the hook reads the answer does not take it back.
     server.report(&pane, "working");
@@ -705,7 +785,10 @@ fn a_question_closes_when_the_pane_moves_on() {
         &json!({"token": token, "id": id}).to_string(),
     );
     assert!(closed.contains(r#""decision":"closed""#), "{closed}");
-    let late = server.chat("agent.decide", json!({"id": id, "allow": true}));
+    let late = server.chat(
+        "agent.decide",
+        json!({"id": id, "allow": true, "to": "chat"}),
+    );
     assert!(late.contains("Rejected"), "{late}");
 
     let server = Server::start("close-exit");
@@ -872,6 +955,292 @@ fn a_token_speaks_only_for_its_pane() {
     );
 }
 
+/// A pane talks to one named chat. The tree and pane.list carry that name.
+#[test]
+fn a_pane_has_one_chat() {
+    let server = Server::start("one-chat");
+    server.install_chat(true);
+    server.install_ext("other", true);
+    let pane = server.pane();
+    assert_eq!(server.remote_name(&pane), None, "{}", server.tree());
+    server.set_chat(&pane, Some("chat"));
+    assert_eq!(server.remote_name(&pane).as_deref(), Some("chat"));
+    assert_eq!(server.listed_remote(&pane).as_deref(), Some("chat"));
+    server.set_chat(&pane, Some("other"));
+    assert_eq!(server.remote_name(&pane).as_deref(), Some("other"));
+    assert_eq!(server.listed_remote(&pane).as_deref(), Some("other"));
+    server.set_chat(&pane, None);
+    assert_eq!(server.remote_name(&pane), None, "{}", server.tree());
+    assert_eq!(server.listed_remote(&pane), None);
+}
+
+/// Another extension cannot type into a pane set to this chat.
+#[test]
+fn another_extension_cannot_send_to_it() {
+    let server = Server::start("other-ext");
+    server.install_chat(true);
+    server.install_ext("other", true);
+    let pane = server.pane();
+    server.turn_on(&pane);
+    assert_eq!(server.remote_name(&pane).as_deref(), Some("chat"));
+    server.start_agent(&pane, "idle", false);
+    let before = server.pty_in();
+    let named = server.ext(
+        "other",
+        "agent.send",
+        json!({"pane": pane, "text": "from-other", "to": "other"}),
+    );
+    assert!(named.contains("Off"), "{named}");
+    let stolen = server.ext(
+        "other",
+        "agent.send",
+        json!({"pane": pane, "text": "from-other", "to": "chat"}),
+    );
+    assert!(stolen.contains("Rejected"), "{stolen}");
+    assert_eq!(server.pty_in(), before, "another extension wrote");
+    let live = server.read(&pane);
+    assert!(!live.contains("from-other"), "{live}");
+}
+
+/// One workspace of an extension cannot type into another's pane.
+#[test]
+fn another_workspace_cannot_send_to_it() {
+    let server = Server::start("other-ws");
+    server.install_chat(true);
+    let pane = server.pane();
+    server.set_chat(&pane, Some("chat/T1"));
+    assert_eq!(server.remote_name(&pane).as_deref(), Some("chat/T1"));
+    server.start_agent(&pane, "idle", false);
+    let before = server.pty_in();
+    let sent = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "from-t2", "to": "chat/T2"}),
+    );
+    assert!(sent.contains("Off"), "{sent}");
+    assert_eq!(server.pty_in(), before, "another workspace wrote");
+    let live = server.read(&pane);
+    assert!(!live.contains("from-t2"), "{live}");
+    let own = server.chat(
+        "agent.send",
+        json!({"pane": pane, "text": "from-t1", "to": "chat/T1"}),
+    );
+    assert!(own.contains(r#""sent":true"#), "{own}");
+}
+
+/// A question belongs to the chat the pane had when it was made.
+#[test]
+fn another_chat_cannot_answer_its_question() {
+    let server = Server::start("other-answer");
+    server.install_chat(true);
+    server.install_ext("other", true);
+    let pane = server.pane();
+    server.set_chat(&pane, Some("chat/T1"));
+    let token = server.token(&pane);
+    server.start_agent(&pane, "blocked", false);
+    let id = open_question(&server, &token);
+    let other = server.ext(
+        "other",
+        "agent.decide",
+        json!({"id": id, "allow": true, "to": "other"}),
+    );
+    assert!(other.contains("Rejected"), "{other}");
+    for to in ["chat/T2", "chat"] {
+        let wrong = server.chat("agent.decide", json!({"id": id, "allow": true, "to": to}));
+        assert!(wrong.contains("Rejected"), "{to} {wrong}");
+    }
+    let pending = server.rpc(
+        "agent.decision",
+        &json!({"token": token, "id": id}).to_string(),
+    );
+    assert!(pending.contains(r#""decision":null"#), "{pending}");
+    let own = server.chat(
+        "agent.decide",
+        json!({"id": id, "allow": true, "to": "chat/T1"}),
+    );
+    assert!(own.contains(&pane), "{own}");
+}
+
+/// Replies go only to the extension that owns the pane's chat.
+#[test]
+fn replies_reach_only_the_panes_extension() {
+    let server = Server::start("reply-only");
+    server.install_chat(true);
+    server.install_ext("other", true);
+    let pane = server.pane();
+    let token = server.token(&pane);
+    server.turn_on(&pane);
+    server.start_agent(&pane, "done", false);
+    let on = server.rpc(
+        "agent.event",
+        &json!({"token": token, "kind": "reply", "text": "only-chat-reply"}).to_string(),
+    );
+    assert!(on.contains("result"), "{on}");
+    wait_until(
+        || {
+            server
+                .chat("events.subscribe", json!({"filter": "agents", "since": 0}))
+                .contains("only-chat-reply")
+        },
+        "pane chat saw the reply",
+    );
+    let mine: Value = serde_json::from_str(
+        &server.chat("events.subscribe", json!({"filter": "agents", "since": 0})),
+    )
+    .unwrap();
+    let row = mine["result"]["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["body"]["text"].as_str() == Some("only-chat-reply"))
+        .unwrap_or_else(|| panic!("{mine}"));
+    assert_eq!(row["body"]["to"].as_str(), Some("chat"), "{row}");
+    let other = server.ext(
+        "other",
+        "events.subscribe",
+        json!({"filter": "agents", "since": 0}),
+    );
+    assert!(!other.contains("only-chat-reply"), "{other}");
+}
+
+/// Changing the chat drops unread replies and closes the open question.
+#[test]
+fn changing_the_chat_drops_unread_replies_and_closes_the_question() {
+    let server = Server::start("change-chat");
+    server.install_chat(true);
+    server.install_ext("other", true);
+    let pane = server.pane();
+    let token = server.token(&pane);
+    server.turn_on(&pane);
+    server.start_agent(&pane, "blocked", false);
+    server.rpc(
+        "agent.event",
+        &json!({"token": token, "kind": "reply", "text": "unread-before-change"}).to_string(),
+    );
+    let id = open_question(&server, &token);
+    let seen = || server.chat("events.subscribe", json!({"filter": "agents", "since": 0}));
+    assert!(seen().contains("unread-before-change"), "{}", seen());
+    server.set_chat(&pane, Some("other"));
+    assert!(
+        !seen().contains("unread-before-change"),
+        "old chat still saw the reply: {}",
+        seen()
+    );
+    let other = server.ext(
+        "other",
+        "events.subscribe",
+        json!({"filter": "agents", "since": 0}),
+    );
+    assert!(
+        !other.contains("unread-before-change"),
+        "new chat saw the old reply: {other}"
+    );
+    let closed = server.rpc(
+        "agent.decision",
+        &json!({"token": token, "id": id}).to_string(),
+    );
+    assert!(closed.contains(r#""decision":"closed""#), "{closed}");
+    let late = server.ext(
+        "other",
+        "agent.decide",
+        json!({"id": id, "allow": true, "to": "other"}),
+    );
+    assert!(late.contains("Rejected"), "{late}");
+}
+
+/// Setting the same chat again leaves unread replies and the open question.
+#[test]
+fn setting_the_same_chat_keeps_them() {
+    let server = Server::start("same-chat");
+    server.install_chat(true);
+    let pane = server.pane();
+    let token = server.token(&pane);
+    server.turn_on(&pane);
+    server.start_agent(&pane, "blocked", false);
+    server.rpc(
+        "agent.event",
+        &json!({"token": token, "kind": "reply", "text": "keep-this-reply"}).to_string(),
+    );
+    let id = open_question(&server, &token);
+    server.turn_on(&pane);
+    let seen = server.chat("events.subscribe", json!({"filter": "agents", "since": 0}));
+    assert!(seen.contains("keep-this-reply"), "{seen}");
+    let pending = server.rpc(
+        "agent.decision",
+        &json!({"token": token, "id": id}).to_string(),
+    );
+    assert!(pending.contains(r#""decision":null"#), "{pending}");
+    let decided = server.chat(
+        "agent.decide",
+        json!({"id": id, "allow": false, "to": "chat"}),
+    );
+    assert!(decided.contains(&pane), "{decided}");
+}
+
+/// A chat name that does not match the allowed pattern is rejected.
+#[test]
+fn a_bad_chat_name_is_rejected() {
+    let server = Server::start("bad-name");
+    server.install_chat(true);
+    let pane = server.pane();
+    let attached = server.attach();
+    for name in [
+        "Telegram",
+        "slack/",
+        "",
+        "chat/T/X",
+        "CHAT",
+        "chat!",
+        &"a".repeat(33),
+    ] {
+        let reply = server.rpc(
+            "pane.remote",
+            &json!({
+                "pane": pane,
+                "to": name,
+                "client": attached.0,
+                "token": attached.1,
+            })
+            .to_string(),
+        );
+        assert!(reply.contains("Rejected"), "{name:?} {reply}");
+        assert!(!server.remote_of(&pane), "{name:?} {}", server.tree());
+    }
+}
+
+/// A switch saved as on before M66 comes back as telegram.
+#[test]
+fn a_saved_on_switch_becomes_telegram() {
+    let mut server = Server::start("saved-on");
+    let pane = server.pane();
+    unsafe {
+        libc::kill(server.child.id() as i32, libc::SIGTERM);
+    }
+    let _ = server.child.wait();
+    let path = server.state.join("layout.json");
+    let mut layout: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    layout["panes"][0]["remote"] = json!(true);
+    fs::write(&path, layout.to_string()).unwrap();
+    let _ = fs::remove_file(&server.socket);
+    server.child = spawn_serve(
+        &server.dir,
+        &server.home,
+        &server.state,
+        &server.socket,
+        &[],
+    );
+    wait_until(
+        || Path::new(&server.socket).exists(),
+        "control socket after saved switch",
+    );
+    wait_pane_prompt(&server, &pane);
+    assert_eq!(
+        server.remote_name(&pane).as_deref(),
+        Some("telegram"),
+        "{}",
+        server.tree()
+    );
+}
+
 struct Server {
     child: Child,
     socket: String,
@@ -953,20 +1322,20 @@ impl Server {
     }
 
     fn turn_on(&self, pane: &str) {
-        self.set_remote(pane, true);
+        self.set_chat(pane, Some("chat"));
     }
 
     fn turn_off(&self, pane: &str) {
-        self.set_remote(pane, false);
+        self.set_chat(pane, None);
     }
 
-    fn set_remote(&self, pane: &str, on: bool) {
+    fn set_chat(&self, pane: &str, to: Option<&str>) {
         let attached = self.attach();
         let reply = self.rpc(
             "pane.remote",
             &json!({
                 "pane": pane,
-                "on": on,
+                "to": to,
                 "client": attached.0,
                 "token": attached.1,
             })
@@ -1025,14 +1394,18 @@ impl Server {
     }
 
     fn install_chat(&self, agent_send: bool) {
-        let from = write_chat(&self.dir, agent_send);
+        self.install_ext("chat", agent_send);
+    }
+
+    fn install_ext(&self, name: &str, agent_send: bool) {
+        let from = write_ext(&self.dir, name, agent_send);
         let attached = self.attach();
         let installed = self.rpc(
             "extension.install",
             &json!({
                 "client": attached.0,
                 "token": attached.1,
-                "name": "chat",
+                "name": name,
                 "from": from,
             })
             .to_string(),
@@ -1040,7 +1413,7 @@ impl Server {
         assert!(installed.contains("result"), "{installed}");
         wait_until(
             || {
-                self.chat("pane.list", json!({})).contains("result")
+                self.ext(name, "pane.list", json!({})).contains("result")
                     || self
                         .rpc("extension.list", "{}")
                         .contains(r#""state":"running""#)
@@ -1048,14 +1421,18 @@ impl Server {
             "chat extension running",
         );
         wait_until(
-            || self.chat("pane.list", json!({})).contains("result"),
+            || self.ext(name, "pane.list", json!({})).contains("result"),
             "chat extension answers",
         );
     }
 
     fn chat(&self, method: &str, params: Value) -> String {
+        self.ext("chat", method, params)
+    }
+
+    fn ext(&self, name: &str, method: &str, params: Value) -> String {
         self.rpc(
-            "chat.rpc",
+            &format!("{name}.rpc"),
             &json!({"method": method, "params": params}).to_string(),
         )
     }
@@ -1273,14 +1650,27 @@ time.sleep(30)
     }
 
     fn remote_of(&self, pane: &str) -> bool {
+        self.remote_name(pane).is_some()
+    }
+
+    fn remote_name(&self, pane: &str) -> Option<String> {
         let frame: Value = serde_json::from_str(&self.tree()).unwrap();
         frame["result"]["tree"]
             .as_array()
             .into_iter()
             .flatten()
             .find(|row| row["id"].as_str() == Some(pane))
-            .and_then(|row| row["remote"].as_bool())
-            .unwrap_or(false)
+            .and_then(|row| row["remote"].as_str().map(str::to_string))
+    }
+
+    fn listed_remote(&self, pane: &str) -> Option<String> {
+        let listed: Value = serde_json::from_str(&self.rpc("pane.list", "{}")).unwrap();
+        listed["result"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["id"].as_str() == Some(pane))
+            .and_then(|row| row["remote"].as_str().map(str::to_string))
     }
 
     fn pty_in(&self) -> Vec<u8> {
@@ -1341,19 +1731,24 @@ fn spawn_serve(
     child
 }
 
-fn write_chat(dir: &Path, agent_send: bool) -> PathBuf {
-    let root = dir.join(if agent_send { "chat-src" } else { "chat-plain" });
+fn write_ext(dir: &Path, name: &str, agent_send: bool) -> PathBuf {
+    let root = dir.join(if agent_send {
+        format!("{name}-src")
+    } else {
+        format!("{name}-plain")
+    });
     fs::create_dir_all(&root).unwrap();
     fs::write(
         root.join("extension.json"),
         format!(
-            r#"{{"name":"chat","version":"0.1.0","description":"test","kind":"service","run":["python3","chat.py"],"methods":["chat.rpc"],"agent_send":{agent_send},"platforms":["macos-aarch64"]}}"#
+            r#"{{"name":"{name}","version":"0.1.0","description":"test","kind":"service","run":["python3","chat.py"],"methods":["{name}.rpc"],"agent_send":{agent_send},"platforms":["macos-aarch64"]}}"#
         ),
     )
     .unwrap();
     fs::write(
         root.join("chat.py"),
-        r#"
+        format!(
+            r#"
 import json, os
 fd = int(os.environ.get("PTYRA_EXTENSION_FD", "3"))
 reader = os.fdopen(fd, "r")
@@ -1364,7 +1759,7 @@ def rpc(method, params):
     global n
     n += 1
     i = n
-    writer.write(json.dumps({"jsonrpc":"2.0","id":i,"method":method,"params":params}) + "\n")
+    writer.write(json.dumps({{"jsonrpc":"2.0","id":i,"method":method,"params":params}}) + "\n")
     writer.flush()
     while True:
         line = reader.readline()
@@ -1374,7 +1769,7 @@ def rpc(method, params):
         if value.get("id") == i:
             return value
 
-rpc("extension.register", {"name":"chat","methods":["chat.rpc"]})
+rpc("extension.register", {{"name":"{name}","methods":["{name}.rpc"]}})
 while True:
     line = reader.readline()
     if not line:
@@ -1383,16 +1778,17 @@ while True:
     call = value.get("extension_call")
     if not call:
         continue
-    params = call.get("params") or {}
-    reply = rpc(params.get("method") or "pane.list", params.get("params") or {})
+    params = call.get("params") or {{}}
+    reply = rpc(params.get("method") or "pane.list", params.get("params") or {{}})
     if "result" in reply:
-        out = {"extension_reply":{"id": call["id"], "result": reply["result"]}}
+        out = {{"extension_reply":{{"id": call["id"], "result": reply["result"]}}}}
     else:
-        err = (reply.get("error") or {}).get("message") or "Rejected"
-        out = {"extension_reply":{"id": call["id"], "error": err}}
+        err = (reply.get("error") or {{}}).get("message") or "Rejected"
+        out = {{"extension_reply":{{"id": call["id"], "error": err}}}}
     writer.write(json.dumps(out) + "\n")
     writer.flush()
-"#,
+"#
+        ),
     )
     .unwrap();
     root

@@ -138,9 +138,9 @@ pub struct Pane {
     /// The ssh destination the pane was started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<String>,
-    /// Chat from the user's phone is on for this pane (M65).
-    #[serde(default)]
-    pub remote: bool,
+    /// The chat this pane talks to, or none (M65, M66).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
     /// The last message sent there came from chat.
     #[serde(default)]
     pub from_chat: bool,

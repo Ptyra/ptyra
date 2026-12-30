@@ -28,7 +28,7 @@ export interface TreePane {
   zoomed?: boolean;
   host?: string;
   ssh?: string;
-  remote?: boolean;
+  remote?: string;
   /** The last message sent here came from the user's phone. */
   from_chat?: boolean;
   branch?: string;
@@ -143,8 +143,10 @@ export interface PtyraSource {
   github?<T>(action: "status" | "create" | "merge" | "failures" | "issues" | "issue", params: { pane: string } & Record<string, unknown>): Promise<T>;
   /** A person's action through the Telegram extension (M65). */
   telegram?<T>(action: "status" | "connect" | "forget", params?: Record<string, unknown>): Promise<T>;
-  /** Turns chat on or off for one pane. Only a view can do this. */
-  paneRemote?(pane: string, on: boolean): Promise<void>;
+  /** A person's action through the Slack extension (M66). */
+  slack?<T>(action: "status" | "connect" | "forget", params?: Record<string, unknown>): Promise<T>;
+  /** Sets the one chat a pane talks to, or null for off. Only a view can do this. */
+  paneRemote?(pane: string, to: string | null): Promise<void>;
   openExtension?(name: string): Promise<string>;
   restart?(): Promise<void>;
   /** Enables the app menu's split items (desktop only). */

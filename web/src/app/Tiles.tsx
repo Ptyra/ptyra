@@ -4,6 +4,7 @@ import { CellCanvas, type SelectionAction } from "../cells/CellCanvas.tsx";
 import type { Ask, PtyraSource, Screen, TreeNode } from "../source.ts";
 import { AskBanner } from "./AskBanner.tsx";
 import { TileHeader } from "./TileHeader.tsx";
+import type { ChatChoice } from "./ChatMenu.tsx";
 import { canSplit, paneOf, positionOf, tabOf, tiledIds, zoomedPane, type Tab } from "./tiles.ts";
 
 export type TileSlot = { slot: string; shown: string };
@@ -44,6 +45,7 @@ export function Tiles({
   onAnswer,
   onGitHub,
   onPhone,
+  chats,
   onError,
 }: {
   onRename: (target: RenameTarget) => void;
@@ -65,7 +67,8 @@ export function Tiles({
   onClose: (pane: string) => void;
   onAnswer: (pane: string, askId: string, choice: string) => void;
   onGitHub?: (pane: string) => void;
-  onPhone?: (pane: string) => void;
+  onPhone?: (pane: string, to: string | null) => void;
+  chats?: ChatChoice[];
   onError?: (message: string) => void;
 }) {
   const { tab, slots, zoomed } = slotsFor(tree, focused, shownBySlot);
@@ -124,7 +127,8 @@ export function Tiles({
               onZoom={() => onZoom(shown)}
               onClose={() => onClose(shown)}
               onGitHub={onGitHub && pane?.cwd && !pane.ssh ? () => onGitHub(shown) : undefined}
-              onPhone={onPhone ? () => onPhone(shown) : undefined}
+              onPhone={onPhone ? to => onPhone(shown, to) : undefined}
+              chats={chats}
             />
             {ask ? (
               <AskBanner ask={ask} onAnswer={(id, choice) => onAnswer(shown, id, choice)} />

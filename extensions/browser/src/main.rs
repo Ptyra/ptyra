@@ -77,7 +77,7 @@ enum CommandKind {
         since: Option<u64>,
     },
     PaneRemote {
-        on: bool,
+        to: Option<String>,
     },
 }
 
@@ -404,6 +404,19 @@ fn websocket_session(stream: TcpStream) -> Result<()> {
                         });
                 Some(Box::new(move || action?()) as _)
             }
+            Some("slack") => {
+                let session = tiles.values().next();
+                let action =
+                    session
+                        .ok_or_else(|| Error::other("no session"))
+                        .and_then(|session| {
+                            session.slack(
+                                request["action"].as_str().unwrap_or(""),
+                                request["params"].clone(),
+                            )
+                        });
+                Some(Box::new(move || action?()) as _)
+            }
             Some("openExtension") => {
                 let name = request["name"].as_str().unwrap_or("").to_owned();
                 Some(Box::new(move || {
@@ -580,7 +593,7 @@ fn run(
         }
         ClosePane => session.close_pane(&pane)?,
         Zoom => session.zoom(&pane)?,
-        PaneRemote { on } => session.pane_remote(&pane, on)?,
+        PaneRemote { to } => session.pane_remote(&pane, to.as_deref())?,
         SearchBlocks { query } => return Ok(json!(session.search_pane(&pane, &query)?)),
         CloseTile
         | CreateTab

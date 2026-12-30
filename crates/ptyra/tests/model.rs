@@ -394,11 +394,13 @@ fn a_claude_api_login_is_rejected() {
     let _keep = Reap(server);
     wait_until(|| std::path::Path::new(&socket).exists(), "socket");
 
-    let reply = rpc(
+    let reply = rpc_within(
         &socket,
         2,
         "model.complete",
         r#"{"chat":{"subscription":"claude","prompt":"hello"}}"#,
+        // The server gives `claude auth status` 8 seconds, and a busy machine uses some of them.
+        Duration::from_secs(20),
     );
     assert!(reply.contains("Rejected"), "{reply}");
     assert!(!reply.contains("should-not-run"), "{reply}");

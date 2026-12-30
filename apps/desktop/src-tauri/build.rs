@@ -35,6 +35,7 @@ fn main() {
             "extension_events",
             "github",
             "telegram",
+            "slack",
             "pane_remote",
             "open_extension",
             "rename",

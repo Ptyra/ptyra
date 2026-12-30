@@ -288,10 +288,37 @@ impl Session {
             Ok(())
         })
     }
-    /// A view turns chat on or off for one pane (M65).
-    pub fn pane_remote(&self, pane: &str, on: bool) -> Result<()> {
-        self.view("pane.remote", json!({"pane": pane, "on": on}))?;
+    /// A view sets the one chat a pane talks to, or none (M65, M66).
+    pub fn pane_remote(&self, pane: &str, to: Option<&str>) -> Result<()> {
+        self.view("pane.remote", json!({"pane": pane, "to": to}))?;
         Ok(())
+    }
+    /// A person's Slack action (M66), to run off any lock like `telegram`.
+    pub fn slack(
+        &self,
+        action: &str,
+        mut params: Value,
+    ) -> Result<impl FnOnce() -> Result<Value> + Send + 'static> {
+        if params.is_null() {
+            params = json!({});
+        }
+        if !params.is_object() {
+            return Err(Error::other("Invalid Slack action"));
+        }
+        let method = match action {
+            "status" | "connect" | "forget" => format!("slack.{action}"),
+            _ => return Err(Error::other("Invalid Slack action")),
+        };
+        let loc = self.location.clone();
+        params["client"] = json!(self.client);
+        params["token"] = json!(self.token);
+        Ok(move || {
+            let mut rpc = Rpc::connect(&loc)?;
+            rpc.0
+                .get_ref()
+                .set_read_timeout(Some(Duration::from_secs(65)))?;
+            rpc.call(&method, params)
+        })
     }
     /// A person's Telegram action (M65), to run off any lock like `github`.
     pub fn telegram(
@@ -411,6 +438,12 @@ impl Session {
 }
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_owned()
+}
+fn chat_name(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 fn items(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten()
@@ -578,7 +611,7 @@ fn read_frames(
                     branch: p["branch"].as_str().map(str::to_owned),
                     worktree: p["worktree"].as_str().map(str::to_owned),
                     ssh: p["ssh"].as_str().map(str::to_owned),
-                    remote: p["remote"].as_bool().unwrap_or(false),
+                    remote: chat_name(&p["remote"]),
                     from_chat: p["from_chat"].as_bool().unwrap_or(false),
                     labels: serde_json::from_value(p["labels"].clone()).unwrap_or_default(),
                 });

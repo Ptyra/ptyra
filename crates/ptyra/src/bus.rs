@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::blocks::BlockIds;
-use crate::layout::{Layout, Record, SplitError};
+use crate::layout::{chat_belongs, chat_name_ok, Layout, Record, SplitError};
 use crate::live::{rpc_error, rpc_ok, Live, PendingWait, Wait};
 use crate::{Index, Mouse, MouseAction, MouseButton, Screen};
 
@@ -177,6 +177,7 @@ pub struct Bus {
 struct ChatQuestion {
     id: String,
     pane: String,
+    to: String,
     decision: Option<String>,
     opened: Instant,
 }
@@ -1256,37 +1257,61 @@ impl Bus {
     }
 
     fn agent_send_ok(&self) -> bool {
-        let Some(name) = self.origin_fd3.as_deref() else {
-            return false;
-        };
-        if !self.extension_enabled(name) {
-            return false;
-        }
-        crate::extensions::read_manifest(&crate::extensions::installed_dir(&self.state_dir, name))
-            .is_ok_and(|manifest| manifest.agent_send)
+        self.origin_fd3
+            .as_deref()
+            .is_some_and(|name| self.chat_ext_ok(name))
     }
 
-    /// `pane.remote { pane, on, client, token }`: a view turns chat on or off for one pane.
+    /// `pane.remote { pane, to, client, token }`: a view picks the pane's chat, or null for off.
     fn set_pane_remote(&mut self, id: &Value, params: &Value) -> String {
         let pane = params.get("pane").and_then(Value::as_str).unwrap_or("");
-        let on = params.get("on").and_then(Value::as_bool).unwrap_or(false);
-        if !self.layout.set_remote(pane, on) {
+        let to = match params.get("to") {
+            Some(Value::Null) => None,
+            Some(Value::String(name)) if chat_name_ok(name) => Some(name.as_str()),
+            _ => return rpc_error(id, "Rejected"),
+        };
+        if let Some(name) = to {
+            let ext = name.split('/').next().unwrap_or("");
+            if !self.chat_ext_ok(ext) {
+                return rpc_error(id, "Rejected");
+            }
+        }
+        let before = self.layout.remote(pane).map(str::to_string);
+        if !self.layout.set_remote(pane, to) {
             return rpc_error(id, "Rejected");
         }
-        if !on {
+        if before.as_deref() != to {
             self.close_questions(pane);
             self.events
                 .retain(|e| e.kind != "agents" || e.body["pane"].as_str() != Some(pane));
         }
         let layout = self.broadcast_layout();
-        rpc_ok(id, json!({"pane": pane, "on": on, "layout": layout}))
+        rpc_ok(id, json!({"pane": pane, "to": to, "layout": layout}))
     }
 
-    /// `agent.send { pane, text }`: type one message into an idle agent, or write nothing.
+    fn chat_ext_ok(&self, name: &str) -> bool {
+        self.extension_enabled(name)
+            && crate::extensions::read_manifest(&crate::extensions::installed_dir(
+                &self.state_dir,
+                name,
+            ))
+            .is_ok_and(|manifest| manifest.agent_send)
+    }
+
+    fn chat_to<'a>(&self, params: &'a Value) -> Option<&'a str> {
+        let to = params.get("to").and_then(Value::as_str)?;
+        let ext = self.origin_fd3.as_deref()?;
+        chat_belongs(to, ext).then_some(to)
+    }
+
+    /// `agent.send { pane, text, to }`: type one message into an idle agent, or write nothing.
     fn agent_send(&mut self, id: &Value, params: &Value) -> (String, Vec<u8>) {
         if !self.agent_send_ok() {
             return (rpc_error(id, "Rejected"), Vec::new());
         }
+        let Some(to) = self.chat_to(params) else {
+            return (rpc_error(id, "Rejected"), Vec::new());
+        };
         let pane = params.get("pane").and_then(Value::as_str).unwrap_or("");
         let text = params.get("text").and_then(Value::as_str).unwrap_or("");
         let Some(cleaned) = crate::report::message_text(text) else {
@@ -1295,7 +1320,7 @@ impl Bus {
         if !self.lives.contains_key(pane) {
             return (rpc_error(id, "Rejected"), Vec::new());
         }
-        if !self.layout.remote(pane) {
+        if self.layout.remote(pane) != Some(to) {
             return (rpc_error(id, "Off"), Vec::new());
         }
         let secret = self.secret.contains(pane);
@@ -1359,9 +1384,9 @@ impl Bus {
         if !matches!(kind, "reply" | "question" | "alert") {
             return rpc_error(id, "Rejected");
         }
-        if !self.layout.remote(&pane) {
+        let Some(to) = self.layout.remote(&pane).map(str::to_string) else {
             return rpc_ok(id, json!({"id": Value::Null}));
-        }
+        };
         let text = params
             .get("text")
             .and_then(Value::as_str)
@@ -1376,7 +1401,9 @@ impl Bus {
             .get("tool")
             .and_then(Value::as_str)
             .unwrap_or("")
-            .to_string();
+            .chars()
+            .take(12_000)
+            .collect::<String>();
         let Some(event_id) = crate::random_hex(8) else {
             return rpc_error(id, "Rejected");
         };
@@ -1388,6 +1415,7 @@ impl Bus {
             self.questions.push(ChatQuestion {
                 id: event_id.clone(),
                 pane: pane.clone(),
+                to: to.clone(),
                 decision: None,
                 opened: Instant::now(),
             });
@@ -1398,8 +1426,14 @@ impl Bus {
             .and_then(|live| live.agent_pair())
             .map(|(name, _)| name)
             .unwrap_or_default();
-        let mut body =
-            json!({"kind": kind, "id": event_id, "pane": pane, "name": name, "text": text});
+        let mut body = json!({
+            "kind": kind,
+            "id": event_id,
+            "pane": pane,
+            "name": name,
+            "text": text,
+            "to": to
+        });
         if !tool.is_empty() {
             body["tool"] = json!(tool);
         }
@@ -1433,27 +1467,29 @@ impl Bus {
         }
     }
 
-    /// `agent.decide { id, allow }`: the first answer counts.
+    /// `agent.decide { id, allow, to }`: the first answer counts.
     fn agent_decide(&mut self, id: &Value, params: &Value) -> String {
         if !self.agent_send_ok() {
             return rpc_error(id, "Rejected");
         }
+        let Some(to) = self.chat_to(params) else {
+            return rpc_error(id, "Rejected");
+        };
         self.expire_questions();
         let wanted = params.get("id").and_then(Value::as_str).unwrap_or("");
         let allow = params
             .get("allow")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let Some(question) = self
-            .questions
-            .iter_mut()
-            .find(|question| question.id == wanted)
-        else {
+        let Some(at) = self.questions.iter().position(|question| {
+            question.id == wanted
+                && question.decision.is_none()
+                && question.to == to
+                && self.layout.remote(&question.pane) == Some(to)
+        }) else {
             return rpc_error(id, "Rejected");
         };
-        if question.decision.is_some() {
-            return rpc_error(id, "Rejected");
-        }
+        let question = &mut self.questions[at];
         question.decision = Some(if allow { "allow" } else { "deny" }.into());
         let pane = question.pane.clone();
         self.note_answer(&pane, true);
@@ -2665,10 +2701,17 @@ impl Bus {
         }
         let cursor = self.events.last().map(|event| event.id).unwrap_or(0);
         if let Some(since) = params.get("since").and_then(|since| since.as_u64()) {
+            let ext = self.origin_fd3.clone();
             let events: Vec<Value> = self
                 .events
                 .iter()
                 .filter(|event| event.id > since && event.kind == filter)
+                .filter(|event| {
+                    filter != "agents"
+                        || event.body["to"].as_str().is_some_and(|to| {
+                            ext.as_deref().is_some_and(|name| chat_belongs(to, name))
+                        })
+                })
                 .map(|event| json!({"id": event.id, "kind": event.kind, "body": event.body}))
                 .collect();
             return Ok(json!({"filter": filter, "cursor": cursor, "events": events}));

@@ -72,9 +72,9 @@ async function open(opts: {
   });
   source.telegram = telegram as typeof source.telegram;
   const inner = source.paneRemote?.bind(source);
-  const paneRemote = vi.fn(async (pane: string, on: boolean) => {
+  const paneRemote = vi.fn(async (pane: string, to: string | null) => {
     if (!inner) throw new Error("paneRemote missing");
-    await inner(pane, on);
+    await inner(pane, to);
   });
   source.paneRemote = paneRemote;
   render(<App source={source} />);
@@ -123,11 +123,11 @@ it("turns a pane on and off from the header and shows its state", async () => {
   expect(phone).toHaveAttribute("aria-pressed", "false");
   expect(phone).toHaveTextContent(/off/i);
   await user.click(phone);
-  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", true));
+  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", "telegram"));
   await waitFor(() => expect(phone).toHaveAttribute("aria-pressed", "true"));
-  expect(phone).toHaveTextContent(/on/i);
+  expect(phone).toHaveTextContent("Telegram");
   await user.click(phone);
-  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", false));
+  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", null));
   await waitFor(() => expect(phone).toHaveAttribute("aria-pressed", "false"));
 });
 
@@ -164,9 +164,9 @@ it("shows the privacy note the first time a pane is turned on", async () => {
   expect(note).toHaveTextContent(NOTE);
   expect(paneRemote).not.toHaveBeenCalled();
   await user.click(within(note).getByRole("button", { name: "Turn on" }));
-  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", true));
+  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", "telegram"));
   await user.click(phones[1]!);
-  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p2", true));
+  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p2", "telegram"));
   expect(screen.queryByRole("dialog", { name: "Chat from your phone" })).toBeNull();
 });
 
@@ -174,8 +174,8 @@ it("turns every pane off with Stop chat access", async () => {
   localStorage.setItem("ptyra.telegram.privacy", "yes");
   const { paneRemote, user } = await open({
     panes: [
-      { id: "p1", cwd: "/tmp", remote: true, lines: ["p1"] },
-      { id: "p2", cwd: "/tmp", remote: true, lines: ["p2"] },
+      { id: "p1", cwd: "/tmp", remote: "telegram", lines: ["p1"] },
+      { id: "p2", cwd: "/tmp", remote: "telegram", lines: ["p2"] },
     ],
     tiles: { dir: "right", groups: [["p1"], ["p2"]] },
     status: { state: "connected", bot: "ptyra_bot", account: "mike" },
@@ -186,8 +186,8 @@ it("turns every pane off with Stop chat access", async () => {
   await user.click(await screen.findByRole("button", { name: "Set up" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Telegram" }));
   await user.click(dialog.getByRole("button", { name: "Stop chat access" }));
-  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", false));
-  expect(paneRemote).toHaveBeenCalledWith("p2", false);
+  await waitFor(() => expect(paneRemote).toHaveBeenCalledWith("p1", null));
+  expect(paneRemote).toHaveBeenCalledWith("p2", null);
   await waitFor(() => {
     expect(screen.getAllByRole("button", { name: "Chat from phone" })
       .every(button => button.getAttribute("aria-pressed") === "false")).toBe(true);
@@ -196,7 +196,7 @@ it("turns every pane off with Stop chat access", async () => {
 
 it("says when Stop chat access worked, and names a pane it could not turn off", async () => {
   const { paneRemote, user } = await open({
-    panes: [{ id: "p1", cwd: "/tmp", remote: true, lines: ["p1"] }],
+    panes: [{ id: "p1", cwd: "/tmp", remote: "telegram", lines: ["p1"] }],
     status: { state: "connected", bot: "ptyra_bot", account: "mike" },
   });
   await user.click(await screen.findByRole("button", { name: "Extensions" }));
@@ -215,11 +215,24 @@ it("says when Stop chat access worked, and names a pane it could not turn off", 
 it("marks the pane whose last message came from the phone", async () => {
   await open({
     panes: [
-      { id: "p1", cwd: "/tmp", remote: true, from_chat: true, lines: ["p1"] },
-      { id: "p2", cwd: "/tmp", remote: true, lines: ["p2"] },
+      { id: "p1", cwd: "/tmp", remote: "telegram", from_chat: true, lines: ["p1"] },
+      { id: "p2", cwd: "/tmp", remote: "telegram", lines: ["p2"] },
     ],
     tiles: { dir: "right", groups: [["p1"], ["p2"]] },
   });
   expect(within(await screen.findByTestId("tile-header-p1")).getByText("from phone")).toBeVisible();
   expect(within(screen.getByTestId("tile-header-p2")).queryByText("from phone")).toBeNull();
+});
+
+it("turns its panes off before Forget", async () => {
+  const { telegram, paneRemote, user } = await open({
+    panes: [{ id: "p1", cwd: "/tmp", remote: "telegram", lines: ["p1"] }],
+    status: { state: "connected", bot: "ptyra_bot", account: "mike" },
+  });
+  await user.click(await screen.findByRole("button", { name: "Extensions" }));
+  await user.click(await screen.findByRole("button", { name: "Set up" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Telegram" }));
+  await user.click(await dialog.findByRole("button", { name: "Forget" }));
+  await waitFor(() => expect(telegram).toHaveBeenCalledWith("forget", {}));
+  expect(paneRemote).toHaveBeenCalledWith("p1", null);
 });

@@ -359,13 +359,7 @@ impl Server {
             json!({"name": "telegram", "from": from}),
         );
         assert!(installed.get("error").is_none(), "{installed}");
-        wait_until(
-            || {
-                rpc(&self.socket, "extension.list", "{}").contains(r#""state":"running""#)
-                    && rpc(&self.socket, "extension.list", "{}").contains("telegram")
-            },
-            "telegram running",
-        );
+        wait_until(|| telegram_started(&self.socket), "telegram running");
     }
 
     fn token(&self, _pane: &str) -> String {
@@ -392,7 +386,7 @@ impl Server {
         let on: Value = serde_json::from_str(&rpc(
             &self.socket,
             "pane.remote",
-            &json!({"pane": pane, "on": true, "client": attached.0, "token": attached.1})
+            &json!({"pane": pane, "to": "telegram", "client": attached.0, "token": attached.1})
                 .to_string(),
         ))
         .unwrap();
@@ -404,7 +398,7 @@ impl Server {
         let off: Value = serde_json::from_str(&rpc(
             &self.socket,
             "pane.remote",
-            &json!({"pane": pane, "on": false, "client": attached.0, "token": attached.1})
+            &json!({"pane": pane, "to": null, "client": attached.0, "token": attached.1})
                 .to_string(),
         ))
         .unwrap();
@@ -450,6 +444,25 @@ fn ptyra_bin() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/ptyra")
+        })
+}
+
+fn telegram_started(socket: &str) -> bool {
+    // Catalog 0.1.0 lists a 0.2.0 install as "update available" even after it registers.
+    // The manifest's methods are listed before the process claims them.
+    let listed: Value =
+        serde_json::from_str(&rpc(socket, "extension.list", "{}")).unwrap_or(Value::Null);
+    listed["result"]["extensions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|ext| {
+            ext["name"] == "telegram"
+                && ext["claimed"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|method| method == "telegram.status")
         })
 }
 
@@ -904,10 +917,7 @@ fn restart_unpaired_asks_to_connect_again() {
     assert!(connected.get("error").is_none(), "{connected}");
     server.restart(&bot, &store);
     wait_until(
-        || {
-            rpc(&server.socket, "extension.list", "{}").contains("telegram")
-                && rpc(&server.socket, "extension.list", "{}").contains(r#""state":"running""#)
-        },
+        || telegram_started(&server.socket),
         "telegram after restart",
     );
     let status = server.view("telegram.status", json!({}));
@@ -1120,10 +1130,7 @@ fn restart_keeps_pairing_and_forget_clears_it() {
     let _ = connect_pair(&bot, &server, TOKEN);
     server.restart(&bot, &store);
     wait_until(
-        || {
-            rpc(&server.socket, "extension.list", "{}").contains("telegram")
-                && rpc(&server.socket, "extension.list", "{}").contains(r#""state":"running""#)
-        },
+        || telegram_started(&server.socket),
         "telegram after restart",
     );
     let kept = server.view("telegram.status", json!({}));
@@ -1150,10 +1157,7 @@ fn held_message_drop_is_announced_after_restart() {
     );
     server.restart(&bot, &store);
     wait_until(
-        || {
-            rpc(&server.socket, "extension.list", "{}").contains("telegram")
-                && rpc(&server.socket, "extension.list", "{}").contains(r#""state":"running""#)
-        },
+        || telegram_started(&server.socket),
         "telegram after restart",
     );
     wait_until(

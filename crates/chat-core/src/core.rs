@@ -7,11 +7,18 @@ const PAIR_SECS: u64 = 10 * 60;
 const HOLD_SECS: u64 = 12 * 60 * 60;
 const START_SECS: u64 = 10;
 const REPLY_CAP: usize = 12_000;
-const SAY_CAP: usize = 4_096;
 const WRONG_CAP: u32 = 5;
 const RETRY_SECS: u64 = 1;
 const TEXT_CAP: usize = 8_000;
 const TEXT_RULE: &str = "Messages cannot start with / or !, and can be up to 8,000 characters.";
+
+#[derive(Clone, Debug)]
+pub struct Style {
+    pub chat: String,
+    pub prefix: &'static str,
+    pub say_cap: usize,
+    pub ask_cap: usize,
+}
 
 #[derive(Clone, Debug)]
 pub struct Pane {
@@ -19,19 +26,19 @@ pub struct Pane {
     pub title: Option<String>,
     pub agent: Option<String>,
     pub state: Option<String>,
-    pub remote: bool,
+    pub chat: Option<String>,
     pub ssh: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum In {
     Text {
-        from: i64,
+        from: String,
         text: String,
-        reply_to: Option<i64>,
+        reply_to: Option<String>,
     },
     Tap {
-        from: i64,
+        from: String,
         id: String,
         allow: bool,
     },
@@ -84,13 +91,13 @@ struct Watch {
     at: u64,
 }
 
-#[derive(Default)]
 pub struct Core {
+    style: Style,
     panes: Vec<Pane>,
-    paired: Option<i64>,
+    paired: Option<String>,
     pairing: Option<Pairing>,
     held: HashMap<String, Held>,
-    replies: HashMap<i64, String>,
+    replies: HashMap<String, String>,
     watches: HashMap<String, Watch>,
     pending: HashMap<String, String>,
     notes: Vec<Out>,
@@ -100,8 +107,21 @@ pub struct Core {
 }
 
 impl Core {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(style: Style) -> Self {
+        Self {
+            style,
+            panes: Vec::new(),
+            paired: None,
+            pairing: None,
+            held: HashMap::new(),
+            replies: HashMap::new(),
+            watches: HashMap::new(),
+            pending: HashMap::new(),
+            notes: Vec::new(),
+            mute: false,
+            pairing_error: None,
+            restart_held: Vec::new(),
+        }
     }
 
     pub fn set_panes(&mut self, panes: Vec<Pane>) {
@@ -119,7 +139,7 @@ impl Core {
         self.pairing_error = None;
     }
 
-    pub fn restore_paired(&mut self, id: i64) {
+    pub fn restore_paired(&mut self, id: String) {
         self.paired = Some(id);
         self.pairing = None;
         self.pairing_error = None;
@@ -141,8 +161,8 @@ impl Core {
         self.restart_held.clear();
     }
 
-    pub fn paired(&self) -> Option<i64> {
-        self.paired
+    pub fn paired(&self) -> Option<&str> {
+        self.paired.as_deref()
     }
 
     pub fn pairing(&self) -> bool {
@@ -163,7 +183,7 @@ impl Core {
         self.restart_held = ids;
     }
 
-    pub fn remember(&mut self, message_id: i64, pane: String) {
+    pub fn remember(&mut self, message_id: String, pane: String) {
         self.replies.insert(message_id, pane);
     }
 
@@ -210,10 +230,7 @@ impl Core {
         }
         if reason == "NoAgent" {
             let name = self.label(pane);
-            step.out.push(say(
-                format!("No agent is running in {name}."),
-                Some(pane.into()),
-            ));
+            step.out.push(say(no_agent(&name), Some(pane.into())));
             return step;
         }
         if matches!(reason, "Busy" | "Asking" | "Typing" | "Held") && !text.is_empty() {
@@ -259,7 +276,7 @@ impl Core {
         if kind == "reply" {
             self.watches.remove(pane);
         }
-        let on = self.pane(pane).is_some_and(|pane| pane.remote);
+        let on = self.pane(pane).is_some_and(|pane| self.here(pane));
         if self.paired.is_none() || self.mute || !on {
             return step;
         }
@@ -269,21 +286,22 @@ impl Core {
             "reply" => {
                 let body = clip_reply(text);
                 let full = format!("{name} is done. \"{body}\"");
-                for chunk in split_say(&full) {
+                for chunk in split_say(&full, self.style.say_cap) {
                     step.out.push(say(chunk, Some(pane.into())));
                 }
             }
             "question" => {
                 let id = event["id"].as_str().unwrap_or("").to_string();
-                let tool = event["tool"].as_str().unwrap_or("");
+                let tool = one_line(event["tool"].as_str().unwrap_or(""));
+                let text = show_hidden(text);
                 let shown = if tool.is_empty() {
                     format!("{name} asks to run:\n{text}")
                 } else {
                     format!("{name} asks to run {tool}:\n{text}")
                 };
-                if utf16_len(&shown) > SAY_CAP {
+                if utf16_len(&shown) > self.style.ask_cap {
                     let full = format!("{shown}\nAnswer it in ptyra.");
-                    for chunk in split_say(&full) {
+                    for chunk in split_say(&full, self.style.say_cap) {
                         step.out.push(say(chunk, Some(pane.into())));
                     }
                 } else {
@@ -295,13 +313,14 @@ impl Core {
                 }
             }
             "alert" => {
-                let tool = event["tool"].as_str().unwrap_or("");
+                let tool = one_line(event["tool"].as_str().unwrap_or(""));
+                let text = show_hidden(text);
                 let shown = if tool.is_empty() {
                     format!("{name} needs you:\n{text}\nAnswer it in ptyra.")
                 } else {
                     format!("{name} needs you: {tool}\n{text}\nAnswer it in ptyra.")
                 };
-                for chunk in split_say(&shown) {
+                for chunk in split_say(&shown, self.style.say_cap) {
                     step.out.push(say(chunk, Some(pane.into())));
                 }
             }
@@ -358,7 +377,7 @@ impl Core {
                         Some(pane),
                     ));
                 }
-                Some(row) if !row.remote => {
+                Some(row) if !self.here(row) => {
                     self.held.remove(&pane);
                     step.out.push(say(
                         format!("Dropped the held message for {name}. Chat is off."),
@@ -372,7 +391,7 @@ impl Core {
                         Some(pane),
                     ));
                 }
-                Some(row) if ready(row) => {
+                Some(row) if self.ready(row) => {
                     if held.last_try > 0 && now.saturating_sub(held.last_try) < RETRY_SECS {
                         continue;
                     }
@@ -424,44 +443,54 @@ impl Core {
         step
     }
 
-    fn on_text(&mut self, from: i64, text: String, reply_to: Option<i64>, now: u64) -> Step {
+    fn on_text(&mut self, from: String, text: String, reply_to: Option<String>, now: u64) -> Step {
         let text = text.trim().to_string();
-        if self.paired != Some(from) {
+        if self.paired.as_deref() != Some(from.as_str()) {
             return self.try_pair(from, &text, now);
         }
-        match text.as_str() {
-            "/panes" => Step {
+        match self.command(&text) {
+            Some("panes") => Step {
                 out: vec![say(self.list_panes(), None)],
                 calls: Vec::new(),
             },
-            "/cancel" => self.cancel(),
-            "/mute" => {
+            Some("cancel") => self.cancel(),
+            Some("mute") => {
                 self.mute = true;
                 Step {
                     out: vec![say("Muted. Replies stay in the pane.".into(), None)],
                     calls: Vec::new(),
                 }
             }
-            "/unmute" => {
+            Some("unmute") => {
                 self.mute = false;
                 Step {
                     out: vec![say("Unmuted.".into(), None)],
                     calls: Vec::new(),
                 }
             }
-            "/start" | "/help" => Step {
-                out: vec![say(how_to(), None)],
+            Some("start") | Some("help") => Step {
+                out: vec![say(self.how_to(), None)],
                 calls: Vec::new(),
             },
-            other if other.starts_with('/') => Step {
+            Some(_) => Step {
                 out: vec![say("That is not a command here.".into(), None)],
                 calls: Vec::new(),
             },
-            _ => self.route(text, reply_to, now),
+            None => self.route(text, reply_to, now),
         }
     }
 
-    fn try_pair(&mut self, from: i64, text: &str, now: u64) -> Step {
+    fn command<'a>(&self, text: &'a str) -> Option<&'a str> {
+        if self.style.prefix.is_empty() {
+            return match text {
+                "panes" | "cancel" | "mute" | "unmute" | "start" | "help" => Some(text),
+                _ => None,
+            };
+        }
+        text.strip_prefix(self.style.prefix)
+    }
+
+    fn try_pair(&mut self, from: String, text: &str, now: u64) -> Step {
         let Some(pairing) = self.pairing.as_mut() else {
             return Step::default();
         };
@@ -493,8 +522,8 @@ impl Core {
         Step::default()
     }
 
-    fn on_tap(&mut self, from: i64, id: String, allow: bool) -> Step {
-        if self.paired != Some(from) {
+    fn on_tap(&mut self, from: String, id: String, allow: bool) -> Step {
+        if self.paired.as_deref() != Some(from.as_str()) {
             return Step::default();
         }
         Step {
@@ -503,7 +532,7 @@ impl Core {
         }
     }
 
-    fn route(&mut self, text: String, reply_to: Option<i64>, now: u64) -> Step {
+    fn route(&mut self, text: String, reply_to: Option<String>, now: u64) -> Step {
         let mut step = Step::default();
         let (pane, body) = if let Some(id) = reply_to.and_then(|id| self.replies.get(&id).cloned())
         {
@@ -524,17 +553,17 @@ impl Core {
                     return step;
                 }
                 Match::None => {
-                    step.out.push(say(
-                        "Which pane? Name it by title or id, or reply to its message. Send /panes."
-                            .into(),
-                        None,
-                    ));
+                    step.out
+                        .push(say(format!("No pane called {name} here."), None));
                     return step;
                 }
             }
         } else {
             step.out.push(say(
-                "Which pane? Name it by title or id, or reply to its message. Send /panes.".into(),
+                format!(
+                    "Which pane? Name it by title or id, or reply to its message. Send {}panes.",
+                    self.style.prefix
+                ),
                 None,
             ));
             return step;
@@ -566,21 +595,18 @@ impl Core {
             ));
             return step;
         }
-        if !row.remote {
+        if !self.here(&row) {
             step.out.push(say(
-                format!("Chat is off for {}.", self.label(&pane)),
+                "That pane does not use this chat now.".into(),
                 Some(pane),
             ));
             return step;
         }
         if row.agent.is_none() {
-            step.out.push(say(
-                format!("No agent is running in {}.", self.label(&pane)),
-                Some(pane),
-            ));
+            step.out.push(say(no_agent(&self.label(&pane)), Some(pane)));
             return step;
         }
-        if ready(&row) && !self.held.contains_key(&pane) {
+        if self.ready(&row) && !self.held.contains_key(&pane) {
             self.pending.insert(pane.clone(), body.clone());
             step.calls.push(Call::Send {
                 pane: pane.clone(),
@@ -650,11 +676,22 @@ impl Core {
         }
     }
 
+    fn here(&self, pane: &Pane) -> bool {
+        pane.chat.as_deref() == Some(self.style.chat.as_str())
+    }
+
+    fn ready(&self, pane: &Pane) -> bool {
+        self.here(pane)
+            && !pane.ssh
+            && matches!(pane.state.as_deref(), Some("idle") | Some("done"))
+            && pane.agent.is_some()
+    }
+
     fn match_pane(&self, name: &str) -> Match {
         let by_id: Vec<_> = self
             .panes
             .iter()
-            .filter(|pane| pane.id == name)
+            .filter(|pane| self.here(pane) && pane.id == name)
             .map(|pane| pane.id.clone())
             .collect();
         if by_id.len() == 1 {
@@ -664,9 +701,11 @@ impl Core {
             .panes
             .iter()
             .filter(|pane| {
-                pane.title
-                    .as_deref()
-                    .is_some_and(|title| title.eq_ignore_ascii_case(name))
+                self.here(pane)
+                    && pane
+                        .title
+                        .as_deref()
+                        .is_some_and(|title| title.eq_ignore_ascii_case(name))
             })
             .map(|pane| pane.id.clone())
             .collect();
@@ -681,7 +720,14 @@ impl Core {
         self.panes.iter().find(|pane| pane.id == id)
     }
 
-    fn label(&self, id: &str) -> String {
+    pub fn label(&self, id: &str) -> String {
+        // A pane in another chat may have a new name, which belongs to that chat.
+        if self
+            .pane(id)
+            .is_some_and(|row| row.chat.is_some() && !self.here(row))
+        {
+            return "that pane".into();
+        }
         let Some(pane) = self.pane(id) else {
             return id.to_string();
         };
@@ -691,12 +737,13 @@ impl Core {
             .filter(|title| !title.is_empty())
             .unwrap_or(id);
         let shared = self.panes.iter().filter(|other| {
-            other
-                .title
-                .as_deref()
-                .filter(|name| !name.is_empty())
-                .unwrap_or(&other.id)
-                == title
+            self.here(other)
+                && other
+                    .title
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(&other.id)
+                    == title
         });
         if shared.count() > 1 {
             format!("{title} ({id})")
@@ -706,7 +753,7 @@ impl Core {
     }
 
     fn list_panes(&self) -> String {
-        let on: Vec<&Pane> = self.panes.iter().filter(|pane| pane.remote).collect();
+        let on: Vec<&Pane> = self.panes.iter().filter(|pane| self.here(pane)).collect();
         if on.is_empty() {
             return "Chat is off in every pane. Turn it on from a pane's header in ptyra.".into();
         }
@@ -717,12 +764,21 @@ impl Core {
                     .as_deref()
                     .filter(|title| !title.is_empty())
                     .unwrap_or(&pane.id);
-                let agent = pane.agent.as_deref().unwrap_or("none");
-                let state = pane.state.as_deref().unwrap_or("unknown");
-                format!("{title} ({}): {agent}, {state}", pane.id)
+                if pane.agent.is_none() {
+                    format!("{title} ({}): no agent yet", pane.id)
+                } else {
+                    let agent = pane.agent.as_deref().unwrap_or("none");
+                    let state = pane.state.as_deref().unwrap_or("unknown");
+                    format!("{title} ({}): {agent}, {state}", pane.id)
+                }
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    fn how_to(&self) -> String {
+        let p = self.style.prefix;
+        format!("Name a pane, then the message: IBAI: next task. Or reply to one of its messages. {p}panes lists panes that are on. {p}cancel drops a held message. {p}mute and {p}unmute control replies.")
     }
 }
 
@@ -730,13 +786,6 @@ enum Match {
     One(String),
     Many(Vec<String>),
     None,
-}
-
-fn ready(pane: &Pane) -> bool {
-    pane.remote
-        && !pane.ssh
-        && matches!(pane.state.as_deref(), Some("idle") | Some("done"))
-        && pane.agent.is_some()
 }
 
 fn say(text: String, pane: Option<String>) -> Out {
@@ -757,19 +806,19 @@ fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-fn split_say(text: &str) -> Vec<String> {
-    if utf16_len(text) <= SAY_CAP {
+fn split_say(text: &str, cap: usize) -> Vec<String> {
+    if utf16_len(text) <= cap {
         return vec![text.to_string()];
     }
     let mut parts = Vec::new();
     let mut rest = text;
-    while utf16_len(rest) > SAY_CAP {
+    while utf16_len(rest) > cap {
         let mut used = 0usize;
         let mut cut = 0usize;
         let mut newline = None;
         for (idx, ch) in rest.char_indices() {
             let next = used + ch.len_utf16();
-            if next > SAY_CAP {
+            if next > cap {
                 break;
             }
             used = next;
@@ -801,8 +850,52 @@ fn hold_why(reason: &str) -> &'static str {
     }
 }
 
-fn how_to() -> String {
-    "Name a pane, then the message: IBAI: next task. Or reply to one of its messages. /panes lists panes that are on. /cancel drops a held message. /mute and /unmute control replies.".into()
+fn no_agent(name: &str) -> String {
+    format!(
+        "No agent has reported in {name} yet. Codex starts reporting after its first message is typed in the pane."
+    )
+}
+
+/// A tool's name can come from an MCP server, so it must not start a line of its own.
+fn one_line(text: &str) -> String {
+    show_hidden(text)
+        .replace('\n', "\\u{a}")
+        .replace('\t', "\\u{9}")
+}
+
+fn show_hidden(text: &str) -> String {
+    let mut out = String::new();
+    for ch in text.chars() {
+        if hidden(ch) {
+            out.push_str(&format!("\\u{{{:x}}}", ch as u32));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Characters a phone shows as nothing, or that reorder or restart a line.
+fn hidden(ch: char) -> bool {
+    (ch.is_control() && !matches!(ch, '\n' | '\t'))
+        || matches!(
+            ch,
+            '\u{AD}'
+                | '\u{34F}'
+                | '\u{61C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 #[cfg(test)]
@@ -810,8 +903,17 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const USER: i64 = 42;
+    const USER: &str = "42";
     const NOW: u64 = 1_000_000;
+
+    fn style() -> Style {
+        Style {
+            chat: "telegram".into(),
+            prefix: "/",
+            say_cap: 4_096,
+            ask_cap: 4_096,
+        }
+    }
 
     fn pane(id: &str, title: &str, state: &str) -> Pane {
         Pane {
@@ -819,17 +921,17 @@ mod tests {
             title: Some(title.into()),
             agent: Some("claude".into()),
             state: Some(state.into()),
-            remote: true,
+            chat: Some("telegram".into()),
             ssh: false,
         }
     }
 
     fn ready() -> Core {
-        let mut core = Core::new();
+        let mut core = Core::new(style());
         core.begin_pairing("123456".into(), NOW);
         let paired = core.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -842,7 +944,7 @@ mod tests {
 
     fn text(body: &str) -> In {
         In::Text {
-            from: USER,
+            from: USER.into(),
             text: body.into(),
             reply_to: None,
         }
@@ -894,12 +996,12 @@ mod tests {
     #[test]
     fn a_reply_goes_to_that_pane() {
         let mut core = ready();
-        core.remember(9, "p1".into());
+        core.remember("9".into(), "p1".into());
         let step = core.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "fix the gap too".into(),
-                reply_to: Some(9),
+                reply_to: Some("9".into()),
             },
             NOW,
         );
@@ -1114,7 +1216,7 @@ mod tests {
         let mut core = ready();
         let step = core.message(
             In::Text {
-                from: 99,
+                from: "99".into(),
                 text: "IBAI: steal this".into(),
                 reply_to: None,
             },
@@ -1123,7 +1225,7 @@ mod tests {
         assert!(step.out.is_empty() && step.calls.is_empty(), "{step:?}");
         let tap = core.message(
             In::Tap {
-                from: 99,
+                from: "99".into(),
                 id: "q1".into(),
                 allow: true,
             },
@@ -1134,11 +1236,11 @@ mod tests {
 
     #[test]
     fn a_code_works_once() {
-        let mut core = Core::new();
+        let mut core = Core::new(style());
         core.begin_pairing("123456".into(), NOW);
         let first = core.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1146,11 +1248,11 @@ mod tests {
         );
         assert_eq!(core.paired(), Some(USER), "{first:?}");
         assert!(!first.out.is_empty(), "{first:?}");
-        let mut other = Core::new();
+        let mut other = Core::new(style());
         other.begin_pairing("123456".into(), NOW);
         let used = other.message(
             In::Text {
-                from: 7,
+                from: "7".into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1159,7 +1261,7 @@ mod tests {
         // A fresh core with the same code can pair; the original cannot pair a second account.
         let again = core.message(
             In::Text {
-                from: 7,
+                from: "7".into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1172,11 +1274,11 @@ mod tests {
 
     #[test]
     fn a_code_does_not_work_after_ten_minutes() {
-        let mut live = Core::new();
+        let mut live = Core::new(style());
         live.begin_pairing("123456".into(), NOW);
         let ok = live.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1184,11 +1286,11 @@ mod tests {
         );
         assert_eq!(live.paired(), Some(USER), "{ok:?}");
 
-        let mut core = Core::new();
+        let mut core = Core::new(style());
         core.begin_pairing("123456".into(), NOW);
         let step = core.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1200,12 +1302,12 @@ mod tests {
 
     #[test]
     fn five_wrong_codes_end_pairing() {
-        let mut still = Core::new();
+        let mut still = Core::new(style());
         still.begin_pairing("123456".into(), NOW);
         for i in 0..4 {
             let step = still.message(
                 In::Text {
-                    from: USER,
+                    from: USER.into(),
                     text: format!("00000{i}"),
                     reply_to: None,
                 },
@@ -1215,7 +1317,7 @@ mod tests {
         }
         let paired = still.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1223,12 +1325,12 @@ mod tests {
         );
         assert_eq!(still.paired(), Some(USER), "{paired:?}");
 
-        let mut core = Core::new();
+        let mut core = Core::new(style());
         core.begin_pairing("123456".into(), NOW);
         for i in 0..5 {
             let step = core.message(
                 In::Text {
-                    from: USER,
+                    from: USER.into(),
                     text: format!("00000{i}"),
                     reply_to: None,
                 },
@@ -1239,7 +1341,7 @@ mod tests {
         assert!(!core.pairing(), "pairing should have ended");
         let step = core.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1251,7 +1353,7 @@ mod tests {
 
     fn pane_off(id: &str, title: &str, state: &str) -> Pane {
         let mut row = pane(id, title, state);
-        row.remote = false;
+        row.chat = None;
         row
     }
 
@@ -1261,19 +1363,19 @@ mod tests {
             title: Some(title.into()),
             agent: None,
             state: None,
-            remote: true,
+            chat: Some("telegram".into()),
             ssh: false,
         }
     }
 
     #[test]
     fn start_before_pairing_is_not_a_wrong_code() {
-        let mut core = Core::new();
+        let mut core = Core::new(style());
         core.begin_pairing("123456".into(), NOW);
         for _ in 0..5 {
             let step = core.message(
                 In::Text {
-                    from: USER,
+                    from: USER.into(),
                     text: "/start".into(),
                     reply_to: None,
                 },
@@ -1284,7 +1386,7 @@ mod tests {
         assert!(core.pairing(), "five /start messages must not end pairing");
         let paired = core.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "123456".into(),
                 reply_to: None,
             },
@@ -1295,7 +1397,7 @@ mod tests {
 
     #[test]
     fn pairing_end_records_why() {
-        let mut expired = Core::new();
+        let mut expired = Core::new(style());
         expired.begin_pairing("123456".into(), NOW);
         let _ = expired.tick(NOW + 10 * 60 + 1);
         assert!(!expired.pairing());
@@ -1304,12 +1406,12 @@ mod tests {
             Some("The code expired. Connect again for a new one.")
         );
 
-        let mut wrong = Core::new();
+        let mut wrong = Core::new(style());
         wrong.begin_pairing("123456".into(), NOW);
         for i in 0..5 {
             let _ = wrong.message(
                 In::Text {
-                    from: USER,
+                    from: USER.into(),
                     text: format!("00000{i}"),
                     reply_to: None,
                 },
@@ -1326,26 +1428,26 @@ mod tests {
     #[test]
     fn forget_and_begin_pairing_clear_reply_routes() {
         let mut core = ready();
-        core.remember(9, "p1".into());
+        core.remember("9".into(), "p1".into());
         core.forget();
-        core.restore_paired(USER);
+        core.restore_paired(USER.into());
         core.set_panes(vec![pane("p1", "IBAI", "idle")]);
         let after_forget = core.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "fix the gap too".into(),
-                reply_to: Some(9),
+                reply_to: Some("9".into()),
             },
             NOW,
         );
         assert!(after_forget.calls.is_empty(), "{after_forget:?}");
 
         let mut again = ready();
-        again.remember(9, "p1".into());
+        again.remember("9".into(), "p1".into());
         again.begin_pairing("654321".into(), NOW);
         let paired = again.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "654321".into(),
                 reply_to: None,
             },
@@ -1355,9 +1457,9 @@ mod tests {
         again.set_panes(vec![pane("p1", "IBAI", "idle")]);
         let after_pair = again.message(
             In::Text {
-                from: USER,
+                from: USER.into(),
                 text: "fix the gap too".into(),
-                reply_to: Some(9),
+                reply_to: Some("9".into()),
             },
             NOW,
         );
@@ -1445,9 +1547,9 @@ mod tests {
         let step = core.message(text("IBAI: hello"), NOW);
         assert!(step.calls.is_empty(), "{step:?}");
         assert!(
-            says(&step)
-                .iter()
-                .any(|line| line.contains("No agent is running in IBAI")),
+            says(&step).iter().any(|line| {
+                line.contains("Codex starts reporting after its first message is typed in the pane")
+            }),
             "{step:?}"
         );
         assert!(core.held_ids().is_empty());
@@ -1512,7 +1614,7 @@ mod tests {
         let mut core = ready();
         let tap = core.message(
             In::Tap {
-                from: USER,
+                from: USER.into(),
                 id: "q1".into(),
                 allow: true,
             },
@@ -1695,6 +1797,316 @@ mod tests {
                 )
             }),
             "{refused:?}"
+        );
+    }
+
+    fn slack() -> Style {
+        Style {
+            chat: "slack/T1".into(),
+            prefix: "",
+            say_cap: 3_000,
+            ask_cap: 3_000,
+        }
+    }
+
+    fn pane_in(id: &str, title: &str, state: &str, chat: &str) -> Pane {
+        let mut row = pane(id, title, state);
+        row.chat = Some(chat.into());
+        row
+    }
+
+    fn ready_style(style: Style) -> Core {
+        let mut core = Core::new(style);
+        core.begin_pairing("123456".into(), NOW);
+        let paired = core.message(
+            In::Text {
+                from: USER.into(),
+                text: "123456".into(),
+                reply_to: None,
+            },
+            NOW,
+        );
+        assert_eq!(core.paired(), Some(USER), "{paired:?}");
+        core
+    }
+
+    fn says_join(step: &Step) -> String {
+        says(step).join("\n")
+    }
+
+    #[test]
+    fn only_this_chats_panes_are_listed() {
+        let mut core = ready();
+        core.set_panes(vec![
+            pane("p1", "IBAI", "done"),
+            pane_in("p2", "gateway", "idle", "slack/T1"),
+            Pane {
+                id: "p3".into(),
+                title: Some("offpane".into()),
+                agent: Some("claude".into()),
+                state: Some("idle".into()),
+                chat: None,
+                ssh: false,
+            },
+        ]);
+        let step = core.message(text("/panes"), NOW);
+        let said = says_join(&step);
+        assert!(said.contains("IBAI"), "{said}");
+        assert!(!said.contains("gateway"), "{said}");
+        assert!(!said.contains("offpane"), "{said}");
+        assert!(step.calls.is_empty(), "{step:?}");
+    }
+
+    #[test]
+    fn a_pane_in_another_chat_is_no_pane_here() {
+        let mut core = ready();
+        core.set_panes(vec![
+            pane("p1", "IBAI", "idle"),
+            pane_in("p2", "gateway", "idle", "slack/T1"),
+        ]);
+        let other = core.message(text("gateway: hello"), NOW);
+        assert!(other.calls.is_empty(), "{other:?}");
+        assert_eq!(
+            says_join(&other),
+            "No pane called gateway here.",
+            "{other:?}"
+        );
+
+        let missing = core.message(text("nosuch: hello"), NOW);
+        assert!(missing.calls.is_empty(), "{missing:?}");
+        assert_eq!(
+            says_join(&missing),
+            "No pane called nosuch here.",
+            "{missing:?}"
+        );
+    }
+
+    #[test]
+    fn a_dropped_message_does_not_name_a_pane_that_left() {
+        for restarted in [false, true] {
+            let mut core = ready();
+            if restarted {
+                core.restore_held_ids(vec!["p1".into()]);
+            } else {
+                core.set_panes(vec![pane("p1", "IBAI", "working")]);
+                core.message(text("IBAI: wait"), NOW);
+            }
+            core.set_panes(vec![pane_in("p1", "secret-plan", "idle", "slack/T1")]);
+            let said = says_join(&core.tick(NOW + 1));
+            assert!(!said.is_empty(), "restarted {restarted}");
+            assert!(!said.contains("secret-plan"), "{said}");
+        }
+        let mut core = ready();
+        core.set_panes(vec![pane_in("p1", "secret-plan", "idle", "slack/T1")]);
+        for reason in ["Off", "NoAgent", "Busy", "Rejected"] {
+            let said = says_join(&core.send_result("p1", false, reason, NOW));
+            assert!(!said.contains("secret-plan"), "{reason} {said}");
+        }
+    }
+
+    /// The pane may have a new name by now, which belongs to its new chat.
+    #[test]
+    fn a_reply_to_a_pane_that_left_does_not_name_it() {
+        let mut core = ready();
+        core.remember("9".into(), "p1".into());
+        core.set_panes(vec![pane_in("p1", "secret-plan", "idle", "slack/T1")]);
+        let step = core.message(
+            In::Text {
+                from: USER.into(),
+                text: "hello".into(),
+                reply_to: Some("9".into()),
+            },
+            NOW,
+        );
+        assert!(step.calls.is_empty(), "{step:?}");
+        assert_eq!(says_join(&step), "That pane does not use this chat now.");
+    }
+
+    #[test]
+    fn line_tricks_in_a_question_are_shown() {
+        let shown = show_hidden("ls\r\u{2028}\u{ad}\u{e0041}\u{1b}\nrm\t\u{e9}");
+        assert_eq!(
+            shown,
+            "ls\\u{d}\\u{2028}\\u{ad}\\u{e0041}\\u{1b}\nrm\t\u{e9}"
+        );
+    }
+
+    #[test]
+    fn one_title_in_two_chats_is_not_ambiguous() {
+        let mut core = ready();
+        core.set_panes(vec![
+            pane("p1", "gateway", "idle"),
+            pane_in("p2", "gateway", "idle", "slack/T1"),
+        ]);
+        let step = core.message(text("gateway: hello"), NOW);
+        assert_eq!(
+            step.calls,
+            vec![Call::Send {
+                pane: "p1".into(),
+                text: "hello".into()
+            }],
+            "{step:?}"
+        );
+        let said = says_join(&step);
+        assert!(!said.to_lowercase().contains("several"), "{said}");
+        assert!(!said.contains("p2"), "{said}");
+    }
+
+    #[test]
+    fn bare_words_are_commands_without_a_prefix() {
+        let mut core = ready_style(slack());
+        core.set_panes(vec![pane_in("p1", "panes", "done", "slack/T1")]);
+        let listed = core.message(text("panes"), NOW);
+        let said = says_join(&listed);
+        assert!(said.contains("panes (p1)"), "{said}");
+        assert!(listed.calls.is_empty(), "{listed:?}");
+
+        let named = core.message(text("panes: hi"), NOW);
+        assert_eq!(
+            named.calls,
+            vec![Call::Send {
+                pane: "p1".into(),
+                text: "hi".into()
+            }],
+            "{named:?}"
+        );
+
+        core.set_panes(vec![pane_in("p1", "panes", "working", "slack/T1")]);
+        let held = core.message(text("panes: wait"), NOW);
+        assert!(held.calls.is_empty(), "{held:?}");
+        let cancelled = core.message(text("cancel"), NOW);
+        assert!(!says(&cancelled).is_empty(), "{cancelled:?}");
+        core.set_panes(vec![pane_in("p1", "panes", "idle", "slack/T1")]);
+        let later = core.tick(NOW + 1);
+        assert!(later.calls.is_empty(), "{later:?}");
+
+        let muted = core.message(text("mute"), NOW);
+        assert!(!says(&muted).is_empty(), "{muted:?}");
+        let quiet = core.event(
+            &json!({"kind":"reply","id":"e1","pane":"p1","name":"claude","text":"all green"}),
+            NOW,
+        );
+        assert!(quiet.out.is_empty(), "{quiet:?}");
+        let unmuted = core.message(text("unmute"), NOW);
+        assert!(!says(&unmuted).is_empty(), "{unmuted:?}");
+    }
+
+    #[test]
+    fn hidden_characters_in_a_question_are_shown() {
+        let mut core = ready();
+        let hidden = "git push \u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}\u{FEFF}origin";
+        let step = core.event(
+            &json!({"kind":"question","id":"q1","pane":"p1","name":"claude","tool":"Bash","text": hidden}),
+            NOW,
+        );
+        let shown = step
+            .out
+            .iter()
+            .find_map(|out| match out {
+                Out::Ask { text, .. } => Some(text.as_str()),
+                Out::Say { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        for (ch, written) in [
+            ('\u{202A}', "\\u{202a}"),
+            ('\u{202B}', "\\u{202b}"),
+            ('\u{202C}', "\\u{202c}"),
+            ('\u{202D}', "\\u{202d}"),
+            ('\u{202E}', "\\u{202e}"),
+            ('\u{2066}', "\\u{2066}"),
+            ('\u{2067}', "\\u{2067}"),
+            ('\u{2068}', "\\u{2068}"),
+            ('\u{2069}', "\\u{2069}"),
+            ('\u{200B}', "\\u{200b}"),
+            ('\u{200C}', "\\u{200c}"),
+            ('\u{200D}', "\\u{200d}"),
+            ('\u{200E}', "\\u{200e}"),
+            ('\u{200F}', "\\u{200f}"),
+            ('\u{FEFF}', "\\u{feff}"),
+        ] {
+            assert!(
+                !shown.contains(ch),
+                "{shown:?} still has U+{:04X}",
+                ch as u32
+            );
+            assert!(shown.contains(written), "{shown:?} missing {written}");
+        }
+        assert!(shown.contains("git push"), "{shown:?}");
+        assert!(shown.contains("origin"), "{shown:?}");
+    }
+
+    #[test]
+    fn a_tool_name_cannot_disguise_the_question() {
+        for kind in ["question", "alert"] {
+            let mut core = ready();
+            let step = core.event(
+                &json!({"kind": kind, "id": "q1", "pane": "p1", "name": "claude",
+                    "tool": "Read:\nls\n\t\u{202E}x", "text": "rm\u{200B} -rf ~"}),
+                NOW,
+            );
+            let shown = match &step.out[0] {
+                Out::Ask { text, .. } | Out::Say { text, .. } => text.clone(),
+                other => panic!("{other:?}"),
+            };
+            let mut lines = shown.lines();
+            let first = lines.next().unwrap();
+            assert!(
+                first.contains("Read:\\u{a}ls\\u{a}\\u{9}\\u{202e}x"),
+                "{shown:?}"
+            );
+            assert_eq!(lines.next(), Some("rm\\u{200b} -rf ~"), "{shown:?}");
+        }
+    }
+
+    #[test]
+    fn a_pane_that_changed_chat_drops_its_held_message() {
+        let mut core = ready();
+        core.set_panes(vec![pane("p1", "IBAI", "working")]);
+        let held = core.message(text("IBAI: wait"), NOW);
+        assert!(held.calls.is_empty(), "{held:?}");
+        assert!(!core.held_ids().is_empty(), "message was not held");
+        core.set_panes(vec![pane_in("p1", "IBAI", "idle", "slack/T1")]);
+        let step = core.tick(NOW + 1);
+        assert!(step.calls.is_empty(), "{step:?}");
+        assert!(core.held_ids().is_empty(), "{step:?}");
+        assert!(!says(&step).is_empty(), "{step:?}");
+    }
+
+    #[test]
+    fn panes_says_no_agent_yet() {
+        let mut core = ready();
+        core.set_panes(vec![Pane {
+            id: "p1".into(),
+            title: Some("IBAI".into()),
+            agent: None,
+            state: None,
+            chat: Some("telegram".into()),
+            ssh: false,
+        }]);
+        let step = core.message(text("/panes"), NOW);
+        let said = says_join(&step);
+        assert!(said.contains("no agent yet"), "{said}");
+        assert!(!said.contains("none, unknown"), "{said}");
+    }
+
+    #[test]
+    fn a_pane_with_no_agent_says_codex_starts_reporting() {
+        let mut core = ready();
+        core.set_panes(vec![Pane {
+            id: "p1".into(),
+            title: Some("IBAI".into()),
+            agent: None,
+            state: None,
+            chat: Some("telegram".into()),
+            ssh: false,
+        }]);
+        let step = core.message(text("IBAI: hello"), NOW);
+        assert!(step.calls.is_empty(), "{step:?}");
+        let said = says_join(&step);
+        assert!(
+            said.contains("Codex starts reporting after its first message is typed in the pane"),
+            "{said}"
         );
     }
 
