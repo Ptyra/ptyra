@@ -29,6 +29,7 @@ export interface TreePane {
   host?: string;
   ssh?: string;
   remote?: string;
+  reply?: boolean;
   /** The last message sent here came from the user's phone. */
   from_chat?: boolean;
   branch?: string;
@@ -145,6 +146,8 @@ export interface PtyraSource {
   telegram?<T>(action: "status" | "connect" | "forget", params?: Record<string, unknown>): Promise<T>;
   /** A person's action through the Slack extension (M66). */
   slack?<T>(action: "status" | "connect" | "forget", params?: Record<string, unknown>): Promise<T>;
+  /** Reads the latest complete reply with this view's token. */
+  paneReply?(pane: string): Promise<string>;
   /** Sets the one chat a pane talks to, or null for off. Only a view can do this. */
   paneRemote?(pane: string, to: string | null): Promise<void>;
   openExtension?(name: string): Promise<string>;

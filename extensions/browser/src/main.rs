@@ -76,6 +76,7 @@ enum CommandKind {
     ExtensionEvents {
         since: Option<u64>,
     },
+    PaneReply,
     PaneRemote {
         to: Option<String>,
     },
@@ -593,6 +594,7 @@ fn run(
         }
         ClosePane => session.close_pane(&pane)?,
         Zoom => session.zoom(&pane)?,
+        PaneReply => return session.pane_reply(&pane).map(Value::String),
         PaneRemote { to } => session.pane_remote(&pane, to.as_deref())?,
         SearchBlocks { query } => return Ok(json!(session.search_pane(&pane, &query)?)),
         CloseTile

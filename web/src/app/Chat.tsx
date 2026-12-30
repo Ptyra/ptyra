@@ -1,3 +1,4 @@
+import { CopyReply } from "./CopyReply.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, Provider, PtyraSource } from "../source.ts";
 import { quotePath, readDraft, type DraftFile } from "../files.ts";
@@ -180,6 +181,7 @@ export function Chat({ pane, title, accent, source, providers, unavailable, conf
     <div ref={log} role="log" className="chat-log">
       {!thread.messages.length && <p>{subscription ? "Uses your " + label + " CLI login. This pane's chat goes with each message, so any model can pick up. Replies stay here." : target ? "This pane's chat goes with each message, so any model can pick up. Replies stay here." : missing ? "Choose who to ask in the menu above." : "Send text to the active pane. Output appears in the terminal."}</p>}
       {thread.messages.map((message,i) => <div key={i}><strong>{message.from.startsWith("To ") ? "To " + (title || pane) : message.from}</strong><div>{message.text}</div>
+        {message.from !== "You" && !message.from.startsWith("To ") && <CopyReply text={message.text} />}
         {message.files?.map(file => file.preview ? <img key={file.name} className="chat-thumb" alt={file.name} src={file.preview} /> : <div key={file.name}>{file.name}</div>)}
       </div>)}
       {thread.busy && <p>Sending…</p>}

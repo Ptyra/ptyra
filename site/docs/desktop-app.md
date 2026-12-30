@@ -91,6 +91,12 @@ Install the `github` extension from the Extensions page and sign in with `gh aut
 
 Only you can press these. An agent in a pane cannot use them through ptyra, though it can still run `gh` itself. Pull requests from a fork are not supported yet: open those on github.com.
 
+## Copy an agent's reply
+
+The copy icon under each model reply in Chat copies its exact text. Your own messages have no copy button. A pane header shows Copy reply before GitHub while the server holds that agent's latest finished reply. It copies raw markdown without terminal wrapping, even with phone chat off. Both buttons show Copied with a check mark for about 1.5 seconds, or Copy failed.
+
+Pane replies stay only in memory. A new reply replaces the old one. Agent exit, process exit, pane close and restart drop it. Replies through 200,000 characters are whole. A longer reply removes the button instead of copying partial or old text.
+
 ## Chat
 
 Chat follows the active pane. Pick a destination from the menu at the top of the panel:

@@ -38,6 +38,7 @@
     "allow-telegram",
     "allow-slack",
     "allow-pane-remote",
+    "allow-pane-reply",
     "allow-open-extension",
     "allow-rename",
     "allow-set-panels",

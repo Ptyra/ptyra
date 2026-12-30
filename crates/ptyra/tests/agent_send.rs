@@ -12,6 +12,204 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+/// M67 keeps a complete reply privately, even when chat is off.
+#[test]
+fn copy_reply_keeps_replaces_and_drops_complete_text() {
+    let server = Server::start("copy-reply");
+    server.install_chat(true);
+    let pane = server.pane();
+    let token = server.token(&pane);
+    server.start_agent(&pane, "idle", false);
+    let view = server.attach();
+    let params = json!({"pane": pane, "client": view.0, "token": view.1});
+    let reply = || -> Value {
+        serde_json::from_str(&server.rpc("pane.reply", &params.to_string())).unwrap()
+    };
+    let frame = || -> Value {
+        serde_json::from_str(&server.rpc("view.frame", &json!({"client": view.0}).to_string()))
+            .unwrap()
+    };
+    let event = |text: &str| -> Value {
+        serde_json::from_str(&server.rpc(
+            "agent.event",
+            &json!({"token": token, "kind": "reply", "text": text}).to_string(),
+        ))
+        .unwrap()
+    };
+    assert!(reply()["error"].to_string().contains("NoReply"));
+    let before = frame();
+    assert!(event("private-copy-first")["result"]["id"].is_null());
+    assert_eq!(reply()["result"]["text"], "private-copy-first");
+    let held = frame();
+    assert_ne!(before["result"]["version"], held["result"]["version"]);
+    assert!(held["result"]["tree"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["id"] == pane && p["reply"] == true));
+    assert!(!held.to_string().contains("private-copy-first"));
+    assert!(!server.rpc("pane.list", "{}").contains("private-copy-first"));
+    assert!(!server
+        .chat("events.subscribe", json!({"filter":"agents", "since":0}))
+        .contains("private-copy-first"));
+    let denied = server.rpc("pane.reply", &json!({"pane": pane}).to_string());
+    assert!(denied.contains("Rejected"), "{denied}");
+    let denied = server.rpc(
+        "pane.reply",
+        &json!({"pane": pane, "client":view.0, "token":"wrong"}).to_string(),
+    );
+    assert!(denied.contains("Rejected"), "{denied}");
+    let long = format!("private-copy-long\n**{}**\n", "界".repeat(199_970));
+    let boundary = "界".repeat(200_000);
+    let oversized = "界".repeat(200_001);
+    for agent in ["claude", "codex", "grok"] {
+        for text in [&long, &boundary, &oversized] {
+            let mut hook = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+                .args(["hook", agent, "reply"])
+                .env_clear()
+                .env("PTYRA_REPORT", &token)
+                .env("PTYRA_SOCKET", &server.socket)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let field = if agent == "grok" {
+                "lastAssistantMessage"
+            } else {
+                "last_assistant_message"
+            };
+            writeln!(hook.stdin.take().unwrap(), "{}", json!({field: text})).unwrap();
+            let output = hook.wait_with_output().unwrap();
+            assert!(output.status.success());
+            assert!(output.stdout.is_empty());
+            if text == &oversized {
+                assert!(
+                    reply()["error"].to_string().contains("NoReply"),
+                    "{agent} hook kept a partial reply"
+                );
+            } else {
+                assert_eq!(reply()["result"]["text"], *text, "{agent} hook cut text");
+            }
+        }
+    }
+    event(&long);
+    event("");
+    assert_eq!(reply()["result"]["text"], long);
+    assert_reply_not_saved(&server.state);
+    event(&"x".repeat(200_001));
+    assert!(reply()["error"].to_string().contains("NoReply"));
+    assert!(frame()["result"]["tree"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p.get("reply").is_none()));
+    server.turn_on(&pane);
+    event(&long);
+    assert_eq!(reply()["result"]["text"], long);
+    let events: Value = serde_json::from_str(
+        &server.chat("events.subscribe", json!({"filter":"agents", "since":0})),
+    )
+    .unwrap();
+    let delivered = events["result"]["events"].as_array().unwrap();
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(
+        delivered[0]["body"]["text"],
+        long.chars().take(12_000).collect::<String>()
+    );
+    server.stop_agent(&pane);
+    assert!(reply()["error"].to_string().contains("NoReply"));
+    server.start_agent(&pane, "idle", false);
+    event("private-copy-before-clear");
+    fs::write(server.dir.join(format!("report-{pane}")), "clear").unwrap();
+    wait_until(
+        || reply()["error"].to_string().contains("NoReply"),
+        "clear drops reply",
+    );
+    server.stop_agent(&pane);
+    server.start_agent(&pane, "idle", false);
+    event("private-copy-before-close");
+    // The server stops with its last pane, so another one stays open.
+    server.rpc("pane.create", "{}");
+    server.rpc("pane.close", &json!({"pane":pane}).to_string());
+    assert!(reply()["error"].to_string().contains("NoReply"));
+    assert_reply_not_saved(&server.state);
+}
+
+#[test]
+fn copy_reply_is_dropped_when_the_pane_process_exits() {
+    let server = Server::start("copy-exit");
+    let pane = server.pane();
+    // The server stops with its last pane, so another one stays open.
+    server.rpc("pane.create", "{}");
+    let token = server.token(&pane);
+    let view = server.attach();
+    let params = json!({"pane":pane, "client":view.0, "token":view.1});
+    server.rpc(
+        "agent.event",
+        &json!({"token":token, "kind":"reply", "text":"private-copy-exit"}).to_string(),
+    );
+    assert!(server
+        .rpc("pane.reply", &params.to_string())
+        .contains("private-copy-exit"));
+    server.view_keys(&view, "exit\r");
+    wait_until(
+        || {
+            server
+                .rpc("pane.reply", &params.to_string())
+                .contains("NoReply")
+        },
+        "process exit drops reply",
+    );
+}
+
+#[test]
+fn copy_reply_is_not_saved_on_shutdown_or_restored() {
+    let mut server = Server::start("copy-restart");
+    let pane = server.pane();
+    let token = server.token(&pane);
+    let view = server.attach();
+    let text = "private-copy-never-persisted\n**raw markdown**";
+    server.rpc(
+        "agent.event",
+        &json!({"token":token, "kind":"reply", "text":text}).to_string(),
+    );
+    let params = json!({"pane":pane, "client":view.0, "token":view.1});
+    let reply: Value =
+        serde_json::from_str(&server.rpc("pane.reply", &params.to_string())).unwrap();
+    assert_eq!(reply["result"]["text"], text);
+    server.restart();
+    assert!(server.state.join("scrollback.json").exists());
+    assert_reply_not_saved(&server.state);
+    let view = server.attach();
+    let params = json!({"pane":pane, "client":view.0, "token":view.1});
+    assert!(server
+        .rpc("pane.reply", &params.to_string())
+        .contains("NoReply"));
+}
+
+fn assert_reply_not_saved(path: &Path) {
+    for entry in fs::read_dir(path).unwrap().flatten() {
+        if entry.file_name() == "pty_out" || entry.file_name() == "pty_in" {
+            continue;
+        }
+        if entry.path().is_dir() {
+            assert_reply_not_saved(&entry.path());
+        } else {
+            // A running server renames and removes its temporary files.
+            let Ok(bytes) = fs::read(entry.path()) else {
+                continue;
+            };
+            assert!(
+                !bytes
+                    .windows(b"private-copy-".len())
+                    .any(|w| w == b"private-copy-"),
+                "reply in {:?}",
+                entry.path()
+            );
+        }
+    }
+}
+
 /// A message reaches an idle agent as one paste and one Enter.
 #[test]
 fn a_message_reaches_an_idle_agent_and_submits_once() {

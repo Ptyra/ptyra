@@ -144,6 +144,8 @@ pub struct Pane {
     /// The last message sent there came from chat.
     #[serde(default)]
     pub from_chat: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reply: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

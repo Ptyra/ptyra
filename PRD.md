@@ -149,6 +149,12 @@ The browser terminal is the same web UI served by `npm --prefix web run browser`
 
 On a clean shutdown the server saves recent primary-screen rows and their colors for each open pane in `{state}/scrollback.json` (0600), trimmed to a bound. The next start places those rows above the new shell's output as scrollback. They are never written to a PTY or sent as input. A crash or force quit loses output since the last clean shutdown.
 
+### Copy an agent's reply (M67)
+
+Chat shows a Copy reply icon under each model reply, never under a person's message. It copies the exact message text. A pane header shows the same button before GitHub only while the server holds its agent's latest finished reply. It copies the raw markdown without terminal wrapping. Both buttons are visible without hover, keyboard reachable, and show a check mark and Copied for about 1.5 seconds, or Copy failed. A narrow header keeps its other buttons visible.
+
+A reply proved with the pane's `PTYRA_REPORT` is held in memory even when chat is off. Up to 200,000 characters are kept whole. A longer reply drops the previous one and keeps nothing. An empty reply changes nothing. Closing the pane, its process exiting, or clearing its agent drops the reply. The text is never saved or added to an event for copying. Chat delivery stays unchanged and takes at most 12,000 characters. An off pane still emits no chat event and returns a null id. The tree carries only `reply: true` while text is held and omits it otherwise. A change wakes `view.frame` and changes its version. `pane.reply { client, token, pane }` needs a view's token and returns `{ text }`, or `NoReply`. An older server without the marker shows no button.
+
 ### Speaking to Chat (M62)
 
 On a Mac, the desktop app's Chat has a microphone button beside Attach. It puts the keyboard in the message box and starts macOS's own dictation there, the same one as Edit, Start Dictation. The words appear in the box as the user speaks, and nothing is sent until the user presses Send or Enter. macOS shows when it is listening and ends it, asks for its own permissions, and picks the language and whether speech stays on the Mac. ptyra never opens the microphone, records nothing, and sends no audio anywhere. The button is disabled while a reply is running. The Linux and Windows apps and the browser terminal do not show it: Windows has Win+H, and a phone's keyboard has its own microphone.
@@ -796,6 +802,7 @@ extension.disable     { client, token, name }
 extension.reload      { client, token, name }
 extension.label       { pane, text, url? }                  # from an extension connection only
 pane.remote           { pane, to, client, token }           # a view's token (M65)
+pane.reply            { pane, client, token }               # { text } or NoReply; view token (M67)
 agent.send            { pane, text, to }                    # extension with agent_send only (M65)
 agent.decide          { id, allow, to }                     # extension with agent_send only
 agent.event           { token, kind, tool?, text }          # an agent's hook; kind reply, question or alert

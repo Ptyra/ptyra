@@ -155,6 +155,7 @@ export function createTauriSource(): PtyraSource {
     github: (action, params) => invoke("github", { action, params }),
     telegram: (action, params) => invoke("telegram", { action, params: params ?? {} }),
     slack: (action, params) => invoke("slack", { action, params: params ?? {} }),
+    paneReply: (pane) => invoke("pane_reply", { pane }),
     paneRemote: (pane, to) => invoke("pane_remote", { pane, to }),
     openExtension: (name) => invoke("open_extension", { name }),
     restart() {

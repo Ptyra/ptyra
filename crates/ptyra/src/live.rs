@@ -91,6 +91,7 @@ pub struct Live {
     account: Option<String>,
     report_token: Option<String>,
     agent: Option<(String, String)>,
+    pub(crate) reply: Option<String>,
     prompts: u64,
     /// A view has typed since the last Enter (M65).
     typed: bool,
@@ -131,6 +132,7 @@ impl Live {
             account: None,
             report_token: None,
             agent: None,
+            reply: None,
             prompts: 0,
             typed: false,
             from_chat: false,
@@ -171,6 +173,14 @@ impl Live {
     pub(crate) fn set_report_token(&mut self, token: &str) {
         self.report_token = Some(token.to_string());
         self.agent = None;
+        self.reply = None;
+    }
+
+    pub(crate) fn hold_reply(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.reply =
+                (!self.closed && text.chars().count() <= 200_000).then(|| text.to_string());
+        }
     }
 
     pub(crate) fn report_token(&self) -> Option<&str> {
@@ -250,6 +260,9 @@ impl Live {
         } else {
             Some((name.to_string(), state.to_string()))
         };
+        if next.is_none() {
+            self.reply = None;
+        }
         self.agent = next;
         Some(name.to_owned())
     }
@@ -262,6 +275,7 @@ impl Live {
     pub fn process_exited(&mut self) {
         self.machine.abort_live();
         self.agent = None;
+        self.reply = None;
         self.typed = false;
     }
 
@@ -281,6 +295,7 @@ impl Live {
         }
         self.pending.clear();
         self.agent = None;
+        self.reply = None;
         self.typed = false;
     }
 
@@ -328,6 +343,7 @@ impl Live {
         if self.machine.prompts() != self.prompts {
             self.prompts = self.machine.prompts();
             self.agent = None;
+            self.reply = None;
         }
         let editing = self
             .machine

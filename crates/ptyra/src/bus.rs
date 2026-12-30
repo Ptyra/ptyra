@@ -1384,6 +1384,12 @@ impl Bus {
         if !matches!(kind, "reply" | "question" | "alert") {
             return rpc_error(id, "Rejected");
         }
+        let raw = params.get("text").and_then(Value::as_str).unwrap_or("");
+        if kind == "reply" {
+            if let Some(live) = self.lives.get_mut(&pane) {
+                live.hold_reply(raw);
+            }
+        }
         let Some(to) = self.layout.remote(&pane).map(str::to_string) else {
             return rpc_ok(id, json!({"id": Value::Null}));
         };
@@ -1804,7 +1810,7 @@ impl Bus {
                 .get(&info.id)
                 .map(|live| live.agent_json())
                 .unwrap_or(Value::Null);
-            rows.push(json!({
+            let mut row = json!({
                 "id": info.id,
                 "workspace": info.workspace,
                 "occupants": occupants,
@@ -1812,7 +1818,15 @@ impl Bus {
                 "agent": agent,
                 "remote": self.layout.remote(&info.id),
                 "from_chat": self.lives.get(&info.id).is_some_and(|live| live.last_from_chat()),
-            }));
+            });
+            if self
+                .lives
+                .get(&info.id)
+                .is_some_and(|live| live.reply.is_some())
+            {
+                row["reply"] = json!(true);
+            }
+            rows.push(row);
         }
         Value::Array(rows)
     }
@@ -1932,6 +1946,7 @@ impl Bus {
                 | "view.appearance"
                 | "look.set"
                 | "pane.remote"
+                | "pane.reply"
         ) {
             let Some(view) = self.view(&params) else {
                 return (rpc_error(&id, "Rejected"), Vec::new());
@@ -1994,6 +2009,17 @@ impl Bus {
             }
             self.staged_pane = Some(pane);
             return (rpc_ok(&id, json!({"wrote": bytes.len()})), bytes);
+        }
+        if method == "pane.reply" {
+            let pane = params["pane"].as_str().unwrap_or_default();
+            let reply = self.lives.get(pane).and_then(|live| live.reply.as_deref());
+            return (
+                match reply {
+                    Some(text) => rpc_ok(&id, json!({"text": text})),
+                    None => rpc_error(&id, "NoReply"),
+                },
+                Vec::new(),
+            );
         }
         if method == "pane.remote" {
             return (self.set_pane_remote(&id, &params), Vec::new());
@@ -3361,4 +3387,144 @@ fn a_view_method_needs_a_token_the_extension_never_sees() {
     .unwrap();
     assert_eq!(sent.request["params"], json!({"a":1}));
     assert!(call("x.read", json!({})).is_ok());
+}
+
+#[test]
+fn copy_reply_is_private_complete_and_view_only() {
+    let mut bus = Bus::open();
+    let pane = bus.primary().to_owned();
+    bus.lives
+        .get_mut(&pane)
+        .unwrap()
+        .set_report_token("copy-token");
+    let call = |bus: &mut Bus, method: &str, params: Value| -> Value {
+        let (response, bytes) = bus.call(
+            &json!({"id":1,"method":method,"params":params}).to_string(),
+            false,
+            false,
+        );
+        assert!(bytes.is_empty());
+        serde_json::from_str(&response).unwrap()
+    };
+    let (attached, _) = bus.call_from(
+        &json!({"id":1,"method":"view.attach","params":{"secret":bus.view_secret()}}).to_string(),
+        false,
+        false,
+        || true,
+    );
+    let view = serde_json::from_str::<Value>(&attached).unwrap()["result"].clone();
+    let params = json!({"pane":pane,"client":view["id"],"token":view["token"]});
+    assert_eq!(
+        call(&mut bus, "pane.reply", json!({"pane":pane}))["error"]["message"],
+        "Rejected"
+    );
+    assert_eq!(
+        call(&mut bus, "pane.reply", params.clone())["error"]["message"],
+        "NoReply"
+    );
+    let before = call(&mut bus, "view.frame", json!({"client":view["id"]}));
+    let text = format!("**raw**\n{}", "界".repeat(199_992));
+    assert_eq!(text.chars().count(), 200_000);
+    let event = call(
+        &mut bus,
+        "agent.event",
+        json!({"token":"copy-token","kind":"reply","text":text}),
+    );
+    assert!(event["result"]["id"].is_null());
+    assert_eq!(
+        call(&mut bus, "pane.reply", params.clone())["result"]["text"],
+        text
+    );
+    assert!(bus.events.is_empty());
+    let held = call(&mut bus, "view.frame", json!({"client":view["id"]}));
+    assert_eq!(held["result"]["tree"][0]["reply"], true);
+    assert_ne!(before["result"]["version"], held["result"]["version"]);
+    assert!(!held.to_string().contains("**raw**"));
+    call(
+        &mut bus,
+        "agent.event",
+        json!({"token":"copy-token","kind":"reply","text":""}),
+    );
+    assert_eq!(
+        call(&mut bus, "pane.reply", params.clone())["result"]["text"],
+        text
+    );
+    call(
+        &mut bus,
+        "agent.event",
+        json!({"token":"wrong","kind":"reply","text":"bad"}),
+    );
+    assert_eq!(
+        call(&mut bus, "pane.reply", params.clone())["result"]["text"],
+        text
+    );
+    call(
+        &mut bus,
+        "agent.event",
+        json!({"token":"copy-token","kind":"reply","text":format!("{text}x")}),
+    );
+    assert_eq!(
+        call(&mut bus, "pane.reply", params.clone())["error"]["message"],
+        "NoReply"
+    );
+    let empty = call(&mut bus, "view.frame", json!({"client":view["id"]}));
+    assert!(empty["result"]["tree"][0].get("reply").is_none());
+    assert_ne!(held["result"]["version"], empty["result"]["version"]);
+    assert!(bus.layout.set_remote(&pane, Some("chat")));
+    call(
+        &mut bus,
+        "agent.event",
+        json!({"token":"copy-token","kind":"reply","text":text}),
+    );
+    assert_eq!(
+        bus.events.last().unwrap().body["text"],
+        text.chars().take(12_000).collect::<String>()
+    );
+    assert_eq!(
+        call(&mut bus, "pane.reply", params.clone())["result"]["text"],
+        text
+    );
+    assert!(bus.layout.set_remote(&pane, None));
+    for end in ["clear", "prompt", "process", "token", "close"] {
+        bus.lives
+            .get_mut(&pane)
+            .unwrap()
+            .apply_report(b"copy-token;claude;working");
+        call(
+            &mut bus,
+            "agent.event",
+            json!({"token":"copy-token","kind":"reply","text":end}),
+        );
+        assert_eq!(
+            call(&mut bus, "pane.reply", params.clone())["result"]["text"],
+            end
+        );
+        let live = bus.lives.get_mut(&pane).unwrap();
+        match end {
+            "clear" => {
+                live.apply_report(b"copy-token;claude;clear");
+            }
+            "prompt" => {
+                live.feed(b"\x1b]133;A\x07");
+            }
+            "process" => live.process_exited(),
+            "close" => live.close_pane(),
+            "token" => live.set_report_token("copy-token"),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            call(&mut bus, "pane.reply", params.clone())["error"]["message"],
+            "NoReply",
+            "{end}"
+        );
+    }
+    call(
+        &mut bus,
+        "agent.event",
+        json!({"token":"copy-token","kind":"reply","text":"late hook after close"}),
+    );
+    assert_eq!(
+        call(&mut bus, "pane.reply", params)["error"]["message"],
+        "NoReply"
+    );
 }

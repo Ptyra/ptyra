@@ -108,6 +108,7 @@ export function createBrowserSource(key: string): PtyraSource {
     github: (action, params) => call("github", undefined, { action, params }),
     telegram: (action, params) => call("telegram", undefined, { action, params: params ?? {} }),
     slack: (action, params) => call("slack", undefined, { action, params: params ?? {} }),
+    paneReply: (pane) => call("paneReply", pane),
     paneRemote: (pane, to) => call("paneRemote", pane, { to }),
     openExtension: (name) => call("openExtension", undefined, { name }),
     restart: async () => location.reload(),

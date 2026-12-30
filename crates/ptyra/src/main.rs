@@ -135,7 +135,8 @@ fn hook_cli(args: Vec<String>) -> ExitCode {
                 .and_then(|value| value.as_str())
                 .unwrap_or("")
                 .chars()
-                .take(12_000)
+                // One extra character tells the server to discard an oversized reply.
+                .take(200_001)
                 .collect::<String>(),
         )
     } else {
