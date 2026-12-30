@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-/** The same synchronous copy event path as the selection popup, including WebKit. */
-function copyText(text: string) {
+/** Copies like the selection popup. The Mac app's WebKit refuses `navigator.clipboard` in a click. */
+export function copyText(text: string) {
   const previous = document.activeElement;
   const input = document.createElement("textarea");
   input.value = text;
@@ -30,13 +30,7 @@ export function CopyReply({ text }: { text: string | (() => Promise<string>) }) 
   async function copy() {
     clearTimeout(timer.current);
     try {
-      if (typeof text === "string") copyText(text);
-      else {
-        // WebKit needs the write in the click, before the server has returned the text.
-        const reply = text().then(value => new Blob([value], { type: "text/plain" }));
-        void reply.catch(() => {});
-        await navigator.clipboard.write([new ClipboardItem({ "text/plain": reply })]);
-      }
+      copyText(typeof text === "string" ? text : await text());
       setFeedback("Copied");
     } catch {
       setFeedback("Copy failed");

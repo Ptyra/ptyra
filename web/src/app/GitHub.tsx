@@ -1,3 +1,4 @@
+import { copyText } from "./CopyReply.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { SelectionAction } from "../cells/CellCanvas.tsx";
 import type { PtyraSource } from "../source.ts";
@@ -127,7 +128,7 @@ export function GitHub({ source, pane, actions, onIssue, close }: {
                 <pre tabIndex={0} aria-label="What failed">{failures}</pre>
                 <div className="github-row">
                   <button type="button" className="btn g" onClick={() => {
-                    navigator.clipboard.writeText(failures).then(() => setCopied("Copied"), () => setCopied("Copy failed"));
+                    try { copyText(failures); setCopied("Copied"); } catch { setCopied("Copy failed"); }
                   }}>{copied}</button>
                   {actions.map(({ label, run }) => <button type="button" className="btn" key={label}
                     onClick={() => { close(); run(failures); }}>{label}</button>)}
