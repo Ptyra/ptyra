@@ -74,9 +74,13 @@ fn run(
 /// Every step has a limit, so a network that went away while the computer slept cannot hold it.
 fn open(app_token: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, String> {
     let url = slack::open_socket(app_token).map_err(slack::refused)?;
+    join(&url)
+}
+
+fn join(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, String> {
     let limit = Duration::from_secs(15);
-    let tcp = dial(&url, limit).ok_or(UNREACHABLE)?;
-    client_tls(url.as_str(), tcp)
+    let tcp = dial(url, limit).ok_or(UNREACHABLE)?;
+    client_tls(url, tcp)
         .map(|(socket, _)| socket)
         .map_err(|_| UNREACHABLE.to_string())
 }
@@ -162,5 +166,36 @@ fn set_timeout(stream: &mut MaybeTlsStream<TcpStream>, timeout: Duration) -> std
         MaybeTlsStream::Plain(tcp) => tcp.set_read_timeout(Some(timeout)),
         MaybeTlsStream::Rustls(tls) => tls.get_mut().set_read_timeout(Some(timeout)),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn an_encrypted_connection_starts() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        let first = thread::spawn(move || {
+            let mut byte = [0u8; 1];
+            server.accept().unwrap().0.read_exact(&mut byte).unwrap();
+            byte[0]
+        });
+        assert!(join(&format!("wss://127.0.0.1:{port}/")).is_err());
+        assert_eq!(first.join().unwrap(), 0x16, "not a TLS hello");
+    }
+
+    /// Needs the network: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn slacks_own_server_is_trusted() {
+        let tcp = dial("wss://wss-primary.slack.com/", Duration::from_secs(15)).unwrap();
+        let Err(error) = client_tls("wss://wss-primary.slack.com/", tcp) else {
+            return;
+        };
+        // Without a ticket Slack refuses, but only over a finished TLS connection.
+        assert!(error.to_string().contains("HTTP error"), "{error}");
     }
 }
