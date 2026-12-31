@@ -20,8 +20,6 @@ Install the extension that provides what you use from the Extensions page. From 
 | `slack` | [The same from a private Slack chat](slack.html), in one or more workspaces |
 | `hello` | A small example to start your own from |
 
-`telegram` and `slack` are not in the 0.1.6 download. They come with the next release.
-
 Existing boards, telemetry consent and telemetry logs stay in the server state directory. Installing the corresponding extension reuses them. While a service is unavailable its methods return `Unavailable`.
 
 ## Use the Extensions page
