@@ -207,7 +207,11 @@ try {
     await pointAndClick(page, choices[0]);
     await sleep(3500);
     await shot(page, "answered");
-    await sleep(1500);
+    // Copy the finished agent's reply from its pane header.
+    const copy = await page.$(".copy-reply");
+    if (!copy) throw new Error("no copy button on screen");
+    await pointAndClick(page, copy);
+    await sleep(2500);
   } else console.log("no ask banner on screen");
   await stopRecording?.();
   // On a phone: a new question, the navigator listing it, then the question in its pane.
