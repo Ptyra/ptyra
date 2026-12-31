@@ -26,6 +26,8 @@ For a narrated take, run the same scene in the desktop app with real agents, or 
 | 40-50 s | The phone: the navigator, then the same kind of question with Yes and No. | "Away from my desk, I answer from my phone over Tailscale." |
 | 50-60 s | Close the window, reopen it: every pane is still there. Then the logo and ptyra.com. | "The shells live in a local server, so closing the app stops nothing. ptyra is free and open source. Link below." |
 
+The silent loop ends by copying Codex's reply from the `web` pane's header.
+
 ## Stills
 
 | File | Shows |
