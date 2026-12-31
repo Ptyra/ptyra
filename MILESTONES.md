@@ -1290,16 +1290,16 @@ Proof (2026-12-25). `hooks_print_portable_config` runs the printed stop hook on 
 
 ## M61 Updates
 
-Status: in progress. PRD section 7, "Updates (M61)". Asked for by the user on 2026-12-25.
+Status: done 2026-12-30. PRD section 7, "Updates (M61)". Asked for by the user on 2026-12-25.
 
-Proof so far (2026-12-25). `web/src/app/Updates.test.tsx`, `stop_uses_the_listening_peer`, `only_app_and_appimage_install`, `preference_defaults_on_and_round_trips`, and `scripts/release-updates.py --test`. Real check on this Mac with an "old" 0.1.6 and a "new" 0.1.7 built from this source with a throwaway key, a feed on localhost, and an isolated home folder. The question came 3.8 s after the window's first status with the focus on Later, and nothing was fetched before Install. The request carried only the updater's name. With a wrong signature the dialog said so, the app stayed 0.1.6, and the same app and server processes kept running. With the right one the app was replaced, both the new app and the new server were 0.1.7, and the pane was back in its directory. The new app over a running 0.1.6 server asked to restart it, and Restart ended that server cleanly and started 0.1.7. Review fixed three things first: the check's 30 s limit also covered the download, the app did not wait for the old server to finish saving, and the question never came when the server was down. Open: the first signed release.
+Proof (2026-12-25). `web/src/app/Updates.test.tsx`, `stop_uses_the_listening_peer`, `only_app_and_appimage_install`, `preference_defaults_on_and_round_trips`, and `scripts/release-updates.py --test`. Real check on this Mac with an "old" 0.1.6 and a "new" 0.1.7 built from this source with a throwaway key, a feed on localhost, and an isolated home folder. The question came 3.8 s after the window's first status with the focus on Later, and nothing was fetched before Install. The request carried only the updater's name. With a wrong signature the dialog said so, the app stayed 0.1.6, and the same app and server processes kept running. With the right one the app was replaced, both the new app and the new server were 0.1.7, and the pane was back in its directory. The new app over a running 0.1.6 server asked to restart it, and Restart ended that server cleanly and started 0.1.7. Review fixed three things first: the check's 30 s limit also covered the download, the app did not wait for the old server to finish saving, and the question never came when the server was down. The first signed release, 0.1.7, was published on 2026-12-30: `latest.json` names five packages, each signature matches the key in the app, and an altered file is refused. That day the user's own app, a local build numbered 0.1.6, was updated to it from inside the app: app and server are the released 0.1.7 files, and all 12 panes were back.
 
 - [x] The app checks once after it opens. The checkbox turns that off, a failure at start is silent, and Check now reports the result or the error.
 - [x] The question names the new version, counts the shells, and names what is running. Later changes nothing and nothing is downloaded before Install.
 - [x] A wrong signature, a failed download, or a failed replacement leaves the old app and every shell running and says so.
 - [x] A server of another version with the same protocol is offered a restart, and Later leaves it alone.
 - [x] The `.deb` and Windows apps open the release page and install nothing.
-- [ ] A `v*` tag publishes signed update packages and a `latest.json` that names them. Only a signing step on a runner that builds nothing reads the key.
+- [x] A `v*` tag publishes signed update packages and a `latest.json` that names them. Only a signing step on a runner that builds nothing reads the key.
 - [x] On a real Mac, an installed older app updates itself from a local test feed: the new app and the new server run and the panes are back, recorded here.
 
 ## M62 Speaking to Chat
