@@ -12,8 +12,8 @@ Copies through 0.1.6 have no updater. Install a newer package manually once.
 4. Tag and push:
 
    ```sh
-   git tag v0.1.6
-   git push origin v0.1.6
+   git tag v0.1.7
+   git push origin v0.1.7
    ```
 
 5. Check the release has these files, plus one archive per extension and platform, and `SHA256SUMS`:
