@@ -1353,14 +1353,14 @@ Status: done. The user confirmed it on macOS on 2026-12-28 with a real Telegram 
 
 ## M66 Slack
 
-Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and plan under docs/superpowers, dated 2026-12-30. Asked for by the user on 2026-12-28, who chose a chat for each pane and approved the design and plan on 2026-12-30, while M61 waits for the first signed release. The ticked checks are held by `tests/agent_send.rs`, the extension's own tests, and a run with real Claude Code and Codex on a stand-in Slack beside a stand-in Telegram. On 2026-12-30 the user paired one real workspace beside Telegram on macOS messaged an agent from it, and answered Claude Code with both buttons. Still open there: a second workspace and a sleep.
+Status: in progress. PRD section 7, "Chat from your phone (M65)". Design and plan under docs/superpowers, dated 2026-12-30. Asked for by the user on 2026-12-28, who chose a chat for each pane and approved the design and plan on 2026-12-30, while M61 waits for the first signed release. The ticked checks are held by `tests/agent_send.rs`, the extension's own tests, and a run with real Claude Code and Codex on a stand-in Slack beside a stand-in Telegram. On 2026-12-30 the user paired one real workspace beside Telegram on macOS messaged an agent from it, and answered Claude Code with both buttons. That evening the Mac slept from 21:59:09 to 21:59:40. A Slack message sent at 21:59:30 was typed once, at 21:59:50, and the reply reached the phone before the screen came back on. Dropped connections are held by `a_disconnect_and_a_drop_lose_nothing` and `a_four_minute_gap_arrives_and_a_six_minute_gap_is_counted`. Still open there: a second workspace.
 
 - [ ] In two real workspaces and Telegram at once, each with its own pane, an agent is messaged and replies in the right chat only.
 - [x] Yes and No from Slack answer a real Claude Code question, and the pane agrees.
 - [x] A message from one workspace to another's pane, or from Slack to a Telegram pane, writes nothing and does not name the pane.
 - [x] Changing a pane's chat while a reply, a question and a held message wait sends none of them to either chat.
 - [x] A person who is not paired, a bot, a channel message, an edit and a repeated delivery write nothing.
-- [ ] A dropped connection and a sleep of under 5 minutes lose nothing and type nothing twice.
+- [x] A dropped connection and a sleep of under 5 minutes lose nothing and type nothing twice.
 - [x] A saved M65 switch comes back as Telegram. M65's checks still pass.
 - [x] No token, reply or question text is in a log or state file.
 
