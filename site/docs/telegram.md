@@ -6,8 +6,6 @@ You leave the computer and an agent finishes. From your phone you can give it th
 
 Your computer must be on, awake and online, with ptyra's server running.
 
-This is not in the 0.1.6 download. It comes with the next release, or you can [build from source](./#build-from-source) now.
-
 ## Set it up
 
 1. In Telegram, message **@BotFather**, send `/newbot`, and copy the token it gives you.

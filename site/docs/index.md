@@ -86,9 +86,9 @@ open target/release/bundle/macos/ptyra.app
 
 Linux packages are written under `target/release/bundle/deb` and `target/release/bundle/appimage`.
 
-## New since 0.1.6
+## New in 0.1.7
 
-These docs describe the current source. The latest download, 0.1.6, does not have these yet. They come with the next release, or you can [build from source](#build-from-source) now.
+Version 0.1.6 and older cannot update themselves. Download 0.1.7 once, and ptyra offers later versions when it opens.
 
 - Chat with your agents [from Telegram](telegram.html) or [Slack](slack.html).
 - [Look](desktop-app.html#look): terminal colors, font and zsh prompt, inside ptyra only.
