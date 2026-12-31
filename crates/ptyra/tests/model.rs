@@ -322,11 +322,13 @@ fn a_claude_subscription_reply_stays_off_the_pane() {
         "prompt",
     );
 
-    let reply = rpc(
+    let reply = rpc_within(
         &socket,
         2,
         "model.complete",
         r#"{"chat":{"subscription":"claude","prompt":"claude-prompt-token","history":[{"role":"user","text":"earlier-question-token"},{"role":"assistant","text":"grok-answer-token"}]}}"#,
+        // As below: `claude auth status` may use some of its 8 seconds.
+        Duration::from_secs(20),
     );
     assert!(reply.contains("claude-reply-token:"), "{reply}");
     assert!(reply.contains("User: earlier-question-token"), "{reply}");
