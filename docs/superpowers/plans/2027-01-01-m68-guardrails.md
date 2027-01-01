@@ -125,11 +125,11 @@ impl Guards {
 
 ## Task 5: The settings page
 
-**Files:** Create `web/src/app/GuardSettings.tsx` and `GuardSettings.test.tsx`. Modify `web/src/app/BorderSettings.tsx`, `web/src/source.ts` and each place that implements `source.look`.
+**Files:** Create `web/src/app/GuardSettings.tsx` and `GuardSettings.test.tsx`. Modify `web/src/app/BorderSettings.tsx`, `web/src/{source,browser-source,tauri-source,mock-source}.ts`, `crates/desk-core/src/session.rs`, `apps/desktop/src-tauri/{build.rs,src/lib.rs}` and its capability file, and the browser terminal's own call list, each beside `look`.
 
-**Produces:** `type Guards = Record<"disk" | "delete" | "push" | "discard", "block" | "ask" | "allow">`, `source.guards?(): Promise<Guards>` and `source.setGuards?(guards: Guards): Promise<void>`.
+**Produces:** `type Guards = Record<"disk" | "delete" | "push" | "discard", "block" | "ask" | "allow">`, and `source.guards?(save?: Guards): Promise<Guards>`, which reads, or saves when given settings, as `source.look` does.
 
-- [ ] Failing tests: `shows the four rules with their settings`; `saves a changed rule` (Save calls `setGuards` once with all four); `cancel changes nothing`; `saving other settings does not touch guardrails`; `an older server hides the page` (`guard.get` unknown); `says what it does not catch` (the spec's note, word for word).
+- [ ] Failing tests: `shows the four rules with their settings`; `saves a changed rule` (Save calls `guards` once with all four); `cancel changes nothing`; `saving other settings does not touch guardrails`; `an older server hides the page` (`guard.get` unknown); `says what it does not catch` (the spec's note, word for word).
 - [ ] Run `npx --prefix web vitest run --root web GuardSettings`. Expected: fail.
 - [ ] Add "Guardrails" after "Look". Updates moves from section 4 to 5: change its check too. Each row is a label and a native `select` with Block, Ask me and Allow, styled as the Panels rows. Save only when edited, as `lookEdited` does.
 - [ ] Run all web tests and `tsc`. Look at the page in both themes and at a narrow width. Expected: pass, and it lines up with the other pages. Commit.
