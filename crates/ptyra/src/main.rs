@@ -1974,6 +1974,7 @@ impl Rpc {
                 | "view.wheel"
                 | "view.appearance"
                 | "look.set"
+                | "guard.set"
                 | "extension.install"
                 | "extension.uninstall"
                 | "extension.enable"

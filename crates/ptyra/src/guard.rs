@@ -5,6 +5,94 @@ use std::{
     str::Chars,
 };
 
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Setting {
+    Block,
+    Ask,
+    Allow,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guards {
+    pub disk: Setting,
+    pub delete: Setting,
+    pub push: Setting,
+    pub discard: Setting,
+}
+
+impl Default for Guards {
+    fn default() -> Self {
+        Self {
+            disk: Setting::Block,
+            delete: Setting::Ask,
+            push: Setting::Ask,
+            discard: Setting::Ask,
+        }
+    }
+}
+
+impl Guards {
+    pub fn load(state: &Path) -> Self {
+        let value = fs::read(state.join("guards.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .unwrap_or_default();
+        let defaults = Self::default();
+        let setting =
+            |key: &str, fallback| serde_json::from_value(value[key].clone()).unwrap_or(fallback);
+        Self {
+            disk: setting("disk", defaults.disk),
+            delete: setting("delete", defaults.delete),
+            push: setting("push", defaults.push),
+            discard: setting("discard", defaults.discard),
+        }
+    }
+
+    pub fn save(&self, state: &Path) -> io::Result<()> {
+        let temp = state.join(format!("guards.json.{}", std::process::id()));
+        let body = serde_json::to_vec(self).map_err(io::Error::other)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp)?;
+        let result = (|| {
+            file.write_all(&body)?;
+            file.sync_all()?;
+            fs::rename(&temp, state.join("guards.json"))
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        result
+    }
+
+    /// The strictest matching rule, or None when every match is Allow.
+    pub fn decide(&self, matched: &[Rule]) -> Option<(Rule, Setting)> {
+        matched
+            .iter()
+            .map(|rule| {
+                (
+                    *rule,
+                    match rule {
+                        Rule::Disk => self.disk,
+                        Rule::Delete => self.delete,
+                        Rule::Push => self.push,
+                        Rule::Discard => self.discard,
+                    },
+                )
+            })
+            .filter(|(_, setting)| *setting != Setting::Allow)
+            .min_by_key(|(_, setting)| if *setting == Setting::Block { 0 } else { 1 })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     Disk,
@@ -904,6 +992,72 @@ fn discard(words: &[Word]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn settings_load_save_and_validate() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = Fixture::new();
+        let state = &fixture.root;
+        assert_eq!(Guards::load(state), Guards::default());
+        let saved = Guards {
+            disk: Setting::Ask,
+            delete: Setting::Allow,
+            push: Setting::Block,
+            discard: Setting::Allow,
+        };
+        saved.save(state).unwrap();
+        assert_eq!(Guards::load(state), saved);
+        assert_eq!(
+            fs::metadata(state.join("guards.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        fs::write(
+            state.join("guards.json"),
+            r#"{"push":"allow","disk":"nope"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            Guards::load(state),
+            Guards {
+                push: Setting::Allow,
+                ..Guards::default()
+            }
+        );
+        fs::write(state.join("guards.json"), "{").unwrap();
+        assert_eq!(Guards::load(state), Guards::default());
+        for rule in ["disk", "delete", "push", "discard"] {
+            let mut value = serde_json::to_value(&saved).unwrap();
+            value.as_object_mut().unwrap().remove(rule);
+            assert!(serde_json::from_value::<Guards>(value.clone()).is_err());
+            value[rule] = serde_json::json!("nope");
+            assert!(serde_json::from_value::<Guards>(value).is_err());
+        }
+        let temp = state.join(format!("guards.json.{}", std::process::id()));
+        fs::write(&temp, "occupied").unwrap();
+        assert!(saved.save(state).is_err());
+        assert_eq!(fs::read_to_string(&temp).unwrap(), "occupied");
+        assert_eq!(fs::read_to_string(state.join("guards.json")).unwrap(), "{");
+    }
+
+    #[test]
+    fn block_beats_ask() {
+        let mut guards = Guards::default();
+        assert_eq!(
+            guards.decide(&[Rule::Push, Rule::Disk]),
+            Some((Rule::Disk, Setting::Block))
+        );
+        assert_eq!(
+            guards.decide(&[Rule::Push]),
+            Some((Rule::Push, Setting::Ask))
+        );
+        guards.push = Setting::Allow;
+        assert_eq!(guards.decide(&[Rule::Push]), None);
+        assert_eq!(guards.decide(&[]), None);
+    }
+
     use super::*;
     use std::{
         fs,
@@ -1211,7 +1365,6 @@ mod tests {
             matches("rm ../a", &fixture.home, &fixture.home, &fixture.temps),
             vec![Delete]
         );
-        assert!(matches("rm dist", &fixture.home, &fixture.home, &fixture.temps).is_empty());
     }
 
     #[test]

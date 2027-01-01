@@ -165,6 +165,7 @@ pub struct Bus {
     registered: HashMap<u64, String>,
     ext_jobs: Vec<ExtCmd>,
     look: crate::look::Look,
+    guards: crate::guard::Guards,
     repaint: bool,
     /// The next write is a chat paste (M65).
     chat_mark: bool,
@@ -278,6 +279,7 @@ impl Bus {
             registered: HashMap::new(),
             ext_jobs: Vec::new(),
             look: crate::look::Look::default(),
+            guards: crate::guard::Guards::default(),
             repaint: false,
             chat_mark: false,
             chat_enters: Vec::new(),
@@ -288,6 +290,7 @@ impl Bus {
     pub fn set_state_dir(&mut self, state: PathBuf) {
         self.installed = crate::extensions::load_state(&state);
         self.look = crate::look::Look::load(&state);
+        self.guards = crate::guard::Guards::load(&state);
         self.state_dir = state;
     }
 
@@ -1945,6 +1948,7 @@ impl Bus {
                 | "view.answer"
                 | "view.appearance"
                 | "look.set"
+                | "guard.set"
                 | "pane.remote"
                 | "pane.reply"
         ) {
@@ -2035,6 +2039,21 @@ impl Bus {
         }
         if method == "agent.decide" {
             return (self.agent_decide(&id, &params), Vec::new());
+        }
+        if method == "guard.get" {
+            return (rpc_ok(&id, json!(self.guards)), Vec::new());
+        }
+        if method == "guard.set" {
+            let Ok(guards) =
+                serde_json::from_value::<crate::guard::Guards>(params["guards"].clone())
+            else {
+                return (rpc_error(&id, "Invalid guards"), Vec::new());
+            };
+            if guards.save(&self.state_dir).is_err() {
+                return (rpc_error(&id, "Rejected"), Vec::new());
+            }
+            self.guards = guards;
+            return (rpc_ok(&id, json!(self.guards)), Vec::new());
         }
         if method == "look.get" {
             return (rpc_ok(&id, json!(self.look)), Vec::new());
