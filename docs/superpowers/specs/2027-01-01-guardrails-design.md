@@ -50,7 +50,7 @@ What would make it a failure: it stops ordinary work so often that people turn i
 | `push` | Force push | Ask me | `git push` with `--force`, `-f`, `--force-with-lease`, `--mirror`, or a `+` refspec |
 | `discard` | Throw away uncommitted work | Ask me | `git reset --hard`, `git clean -f`, `git checkout -f` or `checkout -- <path>`, `git restore` of the working tree, `git switch --discard-changes`, `git stash drop` and `clear` |
 
-- The project folder is the git root of the folder the agent's call names, or that folder when there is no repository.
+- The project folder is the git root of the folder the agent's call names, or that folder when there is no repository. The home folder and those above it are never a project.
 - Temporary folders (`$TMPDIR`, `/tmp`, `/private/tmp`) count as inside, but not the temporary folder itself.
 - Symlinks in a path's parent folders are resolved before comparing.
 - A path ptyra cannot work out, such as `rm -rf $DIR`, counts as outside. It can work out `$HOME`, `$PWD`, `$TMPDIR`, `$(pwd)`, `$(mktemp -d)`, and a variable the same command set to something it can work out.

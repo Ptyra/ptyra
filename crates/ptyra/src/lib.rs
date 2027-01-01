@@ -39,6 +39,7 @@ pub mod frame;
 mod gate;
 mod ghostty;
 mod grid;
+pub mod guard;
 pub mod index;
 pub mod integrate;
 pub mod kitty;
