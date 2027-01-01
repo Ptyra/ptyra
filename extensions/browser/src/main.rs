@@ -28,6 +28,9 @@ enum CommandKind {
     Borders {
         save: Option<desk_core::Borders>,
     },
+    Guards {
+        save: Option<Value>,
+    },
     Look {
         save: Option<Value>,
     },
@@ -526,6 +529,13 @@ fn run(
             return Ok(Value::Null);
         }
         Borders { save } => return Ok(json!(location().borders(save)?)),
+        Guards { save } => {
+            return tiles
+                .values()
+                .next()
+                .ok_or_else(|| Error::other("no session"))?
+                .guards(save)
+        }
         Look { save } => {
             return tiles
                 .values()
@@ -601,6 +611,7 @@ fn run(
         | CreateTab
         | Rename { .. }
         | Borders { .. }
+        | Guards { .. }
         | Look { .. }
         | Extensions
         | ExtensionEvents { .. } => unreachable!(),

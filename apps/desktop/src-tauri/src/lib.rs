@@ -835,6 +835,14 @@ fn borders(
 }
 
 #[tauri::command]
+fn guards(
+    save: Option<serde_json::Value>,
+    state: State<AppState>,
+) -> Result<serde_json::Value, String> {
+    state.with_any(|session| session.guards(save).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
 fn look(
     save: Option<serde_json::Value>,
     state: State<AppState>,
@@ -1236,6 +1244,7 @@ pub fn run() {
             cancel,
             borders,
             look,
+            guards,
             iterm_colors,
             extensions,
             extension,

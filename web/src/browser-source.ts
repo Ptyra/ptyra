@@ -63,6 +63,7 @@ export function createBrowserSource(key: string): PtyraSource {
     cancel: id => call("cancel", undefined, { id }),
     complete: chat => call("complete", undefined, { chat }),
     borders: (save) => call("borders", undefined, { save }),
+    guards: (save) => call("guards", undefined, { save }),
     look: (save) => call("look", undefined, { save }),
     onNotification(listener) {
       notifications.add(listener);

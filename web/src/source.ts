@@ -85,6 +85,7 @@ export type ChatMessage = { from: string; text: string; files?: ChatFile[] };
 export type Provider = { saved?: boolean; name: string; base: string; models: string };
 export type PanelName = "Navigator" | "Chat" | "History" | "Hidden";
 export type Font = { family: string; size: number };
+export type Guards = Record<"disk" | "delete" | "push" | "discard", "block" | "ask" | "allow">;
 export type LookColors = { name: string; foreground: string; background: string; cursor: string; ansi: string[] };
 export type Look = { colors: LookColors | null; prompt: { style: "shell" | "simple" | "two-line"; items: ("path" | "branch" | "time" | "duration")[] } };
 export type Borders = { layout?: PanelName[]; providers?: Provider[]; font?: Font; active: number; profiles: { name: string; colors: string[] }[] };
@@ -116,6 +117,7 @@ export interface PtyraSource {
   rename?(kind: "workspace" | "tab" | "pane", id: string, title: string): Promise<void>;
   borders?(save?: Borders): Promise<Borders | (string | null)[]>;
   look?(save?: Look): Promise<Look>;
+  guards?(save?: Guards): Promise<Guards>;
   itermColors?(): Promise<LookColors | null>;
   subscribe(listener: (u: SourceUpdate) => void): () => void;
   show?(pane: string): Promise<void>;

@@ -6,6 +6,7 @@ import type {
   Cell,
   Color,
   Look,
+  Guards,
   Notification,
   PtyraSource,
   ReportedAgent,
@@ -110,6 +111,7 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
     screens[pane.id] = makeScreen(pane.id, pane.lines ?? [`$ ${pane.id}`, "$ "], 1);
   }
   let shown = init.shown ?? paneList[0]?.id ?? "pane-1";
+  let savedGuards: Guards = { disk: "block", delete: "ask", push: "ask", discard: "ask" };
   let savedLook: Look = { colors: null, prompt: { style: "shell", items: ["path", "branch", "duration"] } };
   let seq = 1;
   let tiles: Tiles | null | undefined = init.tiles;
@@ -448,6 +450,10 @@ export function createMockSource(init: MockInit = {}): PtyraSource & {
       return blocks.filter(
         (block) => block.pane === pane && block.command.toLowerCase().includes(needle),
       );
+    },
+    guards: async (save) => {
+      if (save) savedGuards = save;
+      return savedGuards;
     },
     look: async (save) => {
       if (save) savedLook = save;

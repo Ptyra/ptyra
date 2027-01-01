@@ -233,6 +233,12 @@ impl Session {
             json!({"resize":{"rows":rows,"cols":cols}})
         )
     }
+    pub fn guards(&self, save: Option<Value>) -> Result<Value> {
+        match save {
+            None => self.rpc.lock().unwrap().call("guard.get", json!({})),
+            Some(guards) => self.view("guard.set", json!({ "guards": guards })),
+        }
+    }
     pub fn look(&self, save: Option<Value>) -> Result<Value> {
         match save {
             None => self.rpc.lock().unwrap().call("look.get", json!({})),

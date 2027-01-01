@@ -1,13 +1,15 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import type { Borders, Font, Look, PanelName, PtyraSource } from "../source.ts";
+import type { Borders, Font, Guards, Look, PanelName, PtyraSource } from "../source.ts";
 import { UpdateSettings, type Offer } from "./Updates.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { defaultFont, defaultLook, LookSettings, validFont } from "./LookSettings.tsx";
 
+import { GuardSettings } from "./GuardSettings.tsx";
+
 import { modelsOf, providerId } from "./Chat.tsx";
 
 export const defaultLayout: PanelName[] = ["Navigator", "Chat", "History"];
-const sections = ["Border colors", "Panels", "AI providers", "Look"];
+const sections = ["Border colors", "Panels", "AI providers", "Look", "Guardrails"];
 const states = ["Free", "Busy", "Done", "Needs attention"];
 const defaults = [...Array(4).fill(["#24db86", "#ffdf36", "#b399ff", "#ff5263"]).flat(), "#509cff", "#ffa924"];
 
@@ -36,6 +38,13 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
 }) {
   const [section, setSection] = useState(start);
   const [secrets, setSecrets] = useState<Record<string,string>>({});
+  const [guards, setGuards] = useState<Guards | null>(null);
+  const [guardsEdited, setGuardsEdited] = useState(false);
+  useEffect(() => {
+    let live = true;
+    source.guards?.().then(saved => { if (live) setGuards(saved); }).catch(() => {});
+    return () => { live = false; };
+  }, [source]);
   const [look, setLook] = useState<Look>(defaultLook);
   const [lookEdited, setLookEdited] = useState(false);
   const [lookMissing, setLookMissing] = useState(!source.look);
@@ -121,6 +130,7 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
       }
       const settings = { ...colors, providers: next, font };
       await save?.(settings);
+      if (guardsEdited) await source.guards!(guards!);
       if (lookEdited) await source.look!(look);
       preview(settings);
       for (const p of original.providers ?? []) {
@@ -143,12 +153,13 @@ export function BorderSettings({ colors, preview, save, close, start, source, on
         "--settings-done": profile.colors[2],
         "--settings-alert": profile.colors[3],
       } as CSSProperties}>
-      <div className="settings-tabs">{(source.updates ? [...sections, "Updates"] : sections).map((name,i) =>
+      <div className="settings-tabs">{(source.updates ? [...sections, "Updates"] : sections).map((name,i) => name === "Guardrails" && !guards ? null :
         <button type="button" key={name} className={section === i ? "btn" : "btn g"} onClick={() => setSection(i)}>{name}</button>)}</div>
       <div className="settings-body">
       {section === 3 && lookReady && <LookSettings source={source} look={look} lookMissing={lookMissing} font={font}
         onLook={next => { setLook(next); setLookEdited(true); }} onFont={setFont} />}
-      {section === 4 && source.updates && <UpdateSettings updates={source.updates} onRelease={onRelease} />}
+      {section === 4 && guards && <GuardSettings guards={guards} onChange={next => { setGuards(next); setGuardsEdited(true); }} />}
+      {section === 5 && source.updates && <UpdateSettings updates={source.updates} onRelease={onRelease} />}
       {section === 1 && <div className="layout-settings">
         {["Left", "Right", "Bottom"].map((position,i) => <label key={position}>{position}
           <select className="search" value={layout[i]} onChange={e => {
