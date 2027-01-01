@@ -86,6 +86,8 @@ open target/release/bundle/macos/ptyra.app
 
 Linux packages are written under `target/release/bundle/deb` and `target/release/bundle/appimage`.
 
+[Guardrails](agents.html#guardrails) catch risky shell commands from Claude Code, Codex and Grok. Change the four rules in **Settings**, **Guardrails**. Coming in the next release.
+
 ## New in 0.1.7
 
 Version 0.1.6 and older cannot update themselves. Download 0.1.7 once, and ptyra offers later versions when it opens.

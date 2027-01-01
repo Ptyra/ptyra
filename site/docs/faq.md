@@ -36,6 +36,10 @@ Provider keys you add in Settings go in the macOS Keychain, Secret Service on Li
 
 Both keep shells running after you disconnect and both split panes. ptyra adds what tmux cannot see: each command as a searchable block with its exit code, pane states reported by the agents themselves, questions only a person can answer, a worktree per pane, Chat beside each pane, and an API for scripts and agents. ptyra does not try to replace tmux's scripting language or its keybinding system.
 
+## Can ptyra stop risky agent commands?
+
+[Guardrails](agents.html#guardrails) can block or ask before risky shell commands from Claude Code, Codex and Grok. They catch mistakes, not an agent trying to get around them. Coming in the next release.
+
 ## Can an agent approve its own permission prompts through ptyra?
 
 No. A question opened with `ask.open` can only be answered by a person clicking a choice in a view. `ask.answer` on the control socket always fails. Processes running inside ptyra panes cannot attach a view either, even with the view secret, so an agent in a pane cannot reach the answer button.
