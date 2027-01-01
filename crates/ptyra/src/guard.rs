@@ -114,6 +114,7 @@ struct Simple {
     bodies: Vec<String>,
     substitutions: Vec<Vec<Simple>>,
     subshell: bool,
+    pipe: bool,
 }
 
 /// Every rule the command matches, in that order, without repeats.
@@ -176,8 +177,39 @@ fn parse(
     let mut line_start = 0;
     let mut cases = Vec::new();
     while let Some(ch) = chars.next() {
-        if matches!(ch, '\0' | '\u{1f}') {
+        if matches!(ch, '\0' | '\u{1f}' | '\u{1e}') {
             return None;
+        }
+        if quote.is_none() && ch == '$' && chars.peek() == Some(&'\'') {
+            chars.next();
+            started = true;
+            loop {
+                match chars.next()? {
+                    '\'' => break,
+                    '\\' => {
+                        let escaped = chars.next()?;
+                        match escaped {
+                            'n' => word.text.push('\n'),
+                            't' => word.text.push('\t'),
+                            'r' => word.text.push('\r'),
+                            'a' => word.text.push('\u{7}'),
+                            'b' => word.text.push('\u{8}'),
+                            'e' | 'E' => word.text.push('\u{1b}'),
+                            'f' => word.text.push('\u{c}'),
+                            'v' => word.text.push('\u{b}'),
+                            '\\' | '\'' | '"' => word.text.push(escaped),
+                            // shortcut: numeric ANSI-C escapes stay literal; extend when needed.
+                            _ => {
+                                word.text.push('\\');
+                                word.text.push(escaped);
+                            }
+                        }
+                    }
+                    '\0' => return None,
+                    c => word.text.push(c),
+                }
+            }
+            continue;
         }
         if quote == Some('\'') {
             if ch == '\'' {
@@ -278,6 +310,9 @@ fn parse(
                 let closed = !braced || chars.next()? == '}';
                 // Defer variables until earlier commands have changed cwd or assigned them.
                 word.text.push('\u{1f}');
+                if quote.is_none() {
+                    word.text.push(':');
+                }
                 word.text.push_str(&name);
                 word.text.push('\u{1f}');
                 if !closed || name.is_empty() {
@@ -361,6 +396,7 @@ fn parse(
                 });
             } else if matches!(ch, ';' | '&' | '|' | '\n') {
                 if !simple.words.is_empty() {
+                    simple.pipe = ch == '|' && chars.peek() != Some(&'|');
                     commands.push(std::mem::take(&mut simple));
                 }
                 if ch == ';' && chars.peek() == Some(&';') {
@@ -462,14 +498,21 @@ fn assignment(word: &str) -> bool {
     })
 }
 
-fn executable(mut words: &[Word]) -> (&[Word], bool) {
+fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
+    let mut directory = None;
     let mut piped = false;
     loop {
-        while words.first().is_some_and(|w| assignment(&w.text)) {
-            words = words.get(1..).unwrap_or_default();
+        while let Some(word) = words.first() {
+            if word.operator {
+                words = words.get(2..).unwrap_or_default();
+            } else if assignment(&word.text) {
+                words = words.get(1..).unwrap_or_default();
+            } else {
+                break;
+            }
         }
         let Some(first) = words.first() else {
-            return (words, piped);
+            return (words, piped, directory);
         };
         let name = basename(&first.text);
         if matches!(
@@ -493,7 +536,7 @@ fn executable(mut words: &[Word]) -> (&[Word], bool) {
                 | "builtin"
                 | "doas"
         ) {
-            return (words, piped);
+            return (words, piped, directory);
         }
         piped |= name == "xargs";
         words = words.get(1..).unwrap_or_default();
@@ -511,7 +554,16 @@ fn executable(mut words: &[Word]) -> (&[Word], bool) {
                 "exec" => option.text == "-a",
                 "sudo" => matches!(
                     option.text.as_str(),
-                    "-u" | "-g" | "-h" | "-p" | "-C" | "-T" | "-R" | "-D"
+                    "-u" | "-g"
+                        | "-h"
+                        | "-p"
+                        | "-C"
+                        | "-T"
+                        | "-R"
+                        | "-D"
+                        | "--user"
+                        | "--group"
+                        | "--chdir"
                 ),
                 "env" => matches!(option.text.as_str(), "-u" | "--unset" | "-C" | "--chdir"),
                 "xargs" => matches!(
@@ -521,6 +573,15 @@ fn executable(mut words: &[Word]) -> (&[Word], bool) {
                 "time" => matches!(option.text.as_str(), "-f" | "-o"),
                 _ => false,
             };
+            if matches!(name, "env" | "sudo") {
+                if matches!(option.text.as_str(), "-C" | "--chdir") && name == "env"
+                    || matches!(option.text.as_str(), "-D" | "--chdir") && name == "sudo"
+                {
+                    directory = words.get(1);
+                } else if option.text.starts_with("--chdir=") {
+                    directory = Some(option);
+                }
+            }
             words = words
                 .get(if takes_value { 2.. } else { 1.. })
                 .unwrap_or_default();
@@ -566,6 +627,7 @@ fn check_parsed(
     }
     let mut variables = variables.clone();
     let mut cwd = cwd.map(Path::to_path_buf);
+    let mut pipe_input = Vec::new();
     for mut simple in parsed {
         for nested in simple.substitutions {
             found.extend(check_parsed(
@@ -601,6 +663,8 @@ fn check_parsed(
                     text.push_str(part);
                     continue;
                 }
+                let split = part.starts_with(':');
+                let part = part.strip_prefix(':').unwrap_or(part);
                 let value = match part {
                     "HOME" => variables
                         .get(part)
@@ -614,8 +678,20 @@ fn check_parsed(
                     _ => variables.get(part).cloned().flatten(),
                 };
                 if let Some(value) = value {
-                    text.push_str(&value);
+                    if split && !assigns && !assignment(&word.text) {
+                        text.extend(value.chars().map(|c| {
+                            if matches!(c, ' ' | '\t' | '\n') {
+                                '\u{1e}'
+                            } else {
+                                c
+                            }
+                        }));
+                    } else {
+                        text.push_str(&value);
+                    }
                 } else {
+                    // Preserve uncertainty when a shell script is parsed again.
+                    text.push_str("${}");
                     word.unknown = true;
                 }
             }
@@ -641,15 +717,46 @@ fn check_parsed(
                 continue;
             }
         }
-        let (words, piped) = executable(&simple.words);
+        simple.words = simple
+            .words
+            .into_iter()
+            .flat_map(|word| {
+                word.text
+                    .split('\u{1e}')
+                    .filter(|text| !text.is_empty() || !word.text.contains('\u{1e}'))
+                    .map(|text| Word {
+                        text: text.into(),
+                        unknown: word.unknown,
+                        operator: word.operator,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let (words, piped, directory) = executable(&simple.words);
+        let command_cwd = directory.and_then(|w| {
+            if w.unknown {
+                return None;
+            }
+            let path = Path::new(w.text.strip_prefix("--chdir=").unwrap_or(&w.text));
+            if path.is_absolute() {
+                Some(resolve(path))
+            } else {
+                cwd.as_ref().map(|cwd| resolve(&cwd.join(path)))
+            }
+        });
+        let effective_cwd = if directory.is_some() {
+            command_cwd.as_deref()
+        } else {
+            cwd.as_deref()
+        };
         let Some(first) = words.first() else { continue };
         let name = basename(&first.text);
         let args = words.get(1..).unwrap_or_default();
         for (rule, matched) in [
-            (Rule::Disk, disk(words)),
+            (Rule::Disk, disk(words) || disk(&simple.words)),
             (
                 Rule::Delete,
-                delete(words, cwd.as_deref(), project, temps, piped),
+                delete(words, effective_cwd, project, temps, piped),
             ),
             (Rule::Push, push(words)),
             (Rule::Discard, discard(words)),
@@ -679,7 +786,7 @@ fn check_parsed(
                 if let Some(script) = args.get(pos + 1) {
                     found.extend(check_parsed(
                         tokenize(&script.text, home).unwrap_or_default(),
-                        cwd.as_deref(),
+                        effective_cwd,
                         project,
                         home,
                         temps,
@@ -688,10 +795,16 @@ fn check_parsed(
                     ));
                 }
             }
-            for body in simple.bodies {
+            simple.bodies.append(&mut pipe_input);
+            for pair in words.windows(2) {
+                if pair[0].operator && pair[0].text == "<<<" {
+                    simple.bodies.push(pair[1].text.clone());
+                }
+            }
+            for body in &simple.bodies {
                 found.extend(check_parsed(
-                    tokenize(&body, home).unwrap_or_default(),
-                    cwd.as_deref(),
+                    tokenize(body, home).unwrap_or_default(),
+                    effective_cwd,
                     project,
                     home,
                     temps,
@@ -707,13 +820,26 @@ fn check_parsed(
                 .join(" ");
             found.extend(check_parsed(
                 tokenize(&script, home).unwrap_or_default(),
-                cwd.as_deref(),
+                effective_cwd,
                 project,
                 home,
                 temps,
                 depth + 1,
                 &variables,
             ));
+        }
+        pipe_input.clear();
+        if simple.pipe {
+            if name == "cat" {
+                pipe_input.extend(simple.bodies);
+            } else if name == "echo" {
+                pipe_input.push(
+                    args.iter()
+                        .map(|w| w.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
+            }
         }
     }
     found
@@ -777,7 +903,11 @@ fn outside(word: &Word, cwd: Option<&Path>, project: &Path, temps: &[PathBuf]) -
         }
     }
     let target = match (joined.parent(), joined.file_name()) {
-        (Some(parent), Some(file)) if pattern.is_none() => resolve(parent).join(file),
+        (Some(parent), Some(file))
+            if pattern.is_none() && !word.text.ends_with('/') && !word.text.ends_with("/.") =>
+        {
+            resolve(parent).join(file)
+        }
         _ => resolve(&joined),
     };
     if (pattern.is_none() && project.starts_with(&target))
@@ -858,10 +988,27 @@ fn delete(
         if !deletes {
             return false;
         }
-        let roots: Vec<_> = args
-            .iter()
-            .take_while(|w| !w.text.starts_with('-') && w.text != "!")
-            .collect();
+        let mut roots = Vec::new();
+        let mut args = args.iter();
+        let mut follow = false;
+        while let Some(word) = args.next() {
+            match word.text.as_str() {
+                "-H" | "-L" => follow = true,
+                "-P" => follow = false,
+                "-E" | "-X" | "-d" | "-s" | "-x" | "--" => {}
+                "-D" => {
+                    args.next();
+                }
+                "-f" => {
+                    if let Some(path) = args.next() {
+                        roots.push(path);
+                    }
+                }
+                option if option.starts_with("-O") => {}
+                option if option.starts_with('-') || option == "!" => break,
+                _ => roots.push(word),
+            }
+        }
         return if roots.is_empty() {
             outside(
                 &Word {
@@ -873,7 +1020,22 @@ fn delete(
                 temps,
             )
         } else {
-            roots.iter().any(|w| outside(w, cwd, project, temps))
+            roots.iter().any(|w| {
+                if follow {
+                    outside(
+                        &Word {
+                            text: format!("{}/", w.text),
+                            unknown: w.unknown,
+                            ..Word::default()
+                        },
+                        cwd,
+                        project,
+                        temps,
+                    )
+                } else {
+                    outside(w, cwd, project, temps)
+                }
+            })
         };
     }
     if !matches!(name, "rm" | "rmdir" | "unlink" | "shred") {
@@ -992,6 +1154,61 @@ fn discard(words: &[Word]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn review_forms() {
+        use Rule::*;
+        let fixture = Fixture::new();
+        let mut failures = Vec::new();
+        for (command, expected) in [
+            ("bash -c \"rm -rf $DIR\"", vec![Delete]),
+            ("eval \"rm -rf $DIR\"", vec![Delete]),
+            ("bash -c 'D=dist; rm -rf $D'", vec![]),
+            ("D=dist; bash -c \"rm -rf $D\"", vec![]),
+            ("find -L ~/a -delete", vec![Delete]),
+            ("find -f ~/a -delete", vec![Delete]),
+            ("find -x / -name a -delete", vec![Delete]),
+            ("find -L . -name a -delete", vec![]),
+            ("find -H link -delete", vec![Delete]),
+            ("find -L -P link -delete", vec![]),
+            (
+                "find -E -X -d -s -x -D tree -O2 -- ~/a -delete",
+                vec![Delete],
+            ),
+            ("find -E -X -d -s -x -D tree -O2 -- . -delete", vec![]),
+            ("D=\"dist /etc\"; rm -rf $D", vec![Delete]),
+            ("D=\"a b\"; rm -rf \"$D\"", vec![]),
+            ("C=\"git push --force\"; $C", vec![Push]),
+            ("rm -rf link/", vec![Delete]),
+            ("rm -rf link/.", vec![Delete]),
+            ("rm -rf link", vec![]),
+            ("find link/ -delete", vec![Delete]),
+            ("find -L link -delete", vec![Delete]),
+            ("echo $'don\\'t'; git push --force", vec![Push]),
+            ("echo $'a\\n; git push --force'", vec![]),
+            ("cat <<'EOF' | bash\nrm -rf ~/a\nEOF\n", vec![Delete]),
+            ("bash <<< 'rm -rf ~/a'", vec![Delete]),
+            ("echo 'rm -rf ~/a' | sh", vec![Delete]),
+            ("cat <<'EOF' | tee a.sh\nrm -rf ~/a\nEOF\n", vec![]),
+            ("echo 'rm -rf ~/a' | grep rm", vec![]),
+            (">out.txt git push --force", vec![Push]),
+            ("2>/dev/null git push --force", vec![Push]),
+            (">/dev/disk4 cat a", vec![Disk]),
+            ("env -C ~ rm -rf a", vec![Delete]),
+            ("env --chdir=/ rm -rf etc", vec![Delete]),
+            ("sudo --user root git push --force", vec![Push]),
+            ("sudo --user=root git push --force", vec![Push]),
+            ("sudo -D / rm -rf etc", vec![Delete]),
+            ("env -C / bash -c 'rm -rf etc'", vec![Delete]),
+            ("env -C .. rm -rf web/dist", vec![]),
+        ] {
+            let actual = fixture.check(command);
+            if actual != expected {
+                failures.push(format!("{command}: {actual:?}, expected {expected:?}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
     #[test]
     fn settings_load_save_and_validate() {
         use std::os::unix::fs::PermissionsExt;
