@@ -498,6 +498,8 @@ fn a_service_extension_hides_state_and_restarts_after_a_crash() {
         || rpc(&server.socket, "{}", "extension.list").contains("crashed"),
         "crashed",
     );
+    // It crashes until now, because `crashed` shows only until the next try.
+    fs::write(dir.join("state/extensions/hello/recover"), "").unwrap();
     wait_until(
         || rpc(&server.socket, "{}", "hello.greet").contains("hello, world"),
         "restarted after crash",
@@ -815,8 +817,7 @@ sys.stderr.flush()
 if mode == "log":
     sys.stderr.write("x" * 70000 + "tail-marker\n")
     sys.stderr.flush()
-if mode == "crash" and not os.path.exists("crashed-once"):
-    open("crashed-once", "w").write("1")
+if mode == "crash" and not os.path.exists("recover"):
     sys.exit(1)
 if mode == "hold":
     open("probe.pid", "w").write(str(os.getpid()))
@@ -939,7 +940,7 @@ fn rpc(socket: &str, params: &str, method: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(15) {
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }

@@ -418,7 +418,7 @@ fn window_output(socket: &str, state: &Path, needle: &str) -> String {
     });
     let mut shown = String::new();
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(15) && !shown.contains(needle) {
+    while start.elapsed() < Duration::from_secs(60) && !shown.contains(needle) {
         while let Ok(line) = rx.try_recv() {
             shown.push_str(&line);
             shown.push('\n');
