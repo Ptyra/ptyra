@@ -299,3 +299,26 @@ fn a_flood_coalesces_and_the_log_and_derived_text_are_capped() {
 
 #[path = "support/temp.rs"]
 mod temp;
+
+/// A terminal that will not open is an error the server can mark `aborted`, not a crash.
+#[test]
+fn a_terminal_that_will_not_open_is_an_error() {
+    if std::env::var_os("PTYRA_TEST_FULL").is_some() {
+        let _full: Vec<_> = (0..64)
+            .map_while(|_| fs::File::open("/dev/null").ok())
+            .collect();
+        let cmd = portable_pty::CommandBuilder::new("/bin/sh");
+        assert!(PtyPane::start(24, 80, cmd).is_err());
+        return;
+    }
+    // A process of its own, so the other tests keep their files.
+    let out = Command::new("/bin/sh")
+        .args(["-c", "ulimit -n 40; exec \"$0\" --exact \"$1\""])
+        .arg(std::env::current_exe().unwrap())
+        .arg("a_terminal_that_will_not_open_is_an_error")
+        .env("PTYRA_TEST_FULL", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains("1 passed"), "{text}");
+}

@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::{CommandBuilder, PtySize};
 use ptyra::frame::{decode_all, Color, ServerFrame, WireCell};
 use ptyra::Screen;
 
@@ -197,14 +197,7 @@ fn the_terminal_view_passes_program_color() {
 /// one status row, so a 40-row window holds a 36-row shell.
 #[test]
 fn the_terminal_view_follows_the_host_window() {
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("pty");
+    let pair = ptyra::pty::open(24, 80).expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     let socket = temp::dir().join("host.sock");
     cmd.env("PTYRA_GRID_DIR", temp::dir());
@@ -611,14 +604,7 @@ fn wait_until_quiet(mut ready: impl FnMut() -> bool) {
 
 /// What `ptyra attach` writes to a host terminal, until `needle` shows up.
 fn attach_output(socket: &str, term_program: Option<&str>, needle: &str) -> String {
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 100,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("pty");
+    let pair = ptyra::pty::open(24, 100).expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.arg("attach");
     cmd.env("PTYRA_GRID_DIR", temp::dir());

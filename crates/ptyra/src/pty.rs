@@ -73,6 +73,25 @@ pub enum OutEvent {
     Report(Vec<u8>),
 }
 
+/// Opens a terminal. macOS now and then refuses one with error -6, its internal "open again",
+/// so this tries a few times before it gives up.
+#[allow(clippy::result_unit_err)]
+pub fn open(rows: u16, cols: u16) -> Result<portable_pty::PtyPair, ()> {
+    let size = PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    };
+    for _ in 0..5 {
+        if let Ok(pair) = native_pty_system().openpty(size) {
+            return Ok(pair);
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    Err(())
+}
+
 impl PtyPane {
     pub fn spawn(rows: u16, cols: u16, shell_command: &str) -> Self {
         let mut cmd = CommandBuilder::new("sh");
@@ -102,20 +121,16 @@ impl PtyPane {
         cmd: CommandBuilder,
         wake: Option<Arc<Wake>>,
     ) -> Result<Self, ()> {
-        let pair = native_pty_system()
-            .openpty(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .expect("openpty");
+        let pair = open(rows, cols)?;
         // Agents run their hooks without a controlling terminal, so a report goes to the
         // pane's terminal by path (M44).
         let mut cmd = cmd;
         if let Some(name) = pair.master.tty_name() {
             cmd.env("PTYRA_TTY", name);
         }
+        // Before the shell starts, so running out of files leaves no shell behind.
+        let mut reader = pair.master.try_clone_reader().map_err(|_| ())?;
+        let writer = pair.master.take_writer().map_err(|_| ())?;
         let mut child = match pair.slave.spawn_command(cmd) {
             Ok(child) => child,
             Err(_) => return Err(()),
@@ -123,8 +138,6 @@ impl PtyPane {
         let pid = child.process_id().unwrap_or(0);
         drop(pair.slave);
 
-        let mut reader = pair.master.try_clone_reader().expect("reader");
-        let writer = pair.master.take_writer().expect("writer");
         let screen = Arc::new(Mutex::new(Screen::new(rows, cols)));
         let screen_for_reader = Arc::clone(&screen);
         let events = Arc::new(Mutex::new(Vec::new()));

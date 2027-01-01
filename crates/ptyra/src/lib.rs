@@ -48,7 +48,7 @@ mod live;
 mod log;
 pub mod look;
 mod model;
-mod pty;
+pub mod pty;
 pub mod report;
 pub use bus::{Bus, ExtCmd};
 pub use gate::{Gate, Kind};

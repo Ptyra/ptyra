@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::CommandBuilder;
 
 #[test]
 fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
@@ -256,14 +256,7 @@ fn the_attached_client_shows_the_tree_history_scroll_search_and_asks() {
 }
 
 fn attach_screen(socket: &str) -> String {
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 100,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("pty");
+    let pair = ptyra::pty::open(24, 100).expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.arg("attach");
     cmd.env("PTYRA_GRID_DIR", temp::dir());
