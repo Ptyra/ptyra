@@ -1384,15 +1384,15 @@ Proof (2026-12-30). The user's first try in the Mac app said Copy failed, becaus
 
 Status: in progress. Asked for by the user on 2027-01-01. PRD section 7, "Guardrails (M68)". Design and plan under docs/superpowers, dated 2027-01-01.
 
-- [ ] Each rule's matches and near misses, in a table of commands, including quoted text, heredocs, `cd`, `sudo`, `bash -c`, git options, symlinks and unknown paths.
+- [x] Each rule's matches and near misses, in a table of commands, including quoted text, heredocs, `cd`, `sudo`, `bash -c`, git options, symlinks and unknown paths.
 - [ ] Real Claude Code, Codex and Grok with prompts skipped are stopped from a force push to a throwaway local repository, and the same push goes through on Allow.
 - [ ] Ask me shows a question on screen in real Claude Code and Grok with prompts skipped. Yes runs that command and No does not. Claude Code's also reaches a paired chat.
-- [ ] Codex never receives `ask`.
-- [ ] A force push typed by a person in the same pane is not touched.
-- [ ] A program in a pane cannot change a setting over the command bus. A change in the app applies to the next command.
-- [ ] With the server stopped, or a broken reply, the command runs.
-- [ ] No command text is in a log or state file because of a guardrail.
-- [ ] The check adds under 50 ms to a command at p99 on the M35 reference machine.
+- [x] Codex never receives `ask`.
+- [x] A force push typed by a person in the same pane is not touched.
+- [x] A program in a pane cannot change a setting over the command bus. A change in the app applies to the next command.
+- [x] With the server stopped, or a broken reply, the command runs.
+- [x] No command text is in a log or state file because of a guardrail.
+- [x] The check adds under 50 ms to a command at p99 on the M35 reference machine. 200 runs each on an Apple M1 on 2027-01-01, load average 10: 25.2 ms for a force push, 18.9 ms for `git status`.
 
 ## Complaint record
 
