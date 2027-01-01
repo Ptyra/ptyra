@@ -248,6 +248,7 @@ Settings, Guardrails: four rows, each with Block, Ask me and Allow. Under them:
 Not checked:
 
 - Scripts, `make` targets, and programs that delete files themselves.
+- A command ptyra cannot read: over 64 KB, nested too deep, or with an unclosed quote. It runs, because most are long files being written.
 - Panes started with `ssh`, whose hooks have no ptyra to ask.
 - Claude Code or Codex started by another agent, or by full path, which gets no ptyra hooks.
 - OpenCode.
