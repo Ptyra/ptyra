@@ -1106,7 +1106,7 @@ html:not(.light) .app :is(.side, .drawer, .top, .status, .tile:not(.on) .tile-he
   background: #0d1323;
   box-shadow: 0 0 0 1px var(--border-5, var(--violet)), 0 18px 40px #0008;
 }
-.dialog-back[data-testid="border-settings"] .settings-tabs { gap: 8px; }
+.dialog-back[data-testid="border-settings"] .settings-tabs { flex-wrap: wrap; gap: 8px; }
 .dialog-back[data-testid="border-settings"] .settings-tabs .btn {
   flex: 1;
   border: 1px solid transparent;
@@ -1148,6 +1148,7 @@ html:not(.light) .app :is(.side, .drawer, .top, .status, .tile:not(.on) .tile-he
 .dialog-back[data-testid="border-settings"] .layout-settings label:nth-child(1) { border-color: var(--border-4, var(--slate)); }
 .dialog-back[data-testid="border-settings"] .layout-settings label:nth-child(2) { border-color: var(--accent, var(--mint)); }
 .dialog-back[data-testid="border-settings"] .layout-settings label:nth-child(3) { border-color: var(--border-5, var(--violet)); }
+.dialog-back[data-testid="border-settings"] .layout-settings label:nth-child(4) { border-color: var(--settings-done, var(--violet)); }
 .dialog-back[data-testid="border-settings"] .color-grid th:nth-child(2) { color: var(--accent, var(--mint)); }
 .dialog-back[data-testid="border-settings"] .color-grid th:nth-child(3) { color: var(--settings-busy, var(--amber)); }
 .dialog-back[data-testid="border-settings"] .color-grid th:nth-child(4) { color: var(--settings-done, var(--violet)); }
