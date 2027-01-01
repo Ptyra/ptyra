@@ -797,6 +797,42 @@ fn config_claude_hooks(text: &str) -> serde_json::Value {
     config["hooks"]["Stop"][0]["hooks"].clone()
 }
 
+#[test]
+fn codex_config_keeps_every_group() {
+    let config = ptyra::report::codex_config();
+    assert!(config.contains("matcher=\"Bash\""), "{config}");
+    for group in ptyra::report::codex_hooks()["PreToolUse"]
+        .as_array()
+        .unwrap()
+    {
+        for hook in group["hooks"].as_array().unwrap() {
+            assert!(config.contains(&hook["command"].to_string()), "{config}");
+        }
+    }
+}
+
+#[test]
+fn the_state_report_still_goes_out() {
+    for agent in ["claude", "codex", "grok"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ptyra"))
+            .args(["hooks", agent])
+            .output()
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(config["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
+        let command = config["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            run_hook(
+                command,
+                r#"{"tool_name":"Bash","tool_input":{"command":"git push --force"}}"#
+            ),
+            format!("{agent};working")
+        );
+    }
+}
+
 /// Local panes get `PTYRA_HOOK`. An ssh pane does not.
 #[test]
 fn local_pane_gets_ptyra_hook_and_ssh_does_not() {

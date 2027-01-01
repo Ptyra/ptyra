@@ -110,7 +110,7 @@ fn hook_cli(args: Vec<String>) -> ExitCode {
     let agent = args.first().map(String::as_str).unwrap_or("");
     let kind = args.get(1).map(String::as_str).unwrap_or("");
     if !matches!(agent, "claude" | "codex" | "grok")
-        || !matches!(kind, "reply" | "question" | "alert")
+        || !matches!(kind, "reply" | "question" | "alert" | "guard")
     {
         return ExitCode::SUCCESS;
     }
@@ -122,6 +122,10 @@ fn hook_cli(args: Vec<String>) -> ExitCode {
     let mut stdin = String::new();
     let _ = io::stdin().read_to_string(&mut stdin);
     let event: serde_json::Value = serde_json::from_str(&stdin).unwrap_or(serde_json::json!({}));
+    if kind == "guard" {
+        hook_guard(agent, &socket, &event);
+        return ExitCode::SUCCESS;
+    }
     let (tool, text) = if kind == "reply" {
         let field = if agent == "grok" {
             "lastAssistantMessage"
@@ -211,6 +215,76 @@ fn hook_cli(args: Vec<String>) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+fn hook_guard(agent: &str, socket: &str, event: &serde_json::Value) {
+    use ptyra::guard::{Guards, Rule, Setting};
+    if !matches!(
+        event["tool_name"].as_str(),
+        Some("Bash" | "run_terminal_command")
+    ) {
+        return;
+    }
+    let Some(command) = event["tool_input"]["command"].as_str() else {
+        return;
+    };
+    let folder = event["tool_input"]["cwd"]
+        .as_str()
+        .filter(|folder| !folder.is_empty())
+        .or_else(|| event["cwd"].as_str())
+        .unwrap_or("");
+    let cwd = if Path::new(folder).is_absolute() {
+        PathBuf::from(folder)
+    } else {
+        let Ok(cwd) = env::current_dir() else { return };
+        cwd
+    };
+    let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let mut temps = vec![PathBuf::from("/tmp"), PathBuf::from("/private/tmp")];
+    if let Some(temp) = env::var_os("TMPDIR").filter(|temp| !temp.is_empty()) {
+        temps.insert(0, PathBuf::from(temp));
+    }
+    let matched = ptyra::guard::matches(command, &cwd, &home, &temps);
+    if matched.is_empty() {
+        return;
+    }
+    let Some(reply) = hook_rpc(socket, "guard.get", &serde_json::json!({})) else {
+        return;
+    };
+    if reply.get("error").is_some() {
+        return;
+    }
+    let Ok(guards) = serde_json::from_value::<Guards>(reply["result"].clone()) else {
+        return;
+    };
+    let Some((rule, setting)) = guards.decide(&matched) else {
+        return;
+    };
+    let label = match rule {
+        Rule::Disk => "Erase a disk",
+        Rule::Delete => "Delete files outside the project folder",
+        Rule::Push => "Force push",
+        Rule::Discard => "Throw away uncommitted work",
+    };
+    let (decision, reason) = if setting == Setting::Ask && agent != "codex" {
+        (
+            "ask",
+            format!("ptyra asks first: {label}. Change this in Settings, Guardrails."),
+        )
+    } else {
+        let extra = if setting == Setting::Ask {
+            " Codex cannot ask here."
+        } else {
+            ""
+        };
+        ("deny", format!("ptyra blocked this: {label}. Ask the user to run it or change Settings, Guardrails. Do not try another way.{extra}"))
+    };
+    println!(
+        "{}",
+        serde_json::json!({"hookSpecificOutput":{
+            "hookEventName":"PreToolUse", "permissionDecision":decision, "permissionDecisionReason":reason
+        }})
+    );
 }
 
 fn hook_rpc(socket: &str, method: &str, params: &serde_json::Value) -> Option<serde_json::Value> {

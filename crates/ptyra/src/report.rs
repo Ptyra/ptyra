@@ -249,7 +249,7 @@ pub fn claude_settings() -> serde_json::Value {
         // Not on `compact`, which happens in the middle of a turn.
         "SessionStart": [when("startup|resume|clear", "idle")],
         "UserPromptSubmit": [on("working")],
-        "PreToolUse": [on("working")],
+        "PreToolUse": [on("working"), {"matcher":"Bash", "hooks":[{"type":"command", "command":hook_chat("claude", "guard")}]}],
         "PostToolUse": [on("working")],
         "PermissionRequest": [permission],
         // Not idle_prompt or auth notices: those are not the agent waiting on the human.
@@ -306,10 +306,14 @@ pub fn codex_hooks() -> serde_json::Value {
         hook_printf("codex", "blocked"),
         hook_printf("codex", "done")
     ));
+    let mut pre = unless("request_user_input");
+    let mut guard = run(hook_chat("codex", "guard"));
+    guard[0]["matcher"] = json!("Bash");
+    pre.as_array_mut().expect("groups").push(guard[0].clone());
     json!({
         "SessionStart": on("idle"),
         "UserPromptSubmit": on("working"),
-        "PreToolUse": unless("request_user_input"),
+        "PreToolUse": pre,
         "PostToolUse": unless("request_user_input_async\""),
         "PermissionRequest": with_chat(on("blocked"), "alert"),
         "Stop": with_chat(stop, "reply"),
@@ -322,29 +326,27 @@ pub fn codex_hooks() -> serde_json::Value {
 /// Codex's shared background server, which has no pane.
 pub fn codex_config() -> String {
     let hooks = codex_hooks();
-    let events: Vec<String> = hooks
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(event, groups)| {
-            let listed = groups[0]["hooks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|hook| {
-                    let command = &hook["command"];
-                    match hook.get("timeout") {
-                        Some(timeout) => {
-                            format!(r#"{{type="command",command={command},timeout={timeout}}}"#)
-                        }
-                        None => format!(r#"{{type="command",command={command}}}"#),
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(",");
-            format!(r#"{event}=[{{hooks=[{listed}]}}]"#)
-        })
-        .collect();
+    let mut events = Vec::new();
+    for (event, groups) in hooks.as_object().expect("events") {
+        let mut entries = Vec::new();
+        for group in groups.as_array().expect("groups") {
+            let mut listed = Vec::new();
+            for hook in group["hooks"].as_array().expect("hooks") {
+                let command = &hook["command"];
+                let timeout = hook
+                    .get("timeout")
+                    .map(|timeout| format!(",timeout={timeout}"))
+                    .unwrap_or_default();
+                listed.push(format!(r#"{{type="command",command={command}{timeout}}}"#));
+            }
+            let matcher = group
+                .get("matcher")
+                .map(|matcher| format!("matcher={matcher},"))
+                .unwrap_or_default();
+            entries.push(format!("{{{matcher}hooks=[{}]}}", listed.join(",")));
+        }
+        events.push(format!("{event}=[{}]", entries.join(",")));
+    }
     format!("hooks={{{}}}", events.join(","))
 }
 
@@ -361,7 +363,7 @@ pub fn grok_hooks() -> serde_json::Value {
     json!({"hooks": {
         "SessionStart": on("idle"),
         "UserPromptSubmit": on("working"),
-        "PreToolUse": on("working"),
+        "PreToolUse": [on("working")[0], {"matcher":"Bash", "hooks":[{"type":"command", "command":hook_chat("grok", "guard")}]}],
         "PostToolUse": on("working"),
         "PostToolUseFailure": on("working"),
         "Notification": [{
