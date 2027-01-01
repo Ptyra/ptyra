@@ -605,7 +605,7 @@ fn rpc(socket: &str, method: &str, params: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(8) {
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }

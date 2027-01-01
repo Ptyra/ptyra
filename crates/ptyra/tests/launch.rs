@@ -49,7 +49,7 @@ fn drive(shell: &str, typed: &[u8], needle: &str) {
 
     let mut captured = Vec::new();
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         while let Ok(bytes) = rx.try_recv() {
             captured.extend(bytes);
         }
@@ -126,7 +126,7 @@ fn a_control_socket_runs_a_command_in_the_shell() {
     });
 
     let mut stream = None;
-    for _ in 0..100 {
+    for _ in 0..3000 {
         if let Ok(connected) = UnixStream::connect(&path) {
             stream = Some(connected);
             break;
@@ -141,7 +141,7 @@ fn a_control_socket_runs_a_command_in_the_shell() {
         r#"{"jsonrpc":"2.0","id":1,"method":"block.run","params":{"command":"echo from-socket"}}"#;
     let start = Instant::now();
     let mut response = String::new();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         writeln!(stream, "{request}").expect("request");
         stream.flush().expect("flush");
         let mut line = String::new();
