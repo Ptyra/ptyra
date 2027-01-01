@@ -53,17 +53,17 @@ What would make it a failure: it stops ordinary work so often that people turn i
 - The project folder is the git root of the folder the agent's call names, or that folder when there is no repository.
 - Temporary folders (`$TMPDIR`, `/tmp`, `/private/tmp`) count as inside, but not the temporary folder itself.
 - Symlinks in a path's parent folders are resolved before comparing.
-- A path ptyra cannot work out, such as `rm -rf $DIR`, counts as outside.
-- A command is split at `;`, `&&`, `||`, `|`, `&` and new lines, outside quotes. Each part is checked. A `cd` changes the folder for the parts after it.
-- `sudo`, `env`, `command`, `nohup`, `time`, `xargs`, leading assignments and a full path such as `/bin/rm` are looked through. So are `sh -c`, `bash -c`, `zsh -c`, `eval`, and git's own options such as `-C`.
+- A path ptyra cannot work out, such as `rm -rf $DIR`, counts as outside. It can work out `$HOME`, `$PWD`, `$TMPDIR`, `$(pwd)`, `$(mktemp -d)`, and a variable the same command set to something it can work out.
+- A command is split at `;`, `&&`, `||`, `|`, `&` and new lines, outside quotes. Each part is checked, also inside `if`, loops, `{ }` and `( )`. A `cd` changes the folder for the parts after it, and one inside `( )` only until the closing bracket.
+- `sudo`, `env`, `command`, `exec`, `nohup`, `nice`, `time`, `timeout`, `xargs`, leading assignments and a full path such as `/bin/rm` are looked through. So are `sh -c`, `bash -c`, `zsh -c`, `eval`, and git's own options such as `-C`.
 - Text that is not run matches nothing: `echo "rm -rf /"`, a commit message that names a command, and the body of a heredoc being written to a file. A heredoc fed to a shell is checked. While this document was being written, another tool's guard refused to save it because of the `echo` example.
 - When several rules match, the strictest setting wins: Block, then Ask me, then Allow.
 
 ## What happens
 
 1. Each agent's `PreToolUse` hook for its shell tool also runs `ptyra hook <agent> guard`.
-2. That sends `agent.guard { token, command, cwd }`, with the pane's `PTYRA_REPORT` token.
-3. The server checks the rules and returns `allow`, `ask` or `deny`, with the rule and a reason.
+2. That program checks the command itself. The command never goes to the server, so it cannot be logged there, and a slow disk cannot hold up a pane.
+3. Only when a rule matches, it asks the server for the settings with `guard.get`.
 4. The hook prints the agent's answer, or nothing for `allow`. Nothing means no opinion: the agent's own permissions still apply, and ptyra never approves anything.
 
 | Setting | Claude Code, Grok | Codex |
@@ -78,7 +78,7 @@ An `ask` should appear as the agent's own question. In Claude Code that should t
 
 If the server is missing, slow (1 s) or returns an error, the hook prints nothing and the command runs. A ptyra problem never stops an agent.
 
-The server logs neither the command nor the decision.
+Neither the command nor the decision is logged.
 
 ## Settings
 

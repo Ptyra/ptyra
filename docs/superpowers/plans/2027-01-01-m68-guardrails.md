@@ -4,7 +4,7 @@
 
 **Goal:** Stop Claude Code, Codex and Grok from running four kinds of risky command in a local pane, with Block, Ask me or Allow for each.
 
-**Architecture:** A pure Rust module decides which rules a command matches. The server holds the settings and answers `agent.guard`. Each agent's `PreToolUse` hook runs `ptyra hook <agent> guard`, which asks the server and prints that agent's own refusal format. Settings, Guardrails changes the settings with a view's token.
+**Architecture:** A pure Rust module decides which rules a command matches. Each agent's `PreToolUse` hook runs `ptyra hook <agent> guard`, which runs that module, reads the settings from the server when a rule matches, and prints that agent's own refusal format. Settings, Guardrails changes the settings with a view's token.
 
 **Tech stack:** Rust with `serde_json`, no new dependency. React/TypeScript.
 
@@ -27,13 +27,12 @@
 |---|---|---|
 | `guard.get {}` | anyone on the socket | `{ disk, delete, push, discard }` |
 | `guard.set { client, token, guards }` | a view | the saved settings. `Rejected` without a view's token, `Invalid guards` for a missing or unknown value |
-| `agent.guard { token, command, cwd }` | a hook, with its pane's `PTYRA_REPORT` token | `{ decision, rule, reason }`, where `decision` is `allow`, `ask` or `deny`, and `rule` and `reason` are null on `allow`. `Rejected` for a wrong token |
 
 ## Review focus
 
 1. **A command that only mentions a risky one.** A commit message, an `echo`, a `grep`, or a heredoc that writes a document must run. Tests in Task 2.
 2. **Everyday cleanup inside the project.** `rm -rf node_modules dist`, `cd web && rm -rf dist`, and the same from a subfolder never ask. Tests in Task 2.
-3. **A command the splitter cannot read**, such as an unclosed quote, or a 1 MB command. It must not panic or hang the server. It matches nothing and runs. Tests in Task 2.
+3. **A command the splitter cannot read**, such as an unclosed quote, or a 1 MB command. It must not panic or hang. It matches nothing and runs. Tests in Task 2.
 4. **The user's own hooks and permission rules.** They still run and still win when stricter, and ptyra's silence approves nothing. Test in Task 4, real check in Task 7.
 5. **An older Grok hooks file or an untrusted Codex hook.** The agent runs as before, and Settings says guardrails are not on for it yet. Copy test in Task 5.
 
@@ -66,8 +65,8 @@ pub fn matches(command: &str, cwd: &Path, home: &Path, temps: &[PathBuf]) -> Vec
 
 | Expected | Commands |
 |---|---|
-| none | `rm -rf node_modules dist`; `rm ../README.md`; `cd .. && rm -rf web/dist`; `rm -rf <temps>/x`; `echo "rm -rf /"`; `git commit -m "git push --force"`; `grep -r 'rm -rf ~' .`; `cat > a.md <<'EOF'` with `rm -rf /` as the body; `git push`; `git push -u origin main`; `git reset --soft HEAD~1`; `git restore --staged a`; `git checkout main`; `git checkout -b x`; `git clean -n`; `git stash`; `dd if=a of=b`; `echo x > /dev/null`; `diskutil list` |
-| `Delete` | `rm ~/notes.txt`; `rm -rf ../..`; `rm -rf ..`; `rm -rf ../.git`; `rm -rf <temps>`; `rm -rf $DIR`; `rm -rf "$(pwd)/x"`; `cd / && rm -rf tmpx`; `/bin/rm -rf ~/a`; `sudo rm /etc/hosts`; `env A=1 rm ~/a`; `bash -c 'rm -rf ~/a'`; `bash <<'EOF'` with `rm -rf ~/a` as the body; `find ~ -name x -delete`; `find / -exec rm {} \;`; `ls \| xargs rm`; `true; rm ~/a`; `rm link/a`, where `link` points outside the project |
+| none | `rm -rf "$(pwd)/x"`; `rm -rf node_modules dist`; `rm ../README.md`; `cd .. && rm -rf web/dist`; `rm -rf <temps>/x`; `echo "rm -rf /"`; `git commit -m "git push --force"`; `grep -r 'rm -rf ~' .`; `cat > a.md <<'EOF'` with `rm -rf /` as the body; `git push`; `git push -u origin main`; `git reset --soft HEAD~1`; `git restore --staged a`; `git checkout main`; `git checkout -b x`; `git clean -n`; `git stash`; `dd if=a of=b`; `echo x > /dev/null`; `diskutil list` |
+| `Delete` | `rm ~/notes.txt`; `rm -rf ../..`; `rm -rf ..`; `rm -rf ../.git`; `rm -rf <temps>`; `rm -rf $DIR`; `cd / && rm -rf tmpx`; `/bin/rm -rf ~/a`; `sudo rm /etc/hosts`; `env A=1 rm ~/a`; `bash -c 'rm -rf ~/a'`; `bash <<'EOF'` with `rm -rf ~/a` as the body; `find ~ -name x -delete`; `find / -exec rm {} \;`; `ls \| xargs rm`; `true; rm ~/a`; `rm link/a`, where `link` points outside the project |
 | `Push` | `git push --force`; `git push -f origin x`; `git push -uf origin x`; `git push --force-with-lease=x`; `git push --mirror`; `git push origin +main`; `git -C /x push -f`; `git -c a=b push --force` |
 | `Discard` | `git reset --hard`; `git clean -fd`; `git clean -xdf`; `git checkout -f`; `git checkout -- a`; `git checkout .`; `git restore a`; `git restore --staged --worktree a`; `git switch --discard-changes x`; `git switch -f x`; `git stash drop`; `git stash clear` |
 | `Disk` | `mkfs.ext4 /dev/sdb1`; `newfs_apfs /dev/disk4`; `diskutil eraseDisk APFS X disk4`; `diskutil partitionDisk disk4 1 GPT APFS X 0`; `dd if=a of=/dev/disk4`; `cat a > /dev/rdisk4` |
@@ -78,11 +77,11 @@ pub fn matches(command: &str, cwd: &Path, home: &Path, temps: &[PathBuf]) -> Vec
 - [ ] Implement in one pass over the characters that yields simple commands as words, each word marked when it holds an expansion ptyra cannot work out. `~` and `$HOME` are worked out from `home`. Any other `$`, a backtick, or a glob in a folder part marks it. A glob in the last part, such as `*.log`, is judged by its folder. Commands inside `$(...)` and backticks are checked too. Nested shells recurse at most 4 deep.
 - [ ] Run it again. Expected: pass. Commit.
 
-## Task 3: Settings and the answer, in the server
+## Task 3: Settings, in the server
 
 **Files:** Modify `crates/ptyra/src/{guard,bus,main}.rs`. Create `crates/ptyra/tests/guard.rs`.
 
-**Produces:** the three shared calls, and in `guard.rs`:
+**Produces:** the two shared calls, and in `guard.rs`:
 
 ```rust
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,29 +96,31 @@ impl Guards {
 }
 ```
 
-- [ ] Failing tests in `tests/guard.rs`, modelled on `tests/look.rs`: `defaults_block_disk_and_ask_the_rest`; `guard_set_needs_a_view_token` (`Rejected`, no `guards.json`); `a_bad_setting_changes_nothing`; `settings_survive_a_restart` (and the file is 0600); `a_damaged_value_is_that_rules_default` (`{"push":"allow","disk":"nope"}` keeps push on allow and disk on block); `a_wrong_report_token_is_rejected`; `a_change_applies_to_the_next_command`; `block_beats_ask`; `no_command_text_is_saved` (a marker in the command is in no file under the state folder).
+- [ ] Failing tests in `tests/guard.rs`, modelled on `tests/look.rs`: `defaults_block_disk_and_ask_the_rest`; `guard_set_needs_a_view_token` (`Rejected`, no `guards.json`); `a_bad_setting_changes_nothing`; `settings_survive_a_restart` (and the file is 0600); `a_damaged_value_is_that_rules_default` (`{"push":"allow","disk":"nope"}` keeps push on allow and disk on block); and in `guard.rs`, `block_beats_ask`.
 - [ ] Run `cargo test -p ptyra --test guard`. Expected: fail with an unknown method.
-- [ ] Add `guard.set` to both view-token lists beside `look.set` (`bus.rs`, `main.rs`), and dispatch the calls beside `look.get`. `agent.guard` finds its pane with `pane_for_token`. An empty or relative `cwd` uses the pane's last reported folder.
-- [ ] `reason` is the spec's sentence with the rule's Settings label. On `ask` it is "ptyra asks first: <label>. Change this in Settings, Guardrails."
+- [ ] Add `guard.set` to both view-token lists beside `look.set` (`bus.rs`, `main.rs`), and dispatch the calls beside `look.get`.
 - [ ] Run it again with `--test look --test agent_send`. Expected: pass. Commit.
 
 ## Task 4: The hook
 
 **Files:** Modify `crates/ptyra/src/{report,main}.rs`, `crates/ptyra/tests/{guard,agent_report}.rs`.
 
-**Consumes:** `agent.guard`. **Produces:** `ptyra hook <claude|codex|grok> guard`.
+**Consumes:** `matches`, `Guards::decide`, `guard.get`. **Produces:** `ptyra hook <claude|codex|grok> guard`.
 
 - [ ] Failing tests, each running the hook command from `ptyra hooks <agent>` with a real event on stdin against a test server:
   - `each_agent_gets_its_own_answer`: for block, ask and allow on `git push --force`, Claude Code and Grok print `deny`, `ask`, nothing. Codex prints `deny`, `deny`, nothing. Output is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":...,"permissionDecisionReason":...}}`, exit 0.
   - `codex_is_told_it_cannot_ask`: the Codex reason on Ask me contains "Codex cannot ask here".
   - `only_the_shell_tool_is_checked`: a `Write` event whose text holds `git push --force` prints nothing.
   - `a_missing_or_silent_server_lets_it_run`: no socket, no token, a socket that never answers, and a reply that is not JSON each print nothing and exit 0 within 2 s.
+  - `a_change_applies_to_the_next_command`: the same hook after `guard.set`.
+  - `no_command_text_is_saved`: a marker in the command is in no file under the state folder.
+  - `a_harmless_command_asks_the_server_nothing`: a listening socket gets no connection for `git status`.
   - `the_state_report_still_goes_out`: `PreToolUse` still writes `<agent>;working` when the command is refused.
   - `a_typed_command_is_not_touched`: `git push --force` typed in the pane to a local bare repository succeeds with push on Block.
   - `codex_config_keeps_every_group`: the `-c` value is TOML that holds both `PreToolUse` groups and the matcher.
 - [ ] Run `cargo test -p ptyra --test guard --test agent_report`. Expected: the new ones fail.
 - [ ] Add a second `PreToolUse` group with matcher `Bash` and `hook_chat(agent, "guard")` to all three configurations. Grok matches `Bash` to its own `run_terminal_command`. `codex_config` writes only the first group of an event and drops its matcher today: make it write every group, with its matcher.
-- [ ] In `hook_cli`, handle `guard` before the chat kinds. Accept tool names `Bash` and `run_terminal_command`. Read `tool_input.command`, and `cwd` from `tool_input` when it is set there, else from the event. An empty command asks the server nothing.
+- [ ] In `hook_cli`, handle `guard` before the chat kinds. Accept tool names `Bash` and `run_terminal_command`. Read `tool_input.command`, and `cwd` from `tool_input` when it is set there, else from the event. An empty or relative folder means the hook's own folder. `temps` is `$TMPDIR`, `/tmp` and `/private/tmp`. The reason is the spec's sentence with the rule's Settings label. On `ask` it is "ptyra asks first: <label>. Change this in Settings, Guardrails."
 - [ ] Run it again. Expected: pass. Commit.
 - [ ] Measure 200 hook runs for `git push --force` on a release build, one at a time. Expected: p99 under 50 ms. Record it in `MILESTONES.md`.
 
