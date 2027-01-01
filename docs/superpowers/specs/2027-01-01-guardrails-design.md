@@ -38,7 +38,8 @@ What would make it a failure: it stops ordinary work so often that people turn i
 
 - Codex carries on when a hook answers `ask`, so ptyra must never send it one.
 - Codex skips a hook the person has not trusted. Its first test ran with no hook at all, and nothing in its reply said so. The results above are from a run that trusted the hook.
-- Not tested: what `ask` looks like on screen in Claude Code and Grok with prompts skipped. Without a screen both refuse.
+- On screen, `ask` shows the agent's own question with ptyra's reason. No left the file uncreated and Yes created it, in both. Grok was run with prompts skipped. Claude Code was run in auto mode with `Bash` already allowed, because its screen for skipping prompts asks a person to accept responsibility first. Claude Code on screen with prompts skipped is left for the final check. Without a screen it refused.
+- Grok's question also offers to always allow that command. That is the agent's own choice list, and ptyra still asks the next time.
 
 ## Rules
 

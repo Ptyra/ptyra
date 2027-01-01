@@ -1380,6 +1380,20 @@ Proof (2026-12-30). The user's first try in the Mac app said Copy failed, becaus
 - [x] Both buttons work in the installed desktop app and in the browser terminal.
 - [x] Formatting, clippy, web tests and TypeScript pass.
 
+## M68 Guardrails
+
+Status: in progress. Asked for by the user on 2027-01-01. PRD section 7, "Guardrails (M68)". Design and plan under docs/superpowers, dated 2027-01-01.
+
+- [ ] Each rule's matches and near misses, in a table of commands, including quoted text, heredocs, `cd`, `sudo`, `bash -c`, git options, symlinks and unknown paths.
+- [ ] Real Claude Code, Codex and Grok with prompts skipped are stopped from a force push to a throwaway local repository, and the same push goes through on Allow.
+- [ ] Ask me shows a question on screen in real Claude Code and Grok with prompts skipped. Yes runs that command and No does not. Claude Code's also reaches a paired chat.
+- [ ] Codex never receives `ask`.
+- [ ] A force push typed by a person in the same pane is not touched.
+- [ ] A program in a pane cannot change a setting over the command bus. A change in the app applies to the next command.
+- [ ] With the server stopped, or a broken reply, the command runs.
+- [ ] No command text is in a log or state file because of a guardrail.
+- [ ] The check adds under 50 ms to a command at p99 on the M35 reference machine.
+
 ## Complaint record
 
 Source: [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md). Each row is the complaint people cite when they leave or stay, and the check that carries it. A closed milestone already holds the part that was proved. The rest is an open check above.

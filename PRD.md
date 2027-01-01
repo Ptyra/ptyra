@@ -95,7 +95,7 @@ Server-tracked pane context, updated from OSC 7 and the local launch argv: `cwd`
 
 ## 7. What a person sees
 
-**View tokens (M38).** `view.attach` returns an id and a token. The view keeps the token in memory for input, clicks, answers and appearance changes. This proves which view sent input without assigning permissions to agents.
+**View tokens (M38).** `view.attach` returns an id and a token. The view keeps the token in memory for input, clicks, answers and appearance changes. This proves which view sent input without assigning permissions to agents. Guardrails (M68) are advice to an agent's own hook, not a permission system.
 
 **Terminal view (M37).** The terminal view reserves one key (Ctrl-] by default). It opens a panel. There is no prefix keymap. Press it twice to send it once. Escape or the same key closes the panel and returns to the live grid. While open, the panel takes the keyboard. Scroll, prompt jumps and find use this client's primary screen history and block commands. The panel lists open asks without focusing their panes. Only picking a declared choice there calls `view.answer`. After a successful answer, the panel shows any remaining asks or returns to the live screen. A key on the live grid never answers an ask.
 
@@ -196,6 +196,62 @@ The font and size stay with the app's preferences, beside the border colors. The
 The prompt style applies to local zsh panes opened after Save. Open panes keep theirs. bash, fish, nushell, elvish, and ssh panes keep their own prompt. When the style is not `shell`, a new local zsh gets `PTYRA_PROMPT`, for example `two-line:path,branch,duration`. The hooks read it and unset it, so a child does not see it. Before the user's `.zshrc`, that shell sets `POWERLEVEL9K_INSTANT_PROMPT` off for itself only, not exported, and does not delete or rewrite `~/.cache/p10k-instant-prompt-*`. After `.zshrc`, the hooks call `prompt_powerlevel9k_teardown` if it exists, then set `PROMPT` and `RPROMPT` in a precmd that runs after every other theme hook and before the 133 marks.
 
 `simple` is the items, then `❯ `, on one line. `two-line` is the items on one line, then `❯ `. Items are two spaces apart. Path is color 4, branch 5, time and duration 8. The arrow is 2, or 1 after a failed command. Time is when the prompt appeared, `%D{%H:%M}`. Duration appears after a command of 3 seconds or more, as `47s`, `2m 47s`, or `1h 2m`. The branch is `git symbolic-ref --quiet --short HEAD`, else `git rev-parse --short HEAD`, with errors hidden and no `git status`. A folder that is not a repository, a detached HEAD, or a missing `git` prints no error in the prompt. The branch and duration go in `psvar` and print with `%Nv`, and the path prints with `%~`, so a folder or branch named with `$(...)`, `%`, or backquotes is shown as text and never run.
+
+### Guardrails (M68)
+
+An agent in a local pane can be stopped before it runs a risky shell command. Guardrails catch mistakes. They do not contain an agent, and they never touch a command a person types. Each rule is set to Block, Ask me or Allow, and is on with its default when nothing is saved.
+
+| Id | Settings label | Default | Matches |
+|---|---|---|---|
+| `disk` | Erase a disk | Block | `mkfs*`, `newfs*`, `diskutil` erase, partition and zero commands, `dd of=` or a redirect to a disk under `/dev` |
+| `delete` | Delete files outside the project folder | Ask me | `rm`, `rmdir`, `unlink`, `shred`, and `find` with `-delete` or `-exec rm`, on a path outside the project, or on the project folder or its `.git` itself |
+| `push` | Force push | Ask me | `git push` with `--force`, `-f`, `--force-with-lease`, `--mirror`, or a `+` refspec |
+| `discard` | Throw away uncommitted work | Ask me | `git reset --hard`, `git clean -f`, `git checkout -f` or `checkout -- <path>`, `git restore` of the working tree, `git switch --discard-changes`, `git stash drop` and `clear` |
+
+- The project folder is the git root of the folder the agent's call names, or that folder when there is no repository.
+- Temporary folders (`$TMPDIR`, `/tmp`, `/private/tmp`) count as inside, but not the temporary folder itself.
+- Symlinks in a path's parent folders are resolved before comparing.
+- A path ptyra cannot work out, such as `rm -rf $DIR`, counts as outside.
+- A command is split at `;`, `&&`, `||`, `|`, `&` and new lines, outside quotes. Each part is checked. A `cd` changes the folder for the parts after it.
+- `sudo`, `env`, `command`, `nohup`, `time`, `xargs`, leading assignments and a full path such as `/bin/rm` are looked through. So are `sh -c`, `bash -c`, `zsh -c`, `eval`, and git's own options such as `-C`.
+- Text that is not run matches nothing: `echo "rm -rf /"`, a commit message that names a command, and the body of a heredoc being written to a file. A heredoc fed to a shell is checked.
+- When several rules match, the strictest setting wins: Block, then Ask me, then Allow.
+
+1. Each agent's `PreToolUse` hook for its shell tool also runs `ptyra hook <agent> guard`.
+2. That sends `agent.guard { token, command, cwd }`, with the pane's `PTYRA_REPORT` token.
+3. The server checks the rules and returns `allow`, `ask` or `deny`, with the rule and a reason.
+4. The hook prints the agent's answer, or nothing for `allow`. Nothing means no opinion: the agent's own permissions still apply, and ptyra never approves anything.
+
+| Setting | Claude Code, Grok | Codex |
+|---|---|---|
+| Block | deny | deny |
+| Ask me | ask | deny |
+| Allow | nothing | nothing |
+
+The reason names ptyra, the rule and where to change it, and tells the agent not to work around it: "ptyra blocked this: Force push. Ask the user to run it or change Settings, Guardrails. Do not try another way." For Codex on Ask me it adds that Codex cannot ask here.
+
+An `ask` appears as the agent's own question. In Claude Code it turns the pane red and, where chat is on, goes to the phone as any permission question does.
+
+If the server is missing, slow (1 s) or returns an error, the hook prints nothing and the command runs. A ptyra problem never stops an agent.
+
+The server logs neither the command nor the decision.
+
+Settings, Guardrails: four rows, each with Block, Ask me and Allow. Under them:
+
+> These catch mistakes. They do not contain an agent: a command inside a script is not seen. Codex cannot ask, so Ask me blocks there. Codex has no guardrails until you trust ptyra's hooks. Grok needs its hooks saved again.
+
+- `guard.get` reads the settings. `guard.set { client, token, guards }` changes them and needs a view's token, as `look.set` does, so a program in a pane gets `Rejected`.
+- They are saved in `{PTYRA_STATE}/guards.json`, mode 0600. The server reads the file only when it starts. A change in the app applies to the next command, with no restart.
+- A missing file means the defaults. A broken file or an unknown value means the default for that rule, never Allow.
+- An agent running as the user can edit that file. The next server start would then use it.
+
+Not checked:
+
+- Scripts, `make` targets, and programs that delete files themselves.
+- Panes started with `ssh`, whose hooks have no ptyra to ask.
+- Claude Code or Codex started by another agent, or by full path, which gets no ptyra hooks.
+- OpenCode.
+- File edits and other tools. Only the shell tool is checked.
 
 ### Selected text (M55)
 
@@ -807,6 +863,7 @@ agent.send            { pane, text, to }                    # extension with age
 agent.decide          { id, allow, to }                     # extension with agent_send only
 agent.event           { token, kind, tool?, text }          # an agent's hook; kind reply, question or alert
 agent.decision        { token, id }                         # null, allow, deny or closed
+agent.guard           { token, command, cwd }               # an agent's hook; allow, ask or deny (M68)
 extension.ask         { pane, prompt, choices: [string] }    # registered extension, labels only
 extension.cancel      { pane, id }                          # only an open ask owned by this extension
 
@@ -824,6 +881,8 @@ view.answer           { client, token, id, choice }
 view.appearance       { client, token, appearance: light|dark }
 look.get
 look.set              { client, token, look }
+guard.get
+guard.set             { client, token, guards }
 view.scroll           { client, rows, line | delta }
 view.select           { client, text? }
 view.copy             { client }
