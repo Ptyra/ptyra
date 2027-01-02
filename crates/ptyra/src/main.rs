@@ -504,7 +504,26 @@ fn leave_agent_session() {
     }
 }
 
+/// macOS starts an app with room for 256 open files, and each pane on screen takes about 9.
+/// Programs in the panes inherit the new limit.
+fn raise_open_files() {
+    // The most macOS has always accepted (`OPEN_MAX`).
+    const ENOUGH: libc::rlim_t = 10240;
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both calls only read or fill this struct, and a failure leaves the limit as it was.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < ENOUGH {
+            limit.rlim_cur = ENOUGH.min(limit.rlim_max);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
+}
+
 fn serve() -> ExitCode {
+    raise_open_files();
     leave_agent_session();
     ptyra::interactive();
     let wake = Arc::new(Wake::default());
