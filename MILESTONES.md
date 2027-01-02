@@ -1396,7 +1396,7 @@ Status: done, verified on macOS on 2027-01-01. Asked for by the user the same da
 
 ## M69 A stopped Claude Code pane turns green
 
-Status: in progress. Asked for by the user on 2027-01-01. PRD section 11, "A stopped Claude Code turn (M69)". Design and plan under docs/superpowers, dated 2027-01-01.
+Status: done, verified on macOS on 2027-01-01, with Escape also tried by the user in the app. Asked for by the user the same day. PRD section 11, "A stopped Claude Code turn (M69)". Design and plan under docs/superpowers, dated 2027-01-01.
 
 - [x] In real Claude Code, No to a question, Escape during a command, and Escape while it writes each make the pane `idle` within 2 s. Claude Code 2.1.358 in panes of a throwaway server, 2027-01-01: 0.5 s, 1.5 s and 0.7 s.
 - [x] In real Claude Code, a queued message after Escape does not leave a working pane `idle`. A normal reply still ends `done`, and background work `background`.
