@@ -507,8 +507,22 @@ struct Unwrapped<'a> {
     directory: Option<&'a Word>,
     /// A program runs it, so its `cd` does not move this shell.
     external: bool,
-    /// Words that rtk joins and gives to a shell.
-    script: Option<&'a [Word]>,
+    /// What rtk gives to a shell.
+    script: Option<String>,
+}
+
+/// The arguments a program gets: no redirections, which the shell keeps.
+fn arguments(words: &[Word]) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        if word.operator {
+            words.next();
+        } else {
+            out.push(word.text.as_str());
+        }
+    }
+    out
 }
 
 fn executable(mut words: &[Word]) -> Unwrapped<'_> {
@@ -610,12 +624,9 @@ fn executable(mut words: &[Word]) -> Unwrapped<'_> {
             while words.first().is_some_and(|w| w.text.starts_with('-')) {
                 words = words.get(1..).unwrap_or_default();
             }
-            if command != "proxy" || words.len() == 1 {
-                out.script = Some(words);
-            }
-            if words.len() == 1 {
-                out.words = words;
-                return out;
+            let arguments = arguments(words);
+            if command != "proxy" || arguments.len() == 1 {
+                out.script = Some(arguments.join(" "));
             }
         }
         if name == "timeout" {
@@ -787,6 +798,21 @@ fn check_parsed(
         } else {
             cwd.as_deref()
         };
+        let script = script.or_else(|| {
+            let (first, args) = words.split_first()?;
+            (basename(&first.text) == "eval").then(|| arguments(args).join(" "))
+        });
+        if let Some(script) = script {
+            found.extend(check_parsed(
+                tokenize(&script, home).unwrap_or_default(),
+                effective_cwd,
+                project,
+                home,
+                temps,
+                depth + 1,
+                &variables,
+            ));
+        }
         let Some(first) = words.first() else { continue };
         let name = basename(&first.text);
         let args = words.get(1..).unwrap_or_default();
@@ -803,23 +829,7 @@ fn check_parsed(
                 found.push(rule);
             }
         }
-        let script = if name == "eval" { Some(args) } else { script };
-        if let Some(script) = script {
-            let script = script
-                .iter()
-                .map(|w| w.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" ");
-            found.extend(check_parsed(
-                tokenize(&script, home).unwrap_or_default(),
-                effective_cwd,
-                project,
-                home,
-                temps,
-                depth + 1,
-                &variables,
-            ));
-        } else if external && matches!(name, "cd" | "pushd" | "popd") {
+        if external && matches!(name, "cd" | "pushd" | "popd") {
             // This shell stays where it is.
         } else if name == "popd" {
             cwd = None;
@@ -1600,6 +1610,15 @@ mod tests {
             ("rtk read proxy", vec![]),
             ("rtk err 'git push --force'", vec![Push]),
             ("rtk err 'A=1 git push --force'", vec![Push]),
+            ("rtk proxy 'git push --force' 2>&1", vec![Push]),
+            ("rtk proxy >log 'git push --force'", vec![Push]),
+            ("rtk err 'A=1; git push --force' 2>&1", vec![Push]),
+            ("rtk err 'git push --force; ls bin/eval'", vec![Push]),
+            ("rtk err 'git push --force' > \"it's\"", vec![Push]),
+            ("echo 'git push --force' | rtk proxy sh", vec![Push]),
+            ("rtk err bash <<< 'git push --force'", vec![Push]),
+            ("rtk err bash <<'E'\ngit push --force\nE\n", vec![Push]),
+            ("rtk err 'git push' 2>&1", vec![]),
             ("rtk err 'git push --force; ls /bin/sh'", vec![Push]),
             ("rtk test 'git reset --hard; ls x/cd'", vec![Discard]),
             ("rtk err 'git push -f; ls /usr/bin/env'", vec![Push]),
