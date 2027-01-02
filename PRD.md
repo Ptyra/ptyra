@@ -213,7 +213,7 @@ An agent in a local pane can be stopped before it runs a risky shell command. Gu
 - Symlinks in a path's parent folders are resolved before comparing.
 - A path ptyra cannot work out, such as `rm -rf $DIR`, counts as outside. It can work out `$HOME`, `$PWD`, `$TMPDIR`, `$(pwd)`, `$(mktemp -d)`, and a variable the same command set to something it can work out.
 - A command is split at `;`, `&&`, `||`, `|`, `&` and new lines, outside quotes. Each part is checked, also inside `if`, loops, `{ }` and `( )`. A `cd` changes the folder for the parts after it, and one inside `( )` only until the closing bracket.
-- `sudo`, `env`, `command`, `exec`, `nohup`, `nice`, `time`, `timeout`, `xargs`, leading assignments and a full path such as `/bin/rm` are looked through. So are `sh -c`, `bash -c`, `zsh -c`, `eval`, and git's own options such as `-C`.
+- `sudo`, `env`, `command`, `exec`, `nohup`, `nice`, `time`, `timeout`, `xargs`, `rtk`, leading assignments and a full path such as `/bin/rm` are looked through. So are `sh -c`, `bash -c`, `zsh -c`, `eval`, and git's own options such as `-C`.
 - Text that is not run matches nothing: `echo "rm -rf /"`, a commit message that names a command, and the body of a heredoc being written to a file. A heredoc fed to a shell is checked.
 - When several rules match, the strictest setting wins: Block, then Ask me, then Allow.
 

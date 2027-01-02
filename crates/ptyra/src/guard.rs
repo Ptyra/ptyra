@@ -535,6 +535,7 @@ fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
                 | "timeout"
                 | "builtin"
                 | "doas"
+                | "rtk"
         ) {
             return (words, piped, directory);
         }
@@ -586,7 +587,13 @@ fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
                 .get(if takes_value { 2.. } else { 1.. })
                 .unwrap_or_default();
         }
-        if name == "timeout" {
+        // rtk shortens output for agents. These of its commands run the one after them.
+        if name == "timeout"
+            || name == "rtk"
+                && words.first().is_some_and(|w| {
+                    matches!(w.text.as_str(), "proxy" | "err" | "test" | "summary")
+                })
+        {
             words = words.get(1..).unwrap_or_default();
         }
     }
@@ -1551,6 +1558,12 @@ mod tests {
             ("rm ../.git/config", vec![Delete]),
             ("rm link", vec![]),
             ("command nohup time env A=1 /bin/rm ~/a", vec![Delete]),
+            ("rtk git push --force origin topic", vec![Push]),
+            ("rtk proxy git restore a", vec![Discard]),
+            ("rtk -v err rm -rf ~/a", vec![Delete]),
+            ("rtk git push origin topic", vec![]),
+            ("rtk proxy git status", vec![]),
+            ("rtk read proxy", vec![]),
             ("sudo -u root rm ~/a", vec![Delete]),
             ("A=1 rm ~/a", vec![Delete]),
             ("eval 'git push -f'", vec![Push]),
