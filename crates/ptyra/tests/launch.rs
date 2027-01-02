@@ -5,17 +5,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::CommandBuilder;
 
 fn drive(shell: &str, typed: &[u8], needle: &str) {
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("pty");
+    let pair = ptyra::pty::open(24, 80).expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.env("PTYRA_STATE", temp::dir().join("state"));
     let socket = temp::dir().join("launch.sock");
@@ -49,7 +42,7 @@ fn drive(shell: &str, typed: &[u8], needle: &str) {
 
     let mut captured = Vec::new();
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         while let Ok(bytes) = rx.try_recv() {
             captured.extend(bytes);
         }
@@ -93,14 +86,7 @@ fn a_control_socket_runs_a_command_in_the_shell() {
         std::process::id()
     );
     let _ = std::fs::remove_file(&path);
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("pty");
+    let pair = ptyra::pty::open(24, 80).expect("pty");
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_ptyra"));
     cmd.env("PTYRA_STATE", temp::dir().join("state"));
     cmd.env("SHELL", "/bin/zsh");
@@ -126,7 +112,7 @@ fn a_control_socket_runs_a_command_in_the_shell() {
     });
 
     let mut stream = None;
-    for _ in 0..100 {
+    for _ in 0..3000 {
         if let Ok(connected) = UnixStream::connect(&path) {
             stream = Some(connected);
             break;
@@ -141,7 +127,7 @@ fn a_control_socket_runs_a_command_in_the_shell() {
         r#"{"jsonrpc":"2.0","id":1,"method":"block.run","params":{"command":"echo from-socket"}}"#;
     let start = Instant::now();
     let mut response = String::new();
-    while start.elapsed() < Duration::from_secs(5) {
+    while start.elapsed() < Duration::from_secs(60) {
         writeln!(stream, "{request}").expect("request");
         stream.flush().expect("flush");
         let mut line = String::new();

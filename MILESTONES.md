@@ -1380,6 +1380,20 @@ Proof (2026-12-30). The user's first try in the Mac app said Copy failed, becaus
 - [x] Both buttons work in the installed desktop app and in the browser terminal.
 - [x] Formatting, clippy, web tests and TypeScript pass.
 
+## M68 Guardrails
+
+Status: done, verified on macOS on 2027-01-01. Asked for by the user the same day. PRD section 7, "Guardrails (M68)". Design and plan under docs/superpowers, dated 2027-01-01.
+
+- [x] Each rule's matches and near misses, in a table of commands, including quoted text, heredocs, `cd`, `sudo`, `bash -c`, git options, symlinks and unknown paths.
+- [x] Real Claude Code, Codex and Grok with prompts skipped are stopped from a force push to a throwaway local repository, and the same push goes through on Allow. Run on 2027-01-01. Claude Code and Codex by script. Grok was stopped by script, and by the user in the app, where its push on Allow went through after gstack's own question.
+- [x] Ask me shows a question on screen in real Claude Code and Grok with prompts skipped. Yes runs that command and No does not. Claude Code's also reaches a paired chat. Run on 2027-01-01. Grok by script on a real terminal. Claude Code by the user in the app, on screen with No and then Yes, and from Telegram with Yes.
+- [x] Codex never receives `ask`.
+- [x] A force push typed by a person in the same pane is not touched.
+- [x] A program in a pane cannot change a setting over the command bus. A change in the app applies to the next command.
+- [x] With the server stopped, or a broken reply, the command runs.
+- [x] No command text is in a log or state file because of a guardrail.
+- [x] The check adds under 50 ms to a command at p99 on the M35 reference machine. 200 runs each on an Apple M1 on 2027-01-01, load average 10: 25.2 ms for a force push, 18.9 ms for `git status`.
+
 ## Complaint record
 
 Source: [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md). Each row is the complaint people cite when they leave or stay, and the check that carries it. A closed milestone already holds the part that was proved. The rest is an open check above.

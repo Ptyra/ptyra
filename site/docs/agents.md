@@ -94,6 +94,42 @@ ptyra hooks grok > ~/.grok/hooks/ptyra.json
 
 The pane shows **Needs you** when Grok asks permission or asks you a question. If you turned on Grok's `shared_daemon` setting or use `--leader`, start Grok with `--no-leader`, because a shared process cannot tell panes apart.
 
+## Guardrails
+
+Coming in the next release.
+
+Guardrails check shell commands from Claude Code, Codex and Grok in local panes, even when you skip the agent's own permission prompts. They catch mistakes. They do not contain an agent that is trying to get around them. Commands you type yourself are never touched.
+
+Open **Settings**, then **Guardrails**, to change these four rules. Changes apply to the next command, with no restart.
+
+| Rule | Default |
+|---|---|
+| Erase a disk | Block |
+| Delete files outside the project folder | Ask me |
+| Force push | Ask me |
+| Throw away uncommitted work | Ask me |
+
+**Block** stops the command. **Ask me** asks you in Claude Code or Grok: Yes runs it, No stops it. Codex cannot ask, so **Ask me** blocks there. **Allow** lets the agent's own permissions decide; it does not approve the command for you. If several rules match, the strictest wins: Block, then Ask me, then Allow.
+
+The delete rule also covers deleting the project folder itself or its `.git` folder. The project folder is the Git repository's root, or the folder the agent is working in when there is no repository. Your home folder never counts as a project. With the default setting, an agent started in your home folder is asked before it deletes anything there. Deleting files inside temporary folders never asks, but deleting a temporary folder itself can. A path ptyra cannot work out counts as outside the project.
+
+After updating:
+
+- Claude Code gets guardrails in panes opened after the update. Open a new pane and type `claude`.
+- Codex asks you again about ptyra's hooks. Accept that question to turn guardrails on. Until you do, Codex has no guardrails.
+- Grok needs its hooks saved again. Repeat the steps under [Grok](#grok), then restart it.
+
+These are the limits:
+
+- Commands inside scripts and `make` targets are not checked. Neither are programs that delete files themselves.
+- A command ptyra cannot read runs unchecked. This includes commands over 64 KB, commands nested too deeply, and commands with an unclosed quote.
+- Guardrails do not work in panes started with `ssh`.
+- Claude Code or Codex started by another agent, or by full path, gets no guardrails.
+- OpenCode has no guardrails.
+- File edits and other tools are not checked. Only shell commands are checked.
+- If ptyra's server is unavailable, takes too long to answer, or returns an error, the command runs unchecked.
+- An agent running as you could edit ptyra's settings file. Those changes would apply when the server next starts.
+
 ## Other agents
 
 Any agent with hooks can report with the `ptyra report` command:

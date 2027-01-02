@@ -29,6 +29,7 @@ fn main() {
             "cancel",
             "borders",
             "look",
+            "guards",
             "iterm_colors",
             "extensions",
             "extension",

@@ -67,6 +67,7 @@ export function createTauriSource(): PtyraSource {
     cancel: id => invoke("cancel", { id }),
     complete: chat => invoke("complete", { chat }),
     borders: (save) => invoke("borders", { save: save ?? null }),
+    guards: (save) => invoke("guards", { save: save ?? null }),
     look: (save) => invoke("look", { save: save ?? null }),
     itermColors: () => invoke("iterm_colors"),
     subscribe(listener: Listener) {

@@ -30,6 +30,7 @@
     "allow-cancel",
     "allow-borders",
     "allow-look",
+    "allow-guards",
     "allow-iterm-colors",
     "allow-extensions",
     "allow-extension",
