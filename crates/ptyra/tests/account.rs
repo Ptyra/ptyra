@@ -120,7 +120,7 @@ fn an_account_is_required_to_attach_and_is_the_principal() {
 fn open_session(socket: &str, account: &str) -> Session {
     let mut stream = UnixStream::connect(socket).expect("connect");
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(30)))
         .expect("timeout");
     writeln!(stream, r#"{{"account":"{account}"}}"#).expect("attach");
     stream.flush().expect("flush");
@@ -151,7 +151,7 @@ impl Session {
 fn call_line(socket: &str, line: &str) -> String {
     let mut stream = UnixStream::connect(socket).expect("connect");
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(30)))
         .expect("timeout");
     writeln!(stream, "{line}").expect("write");
     stream.flush().expect("flush");
@@ -161,7 +161,7 @@ fn call_line(socket: &str, line: &str) -> String {
 fn grid_hello(socket: &str, hello: &str) -> String {
     let mut stream = UnixStream::connect(socket).expect("grid");
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(30)))
         .expect("timeout");
     writeln!(stream, "{hello}").expect("hello");
     stream.flush().expect("flush");

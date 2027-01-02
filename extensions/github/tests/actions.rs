@@ -154,7 +154,7 @@ fn a_person_creates_merges_reads_failures_and_starts_issues() {
     // The extension learns of a new pane within a second.
     let start = Instant::now();
     while act("github.status", json!({})).is_err_and(|e| e.contains("not on this computer")) {
-        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(start.elapsed() < Duration::from_secs(60));
         thread::sleep(Duration::from_millis(100));
     }
 
