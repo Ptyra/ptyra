@@ -1385,7 +1385,7 @@ Proof (2026-12-30). The user's first try in the Mac app said Copy failed, becaus
 Status: in progress. Asked for by the user on 2027-01-01. PRD section 7, "Guardrails (M68)". Design and plan under docs/superpowers, dated 2027-01-01.
 
 - [x] Each rule's matches and near misses, in a table of commands, including quoted text, heredocs, `cd`, `sudo`, `bash -c`, git options, symlinks and unknown paths.
-- [ ] Real Claude Code, Codex and Grok with prompts skipped are stopped from a force push to a throwaway local repository, and the same push goes through on Allow.
+- [x] Real Claude Code, Codex and Grok with prompts skipped are stopped from a force push to a throwaway local repository, and the same push goes through on Allow. Run on 2027-01-01. Claude Code and Codex by script. Grok was stopped by script, and by the user in the app, where its push on Allow went through after gstack's own question.
 - [ ] Ask me shows a question on screen in real Claude Code and Grok with prompts skipped. Yes runs that command and No does not. Claude Code's also reaches a paired chat.
 - [x] Codex never receives `ask`.
 - [x] A force push typed by a person in the same pane is not touched.
