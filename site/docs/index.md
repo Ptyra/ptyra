@@ -86,7 +86,13 @@ open target/release/bundle/macos/ptyra.app
 
 Linux packages are written under `target/release/bundle/deb` and `target/release/bundle/appimage`.
 
-[Guardrails](agents.html#guardrails) catch risky shell commands from Claude Code, Codex and Grok. Change the four rules in **Settings**, **Guardrails**. Coming in the next release.
+## New in 0.1.8
+
+ptyra 0.1.7 offers this version when it opens.
+
+- [Guardrails](agents.html#guardrails) block or ask before Claude Code, Codex or Grok runs a risky shell command. Change the four rules in **Settings**, **Guardrails**. If you use Grok, [save its hooks again](agents.html#grok) first.
+- A Claude Code pane turns green when you [stop Claude](agents.html#claude-code) with No or Escape.
+- Room for many more panes, and one pane that fails to open no longer closes the others.
 
 ## New in 0.1.7
 

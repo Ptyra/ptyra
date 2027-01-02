@@ -52,7 +52,7 @@ It prints a `hooks` object for Claude Code's settings. Merge it into `~/.claude/
 
 Claude Code reports `idle` when a session starts, `working` when you submit a prompt and around each tool call, `blocked` when it asks permission, and `clear` when the session ends. It does not report your answer, so ptyra drops `blocked` as soon as you answer. The pane turns busy and shows only the agent's name until the next report.
 
-Coming in the next release. A Claude Code pane turns green when you answer No or press Escape. Escape before Claude has produced anything leaves no session entry, so the pane keeps its state until the next message. This does not work in ssh panes.
+A Claude Code pane turns green when you answer No or press Escape. Escape before Claude has produced anything leaves no session entry, so the pane keeps its state until the next message. This does not work in ssh panes.
 
 When Claude replies, it reports `background` if it lists unfinished tasks and `done` otherwise. A dev server left running keeps the pane busy, but you still get a notification for the reply if you are looking elsewhere. When a task ends, Claude starts another turn on its own. Scheduled prompts do not count as running tasks.
 
@@ -97,8 +97,6 @@ ptyra hooks grok > ~/.grok/hooks/ptyra.json
 The pane shows **Needs you** when Grok asks permission or asks you a question. If you turned on Grok's `shared_daemon` setting or use `--leader`, start Grok with `--no-leader`, because a shared process cannot tell panes apart.
 
 ## Guardrails
-
-Coming in the next release.
 
 Guardrails check shell commands from Claude Code, Codex and Grok in local panes, even when you skip the agent's own permission prompts. They catch mistakes. They do not contain an agent that is trying to get around them. Commands you type yourself are never touched.
 

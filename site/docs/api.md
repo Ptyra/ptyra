@@ -237,7 +237,7 @@ A refused request never writes anything to the pane.
 | `ask.list` | | Open questions |
 | `events.subscribe` | `filter`, `since?` | Read events after a cursor |
 | `model.complete` | `prompt` or `chat` | Ask the configured model. The reply never reaches a pane |
-| `guard.get`, `guard.set` | None for `get`; `client`, `token`, `guards` for `set` | Read or change [guardrails](agents.html#guardrails). Changes need a view's token. Coming in the next release. |
+| `guard.get`, `guard.set` | None for `get`; `client`, `token`, `guards` for `set` | Read or change [guardrails](agents.html#guardrails). Changes need a view's token. |
 | `look.get` | | The saved terminal colors and prompt style |
 | `look.set` | `client`, `token`, `look` | Save the look. Needs a view's token. A bad look is `Invalid look` and changes nothing |
 | `pane.remote` | `pane`, `to`, `client`, `token` | Pick the [chat](telegram.html) a pane talks to: `telegram`, `slack/<team id>`, or `null` for off. Needs a view's token |

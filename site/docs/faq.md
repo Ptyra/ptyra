@@ -38,7 +38,7 @@ Both keep shells running after you disconnect and both split panes. ptyra adds w
 
 ## Can ptyra stop risky agent commands?
 
-[Guardrails](agents.html#guardrails) can block or ask before risky shell commands from Claude Code, Codex and Grok. They catch mistakes, not an agent trying to get around them. Coming in the next release.
+[Guardrails](agents.html#guardrails) can block or ask before risky shell commands from Claude Code, Codex and Grok. They catch mistakes, not an agent trying to get around them.
 
 ## Can an agent approve its own permission prompts through ptyra?
 
