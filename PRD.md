@@ -668,6 +668,14 @@ An agent can end its reply while work it started still runs, such as a shell com
 
 A `background` pane is drawn busy and its label says "background". Becoming `background` is still a new reply, so it goes in the `notifications` stream and counts on the Dock badge until the pane is viewed, exactly as `done` does. That is on purpose: a dev server left running keeps the pane busy, and its replies must not be missed. ptyra does not guess which commands will end. Scheduled prompts are not running work and do not count. Only a reported agent has this state. An occupant does not, and Codex, OpenCode, and Grok keep reporting `done`.
 
+### A stopped Claude Code turn (M69)
+
+Claude Code runs no hook when a person answers No to its question or stops it with Escape. Its session record gets a line for both at once. So its `UserPromptSubmit` hook also runs `$PTYRA_HOOK hook claude watch`, which starts a helper in the background and returns. The helper reads what is added to the record named by the event's `transcript_path`, four times a second, and reports `idle` with the pane's token when a turn was stopped.
+
+A turn was stopped when a `user` entry of the session itself, not of a subagent, has a list as its content whose first text starts with `[Request interrupted by user`, and no later `user` or `assistant` entry has followed by the next read. The same words in a reply, in a command's output, or in a typed message change nothing. The helper ends when it has reported, when the record shows the end of a turn, or when Claude Code exits. It logs and sends nothing from the record.
+
+Escape before Claude Code has produced anything leaves no line, so the pane keeps its state until the next message. An ssh pane has no helper. If the record's format changes, the pane keeps its state.
+
 ### Claude Code and Codex connect by themselves (M57)
 
 Each integrated shell the server starts, and the zsh or bash of an ssh it starts, defines a `claude` function that runs the user's own `claude` with `--settings` and the configuration `ptyra hooks claude` prints, followed by the user's arguments. The configuration is in the environment as `PTYRA_CLAUDE_SETTINGS`. Claude Code adds it to the user's settings, and to a `--settings` the user passes, for that run only. No settings file is read or written. A `claude` function the user's own zsh, bash, or fish config defines is left alone, and `command claude` skips ptyra's. In zsh and bash the function adds nothing when Claude Code itself runs `claude`, so a nested run does not report over the outer one. A server that was itself started from inside Claude Code drops that session's variables (`CLAUDECODE`, `CLAUDE_CODE_*`, and the few beside them), so its panes start clean and their `claude` still connects.

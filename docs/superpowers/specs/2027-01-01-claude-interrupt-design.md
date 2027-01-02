@@ -1,6 +1,6 @@
 # A stopped Claude Code pane turns green
 
-Asked for by the user on 2027-01-01. Would be M69.
+Asked for by the user on 2027-01-01. This is M69.
 
 ## Why
 
@@ -35,7 +35,7 @@ The `idle_prompt` notice did not come after No or Esc, and came about 60 s after
 - Only a `user` entry whose own text starts with `[Request interrupted by user` counts. The same words in a reply, a command's output or a longer message change nothing.
 - If a newer user message follows the line, it reports nothing, because Claude is already working again.
 - It reports `idle` the way every hook does, with the pane's token. Green, no notification: the person just did this.
-- It ends when it has reported, when the turn ends, when a newer turn's helper starts, or when Claude exits. It never outlives Claude.
+- It ends when it has reported, when a turn ends, or when Claude exits. It never outlives Claude. After an early Esc its turn has no end, so it stays until the next turn ends. Two helpers at once are harmless: both report the same thing.
 - It writes nothing else, sends nothing anywhere, and logs no text from the record.
 
 ## Limits
