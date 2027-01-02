@@ -498,9 +498,21 @@ fn assignment(word: &str) -> bool {
     })
 }
 
-fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
-    let mut directory = None;
-    let mut piped = false;
+/// A command without the programs, such as `sudo`, that run it.
+#[derive(Default)]
+struct Unwrapped<'a> {
+    words: &'a [Word],
+    /// `xargs` adds arguments from its input.
+    piped: bool,
+    directory: Option<&'a Word>,
+    /// A program runs it, so its `cd` does not move this shell.
+    external: bool,
+    /// Words that rtk joins and gives to a shell.
+    script: Option<&'a [Word]>,
+}
+
+fn executable(mut words: &[Word]) -> Unwrapped<'_> {
+    let mut out = Unwrapped::default();
     loop {
         while let Some(word) = words.first() {
             if word.operator {
@@ -512,7 +524,8 @@ fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
             }
         }
         let Some(first) = words.first() else {
-            return (words, piped, directory);
+            out.words = words;
+            return out;
         };
         let name = basename(&first.text);
         if matches!(
@@ -537,9 +550,11 @@ fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
                 | "doas"
                 | "rtk"
         ) {
-            return (words, piped, directory);
+            out.words = words;
+            return out;
         }
-        piped |= name == "xargs";
+        out.piped |= name == "xargs";
+        out.external |= !matches!(name, "command" | "builtin" | "exec" | "time");
         words = words.get(1..).unwrap_or_default();
         while let Some(option) = words.first() {
             if !option.text.starts_with('-') {
@@ -578,26 +593,29 @@ fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
                 if matches!(option.text.as_str(), "-C" | "--chdir") && name == "env"
                     || matches!(option.text.as_str(), "-D" | "--chdir") && name == "sudo"
                 {
-                    directory = words.get(1);
+                    out.directory = words.get(1);
                 } else if option.text.starts_with("--chdir=") {
-                    directory = Some(option);
+                    out.directory = Some(option);
                 }
             }
             words = words
                 .get(if takes_value { 2.. } else { 1.. })
                 .unwrap_or_default();
         }
-        // rtk shortens output for agents. These of its commands run what follows them.
-        let runs = |w: &Word| {
-            matches!(
-                w.text.as_str(),
-                "proxy" | "err" | "test" | "summary" | "run"
-            )
-        };
-        if name == "rtk" && words.first().is_some_and(runs) {
+        // rtk shortens output for agents. These of its commands run what follows them, and
+        // all but `proxy` through a shell. `proxy` splits a single argument into words.
+        let command = words.first().map_or("", |w| w.text.as_str());
+        if name == "rtk" && matches!(command, "proxy" | "err" | "test" | "summary" | "run") {
             words = words.get(1..).unwrap_or_default();
             while words.first().is_some_and(|w| w.text.starts_with('-')) {
                 words = words.get(1..).unwrap_or_default();
+            }
+            if command != "proxy" || words.len() == 1 {
+                out.script = Some(words);
+            }
+            if words.len() == 1 {
+                out.words = words;
+                return out;
             }
         }
         if name == "timeout" {
@@ -746,7 +764,13 @@ fn check_parsed(
                     .collect::<Vec<_>>()
             })
             .collect();
-        let (words, piped, directory) = executable(&simple.words);
+        let Unwrapped {
+            words,
+            piped,
+            directory,
+            external,
+            script,
+        } = executable(&simple.words);
         let command_cwd = directory.and_then(|w| {
             if w.unknown {
                 return None;
@@ -766,8 +790,6 @@ fn check_parsed(
         let Some(first) = words.first() else { continue };
         let name = basename(&first.text);
         let args = words.get(1..).unwrap_or_default();
-        let wrappers = &simple.words[..simple.words.len() - words.len()];
-        let through = |names: &[&str]| wrappers.iter().any(|w| names.contains(&basename(&w.text)));
         for (rule, matched) in [
             (Rule::Disk, disk(words) || disk(&simple.words)),
             (
@@ -781,12 +803,24 @@ fn check_parsed(
                 found.push(rule);
             }
         }
-        if matches!(name, "cd" | "pushd" | "popd")
-            && through(&[
-                "sudo", "doas", "env", "nohup", "nice", "timeout", "xargs", "rtk",
-            ])
-        {
-            // A program of its own: this shell stays where it is.
+        let script = if name == "eval" { Some(args) } else { script };
+        if let Some(script) = script {
+            let script = script
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            found.extend(check_parsed(
+                tokenize(&script, home).unwrap_or_default(),
+                effective_cwd,
+                project,
+                home,
+                temps,
+                depth + 1,
+                &variables,
+            ));
+        } else if external && matches!(name, "cd" | "pushd" | "popd") {
+            // This shell stays where it is.
         } else if name == "popd" {
             cwd = None;
         } else if matches!(name, "cd" | "pushd") {
@@ -834,21 +868,6 @@ fn check_parsed(
                     &variables,
                 ));
             }
-        } else if name == "eval" || first.text.contains(char::is_whitespace) && through(&["rtk"]) {
-            let script = if name == "eval" { args } else { words }
-                .iter()
-                .map(|w| w.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" ");
-            found.extend(check_parsed(
-                tokenize(&script, home).unwrap_or_default(),
-                effective_cwd,
-                project,
-                home,
-                temps,
-                depth + 1,
-                &variables,
-            ));
         }
         pipe_input.clear();
         if simple.pipe {
@@ -1580,6 +1599,15 @@ mod tests {
             ("rtk proxy git status", vec![]),
             ("rtk read proxy", vec![]),
             ("rtk err 'git push --force'", vec![Push]),
+            ("rtk err 'A=1 git push --force'", vec![Push]),
+            ("rtk err 'git push --force; ls /bin/sh'", vec![Push]),
+            ("rtk test 'git reset --hard; ls x/cd'", vec![Discard]),
+            ("rtk err 'git push -f; ls /usr/bin/env'", vec![Push]),
+            ("rtk err git 'push --force'", vec![Push]),
+            ("rtk err 'true;git' push --force", vec![Push]),
+            ("rtk proxy echo 'a; git push --force'", vec![]),
+            ("A=/usr/bin/env cd /; rm etc/hosts", vec![Delete]),
+            (">/tmp/env cd /; rm etc/hosts", vec![Delete]),
             ("rtk test 'cd /; rm etc/hosts'", vec![Delete]),
             ("rtk run -c 'git reset --hard'", vec![Discard]),
             ("rtk run git reset --hard", vec![Discard]),
