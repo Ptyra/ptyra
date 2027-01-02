@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
@@ -94,14 +95,22 @@ fn report_cli(args: Vec<String>) -> ExitCode {
     if token.is_empty() || args.len() < 2 {
         return ExitCode::SUCCESS;
     }
+    write_report(&token, &args[0], &args[1]);
+    ExitCode::SUCCESS
+}
+
+fn write_report(token: &str, name: &str, state: &str) {
     // An agent's hook has no controlling terminal: write to the pane's terminal by path.
     let path = env::var("PTYRA_TTY").unwrap_or_else(|_| "/dev/tty".to_string());
-    let Ok(mut tty) = fs::OpenOptions::new().write(true).open(path) else {
-        return ExitCode::SUCCESS;
+    let Ok(mut tty) = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(path)
+    else {
+        return;
     };
-    let seq = format!("\x1b]7701;{};{};{}\x07", token, args[0], args[1]);
+    let seq = format!("\x1b]7701;{token};{name};{state}\x07");
     let _ = tty.write_all(seq.as_bytes());
-    ExitCode::SUCCESS
 }
 
 /// Reads one agent event and, for a Claude Code question, waits for a chat decision.
@@ -109,6 +118,10 @@ fn report_cli(args: Vec<String>) -> ExitCode {
 fn hook_cli(args: Vec<String>) -> ExitCode {
     let agent = args.first().map(String::as_str).unwrap_or("");
     let kind = args.get(1).map(String::as_str).unwrap_or("");
+    if agent == "claude" && matches!(kind, "watch" | "watching") {
+        hook_stopped(&args);
+        return ExitCode::SUCCESS;
+    }
     if !matches!(agent, "claude" | "codex" | "grok")
         || !matches!(kind, "reply" | "question" | "alert" | "guard")
     {
@@ -215,6 +228,113 @@ fn hook_cli(args: Vec<String>) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+fn hook_stopped(args: &[String]) {
+    let token = env::var("PTYRA_REPORT").unwrap_or_default();
+    let tty = env::var("PTYRA_TTY").unwrap_or_default();
+    let Some(pid) = args
+        .get(2)
+        .and_then(|pid| pid.parse::<i32>().ok())
+        .filter(|pid| *pid > 1)
+    else {
+        return;
+    };
+    if token.is_empty() || tty.is_empty() {
+        return;
+    }
+    if args[1] == "watch" {
+        let mut input = String::new();
+        if io::stdin().read_to_string(&mut input).is_err() {
+            return;
+        }
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(&input) else {
+            return;
+        };
+        let Some(path) = event["transcript_path"]
+            .as_str()
+            .map(Path::new)
+            .filter(|path| path.is_absolute())
+        else {
+            return;
+        };
+        let length = match fs::metadata(path) {
+            Ok(meta) => meta.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+            Err(_) => return,
+        };
+        let Ok(exe) = env::current_exe() else { return };
+        let _ = Command::new(exe)
+            .args(["hook", "claude", "watching", &pid.to_string()])
+            .arg(path)
+            .arg(length.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn();
+        return;
+    }
+    let Some(path) = args.get(3).map(Path::new).filter(|path| path.is_absolute()) else {
+        return;
+    };
+    let Some(mut offset) = args.get(4).and_then(|length| length.parse::<u64>().ok()) else {
+        return;
+    };
+    let mut stopped = false;
+    loop {
+        thread::sleep(Duration::from_millis(250));
+        if unsafe { libc::kill(pid, 0) } == -1
+            && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+        {
+            return;
+        }
+        let file = match fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => return,
+        };
+        let Ok(meta) = file.metadata() else { return };
+        if meta.len() < offset {
+            offset = 0;
+            stopped = false;
+        }
+        let mut was_stopped = stopped;
+        let mut reader = BufReader::new(file);
+        if reader.seek(SeekFrom::Start(offset)).is_err() {
+            return;
+        }
+        let mut line = Vec::new();
+        let mut partial = false;
+        loop {
+            line.clear();
+            match reader.read_until(b'\n', &mut line) {
+                Ok(0) => break,
+                Ok(_) if line.last() != Some(&b'\n') => {
+                    partial = true;
+                    break;
+                }
+                Ok(length) => offset += length as u64,
+                Err(_) => return,
+            }
+            match std::str::from_utf8(&line)
+                .map(ptyra::stopped::entry)
+                .unwrap_or(ptyra::stopped::Entry::Ignored)
+            {
+                ptyra::stopped::Entry::Stopped => stopped = true,
+                ptyra::stopped::Entry::Other => {
+                    stopped = false;
+                    was_stopped = false;
+                }
+                ptyra::stopped::Entry::Ended => return,
+                ptyra::stopped::Entry::Ignored => {}
+            }
+        }
+        if was_stopped && stopped && !partial {
+            write_report(&token, "claude", "idle");
+            return;
+        }
+    }
 }
 
 fn hook_guard(agent: &str, socket: &str, event: &serde_json::Value) {

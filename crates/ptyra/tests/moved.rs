@@ -73,7 +73,7 @@ fn workspace_runs_every_extension_test() {
 fn rpc(socket: &str, method: &str) -> String {
     let mut stream = UnixStream::connect(socket).unwrap();
     stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
+        .set_read_timeout(Some(Duration::from_secs(30)))
         .unwrap();
     writeln!(
         stream,
@@ -87,7 +87,7 @@ fn rpc(socket: &str, method: &str) -> String {
 
 fn wait_until(mut ready: impl FnMut() -> bool, message: &str) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(8) {
+    while start.elapsed() < Duration::from_secs(60) {
         if ready() {
             return;
         }

@@ -1394,6 +1394,16 @@ Status: done, verified on macOS on 2027-01-01. Asked for by the user the same da
 - [x] No command text is in a log or state file because of a guardrail.
 - [x] The check adds under 50 ms to a command at p99 on the M35 reference machine. 200 runs each on an Apple M1 on 2027-01-01, load average 10: 25.2 ms for a force push, 18.9 ms for `git status`.
 
+## M69 A stopped Claude Code pane turns green
+
+Status: done, verified on macOS on 2027-01-01, with Escape also tried by the user in the app. Asked for by the user the same day. PRD section 11, "A stopped Claude Code turn (M69)". Design and plan under docs/superpowers, dated 2027-01-01.
+
+- [x] In real Claude Code, No to a question, Escape during a command, and Escape while it writes each make the pane `idle` within 2 s. Claude Code 2.1.358 in panes of a throwaway server, 2027-01-01: 0.5 s, 1.5 s and 0.7 s.
+- [x] In real Claude Code, a queued message after Escape does not leave a working pane `idle`. A normal reply still ends `done`, and background work `background`.
+- [x] The words in a reply, in command output, in a typed message, or in a subagent's entry change nothing.
+- [x] No helper is left after a turn ends, after Claude Code exits, or after it is killed.
+- [x] The prompt hook returns within 50 ms at p99 on the M35 reference machine. 200 runs on 2027-01-01, load average 10: median 12.9 ms, p99 43.3 ms.
+
 ## Complaint record
 
 Source: [reports/Tmux Warp Herdr complaints.md](reports/Tmux%20Warp%20Herdr%20complaints.md). Each row is the complaint people cite when they leave or stay, and the check that carries it. A closed milestone already holds the part that was proved. The rest is an open check above.

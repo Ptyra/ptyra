@@ -632,6 +632,15 @@ fn hooks_print_portable_config() {
         "{text}"
     );
     let config: serde_json::Value = serde_json::from_str(&text).expect("claude json");
+    let prompt = &config["hooks"]["UserPromptSubmit"][0]["hooks"];
+    assert!(prompt[0]["command"]
+        .as_str()
+        .unwrap()
+        .contains("claude;working"));
+    assert_eq!(
+        prompt[1]["command"],
+        "[ -n \"$PTYRA_HOOK\" ] && \"$PTYRA_HOOK\" hook claude watch \"$PPID\" || true"
+    );
     let stop = config["hooks"]["Stop"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
