@@ -1382,11 +1382,11 @@ Proof (2026-12-30). The user's first try in the Mac app said Copy failed, becaus
 
 ## M68 Guardrails
 
-Status: in progress. Asked for by the user on 2027-01-01. PRD section 7, "Guardrails (M68)". Design and plan under docs/superpowers, dated 2027-01-01.
+Status: done, verified on macOS on 2027-01-01. Asked for by the user the same day. PRD section 7, "Guardrails (M68)". Design and plan under docs/superpowers, dated 2027-01-01.
 
 - [x] Each rule's matches and near misses, in a table of commands, including quoted text, heredocs, `cd`, `sudo`, `bash -c`, git options, symlinks and unknown paths.
 - [x] Real Claude Code, Codex and Grok with prompts skipped are stopped from a force push to a throwaway local repository, and the same push goes through on Allow. Run on 2027-01-01. Claude Code and Codex by script. Grok was stopped by script, and by the user in the app, where its push on Allow went through after gstack's own question.
-- [ ] Ask me shows a question on screen in real Claude Code and Grok with prompts skipped. Yes runs that command and No does not. Claude Code's also reaches a paired chat.
+- [x] Ask me shows a question on screen in real Claude Code and Grok with prompts skipped. Yes runs that command and No does not. Claude Code's also reaches a paired chat. Run on 2027-01-01. Grok by script on a real terminal. Claude Code by the user in the app, on screen with No and then Yes, and from Telegram with Yes.
 - [x] Codex never receives `ask`.
 - [x] A force push typed by a person in the same pane is not touched.
 - [x] A program in a pane cannot change a setting over the command bus. A change in the app applies to the next command.
