@@ -587,13 +587,20 @@ fn executable(mut words: &[Word]) -> (&[Word], bool, Option<&Word>) {
                 .get(if takes_value { 2.. } else { 1.. })
                 .unwrap_or_default();
         }
-        // rtk shortens output for agents. These of its commands run the one after them.
-        if name == "timeout"
-            || name == "rtk"
-                && words.first().is_some_and(|w| {
-                    matches!(w.text.as_str(), "proxy" | "err" | "test" | "summary")
-                })
-        {
+        // rtk shortens output for agents. These of its commands run what follows them.
+        let runs = |w: &Word| {
+            matches!(
+                w.text.as_str(),
+                "proxy" | "err" | "test" | "summary" | "run"
+            )
+        };
+        if name == "rtk" && words.first().is_some_and(runs) {
+            words = words.get(1..).unwrap_or_default();
+            while words.first().is_some_and(|w| w.text.starts_with('-')) {
+                words = words.get(1..).unwrap_or_default();
+            }
+        }
+        if name == "timeout" {
             words = words.get(1..).unwrap_or_default();
         }
     }
@@ -759,6 +766,8 @@ fn check_parsed(
         let Some(first) = words.first() else { continue };
         let name = basename(&first.text);
         let args = words.get(1..).unwrap_or_default();
+        let wrappers = &simple.words[..simple.words.len() - words.len()];
+        let through = |names: &[&str]| wrappers.iter().any(|w| names.contains(&basename(&w.text)));
         for (rule, matched) in [
             (Rule::Disk, disk(words) || disk(&simple.words)),
             (
@@ -772,7 +781,13 @@ fn check_parsed(
                 found.push(rule);
             }
         }
-        if name == "popd" {
+        if matches!(name, "cd" | "pushd" | "popd")
+            && through(&[
+                "sudo", "doas", "env", "nohup", "nice", "timeout", "xargs", "rtk",
+            ])
+        {
+            // A program of its own: this shell stays where it is.
+        } else if name == "popd" {
             cwd = None;
         } else if matches!(name, "cd" | "pushd") {
             if let Some(target) = args.iter().find(|w| !w.text.starts_with('-')) {
@@ -819,8 +834,8 @@ fn check_parsed(
                     &variables,
                 ));
             }
-        } else if name == "eval" {
-            let script = args
+        } else if name == "eval" || first.text.contains(char::is_whitespace) && through(&["rtk"]) {
+            let script = if name == "eval" { args } else { words }
                 .iter()
                 .map(|w| w.text.as_str())
                 .collect::<Vec<_>>()
@@ -1564,6 +1579,16 @@ mod tests {
             ("rtk git push origin topic", vec![]),
             ("rtk proxy git status", vec![]),
             ("rtk read proxy", vec![]),
+            ("rtk err 'git push --force'", vec![Push]),
+            ("rtk test 'cd /; rm etc/hosts'", vec![Delete]),
+            ("rtk run -c 'git reset --hard'", vec![Discard]),
+            ("rtk run git reset --hard", vec![Discard]),
+            ("rtk proxy 'git restore a'", vec![Discard]),
+            ("rtk err 'echo \"git push --force\"'", vec![]),
+            ("rtk git commit -m 'git push --force'", vec![]),
+            ("sudo cd web/dist; rm ../../../a", vec![Delete]),
+            ("rtk cd /; rm web/dist", vec![]),
+            ("command cd /; rm etc/hosts", vec![Delete]),
             ("sudo -u root rm ~/a", vec![Delete]),
             ("A=1 rm ~/a", vec![Delete]),
             ("eval 'git push -f'", vec![Push]),
