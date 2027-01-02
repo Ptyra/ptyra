@@ -1398,11 +1398,11 @@ Status: done, verified on macOS on 2027-01-01. Asked for by the user the same da
 
 Status: in progress. Asked for by the user on 2027-01-01. PRD section 11, "A stopped Claude Code turn (M69)". Design and plan under docs/superpowers, dated 2027-01-01.
 
-- [ ] In real Claude Code, No to a question, Escape during a command, and Escape while it writes each make the pane `idle` within 2 s.
-- [ ] In real Claude Code, a queued message after Escape does not leave a working pane `idle`. A normal reply still ends `done`, and background work `background`.
-- [ ] The words in a reply, in command output, in a typed message, or in a subagent's entry change nothing.
-- [ ] No helper is left after a turn ends, after Claude Code exits, or after it is killed.
-- [ ] The prompt hook returns within 50 ms at p99 on the M35 reference machine.
+- [x] In real Claude Code, No to a question, Escape during a command, and Escape while it writes each make the pane `idle` within 2 s. Claude Code 2.1.358 in panes of a throwaway server, 2027-01-01: 0.5 s, 1.5 s and 0.7 s.
+- [x] In real Claude Code, a queued message after Escape does not leave a working pane `idle`. A normal reply still ends `done`, and background work `background`.
+- [x] The words in a reply, in command output, in a typed message, or in a subagent's entry change nothing.
+- [x] No helper is left after a turn ends, after Claude Code exits, or after it is killed.
+- [x] The prompt hook returns within 50 ms at p99 on the M35 reference machine. 200 runs on 2027-01-01, load average 10: median 12.9 ms, p99 43.3 ms.
 
 ## Complaint record
 

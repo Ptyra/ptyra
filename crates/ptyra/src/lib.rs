@@ -50,6 +50,7 @@ pub mod look;
 mod model;
 pub mod pty;
 pub mod report;
+pub mod stopped;
 pub use bus::{Bus, ExtCmd};
 pub use gate::{Gate, Kind};
 pub use ghostty::{Mouse, MouseAction, MouseButton};

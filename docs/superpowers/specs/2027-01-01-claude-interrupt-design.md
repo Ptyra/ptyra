@@ -31,7 +31,7 @@ The `idle_prompt` notice did not come after No or Esc, and came about 60 s after
 ## Behavior
 
 - The helper starts with each turn and must not delay it: the hook returns at once, and the helper holds none of the hook's input or output.
-- It takes `transcript_path` and `session_id` from the hook's event and starts at the record's current end. It checks for new lines four times a second.
+- It takes `transcript_path` from the hook's event and starts at the record's current end. It checks for new lines four times a second.
 - Only a `user` entry whose own text starts with `[Request interrupted by user` counts. The same words in a reply, a command's output or a longer message change nothing.
 - If a newer user message follows the line, it reports nothing, because Claude is already working again.
 - It reports `idle` the way every hook does, with the pane's token. Green, no notification: the person just did this.

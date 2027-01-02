@@ -52,9 +52,11 @@ It prints a `hooks` object for Claude Code's settings. Merge it into `~/.claude/
 
 Claude Code reports `idle` when a session starts, `working` when you submit a prompt and around each tool call, `blocked` when it asks permission, and `clear` when the session ends. It does not report your answer, so ptyra drops `blocked` as soon as you answer. The pane turns busy and shows only the agent's name until the next report.
 
+Coming in the next release. A Claude Code pane turns green when you answer No or press Escape. Escape before Claude has produced anything leaves no session entry, so the pane keeps its state until the next message. This does not work in ssh panes.
+
 When Claude replies, it reports `background` if it lists unfinished tasks and `done` otherwise. A dev server left running keeps the pane busy, but you still get a notification for the reply if you are looking elsewhere. When a task ends, Claude starts another turn on its own. Scheduled prompts do not count as running tasks.
 
-The hooks that report state use shell commands and `cat`, so they need no `ptyra` binary and also work over ssh. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
+The usual state reports use shell commands and `cat`, so they need no `ptyra` binary and also work over ssh. Detecting a stopped turn additionally needs the local `ptyra` helper. Outside ptyra, `PTYRA_REPORT` is empty and nothing is reported.
 
 Two more hooks hand Claude's reply and its permission questions to ptyra. The reply is what the [copy button](desktop-app.html#copy-an-agents-reply) in the pane's header copies. ptyra keeps it in memory only. Replies and questions go to [Telegram](telegram.html) or [Slack](slack.html) only from a pane where you turned chat on.
 

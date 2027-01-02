@@ -245,10 +245,15 @@ pub fn claude_settings() -> serde_json::Value {
     permission["hooks"].as_array_mut().expect("hooks").push(
         json!({"type": "command", "command": hook_chat("claude", "question"), "timeout": 610}),
     );
+    let mut prompt = on("working");
+    prompt["hooks"].as_array_mut().expect("hooks").push(json!({
+        "type": "command",
+        "command": "[ -n \"$PTYRA_HOOK\" ] && \"$PTYRA_HOOK\" hook claude watch \"$PPID\" || true"
+    }));
     json!({"hooks": {
         // Not on `compact`, which happens in the middle of a turn.
         "SessionStart": [when("startup|resume|clear", "idle")],
-        "UserPromptSubmit": [on("working")],
+        "UserPromptSubmit": [prompt],
         "PreToolUse": [on("working"), {"matcher":"Bash", "hooks":[{"type":"command", "command":hook_chat("claude", "guard")}]}],
         "PostToolUse": [on("working")],
         "PermissionRequest": [permission],
